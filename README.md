@@ -148,7 +148,7 @@ Hit **Search Online** and Sonus finds the right title, album, year, full-size co
 <details>
 <summary><b>Which formats it can write</b></summary>
 
-- **MP3**: ID3v2 tags
+- **MP3**: ID3v2.4 tags
 - **FLAC**: Vorbis comments
 - **WAV**: an ID3 chunk inside the file
 
@@ -234,6 +234,8 @@ npm install
 npm run dev
 ```
 
+Requires Node.js 22 or newer.
+
 <details>
 <summary><b>Building, testing and how it's made</b></summary>
 
@@ -265,7 +267,7 @@ Sonus is an Electron app with a React 19 interface, with a strict wall between t
 
 ## Built with
 
-[Electron](https://electronjs.org) · [React](https://react.dev) · [Vite](https://vite.dev) · [music-metadata](https://github.com/borewit/music-metadata) · [node-id3](https://github.com/Zazama/node-id3) · [TanStack Virtual](https://tanstack.com/virtual) · [dnd kit](https://dndkit.com) · [Lucide](https://lucide.dev) icons
+[Electron](https://electronjs.org) · [React](https://react.dev) · [Vite](https://vite.dev) · [music-metadata](https://github.com/borewit/music-metadata) · [TanStack Virtual](https://tanstack.com/virtual) · [dnd kit](https://dndkit.com) · [Lucide](https://lucide.dev) icons
 
 Online data from the [iTunes Search API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/), [MusicBrainz](https://musicbrainz.org), [Cover Art Archive](https://coverartarchive.org), [lrclib](https://lrclib.net), [lyrics.ovh](https://lyrics.ovh), [ListenBrainz](https://listenbrainz.org) and [Deezer](https://www.deezer.com).
 

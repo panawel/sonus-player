@@ -1343,8 +1343,7 @@ export default function App() {
       if (currentTrackRef.current?.filePath !== filePath) return;
       const audio = audioRef.current;
       if (!audio) return;
-      // writeTag rewrites the whole file on disk (node-id3's update() isn't a
-      // patch), and <audio> has that exact file open for streaming/decoding -
+      // writeTag rewrites the whole file on disk, and <audio> has that exact file open for streaming/decoding -
       // overwriting it out from under an active read can stall the decoder
       // (timeupdate stops firing). Force a clean reload and restore position.
       const resumeTime = audio.currentTime;
