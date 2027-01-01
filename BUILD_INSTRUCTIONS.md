@@ -23,7 +23,7 @@ Read [The macOS support floor](CLAUDE.md#the-macos-support-floor-and-why-electro
 ## 1. Stop the dev server
 
 ```bash
-pkill -f "mp3Player/node_modules"
+pkill -f "$PWD/node_modules"
 ```
 
 Scope the pattern to this project — a bare `pkill -f Electron` also kills VS Code and any other Electron app.
