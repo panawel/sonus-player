@@ -243,6 +243,11 @@ describe('timed lyrics', () => {
     expect((await native(file)).find((t) => t.id === 'USLT').value.text).toBe('one fine day\ntwo of them\nthree more');
   });
 
+  it('shows the words when the timed copy comes first in the file', async () => {
+    const file = await make('.mp3', Buffer.concat([id3([['SYLT', sylt(LINES)], ['USLT', latin('eng\0one fine day\n\ntwo of us\nthree more')]]), mp3Audio]));
+    expect(readTagFields(await parse(file)).lyrics).toBe('one fine day\n\ntwo of us\nthree more');
+  });
+
   it('shows LRC text without its codes, and keeps it LRC', async () => {
     const inMp3 = await make('.mp3', Buffer.concat([id3([['USLT', latin(`eng\0${LRC}`)]]), mp3Audio]));
     const inFlac = await make('.flac', flac([`LYRICS=${LRC}`]));
