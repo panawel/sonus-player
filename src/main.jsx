@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
+import PlayerHost from './player/PlayerHost.jsx'
 import TagEditorWindow from './TagEditorWindow.jsx'
 import StripApp from './StripApp.jsx'
 
@@ -21,6 +22,6 @@ document.addEventListener('pointerdown', () => { delete document.documentElement
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {isTagEditorWindow ? <TagEditorWindow /> : isStripWindow ? <StripApp /> : <App />}
+    {isTagEditorWindow ? <TagEditorWindow /> : isStripWindow ? <StripApp /> : <PlayerHost><App /></PlayerHost>}
   </StrictMode>,
 )
