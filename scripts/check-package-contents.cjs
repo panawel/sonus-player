@@ -1,9 +1,8 @@
 // Stops a build that would ship anything private.
 //
 // electron-builder packs every file in the folder unless package.json's
-// "build.files" says otherwise, and it does not read .gitignore. Releases 1.0.0
-// to 1.10.0 went out with the local screenshots folder and a settings file full
-// of home-folder paths because of that, and nothing looked wrong.
+// "build.files" says otherwise, and it does not read .gitignore: local files
+// end up in the public app, and nothing looks wrong.
 //
 // Runs by itself as electron-builder's "afterPack" hook, so `npm run build`
 // fails before a .dmg or .zip exists. By hand, on any packaged app:
