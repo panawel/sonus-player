@@ -7,7 +7,7 @@ describe('sanitizeSession', () => {
       currentTrackPath: '/m/a.mp3', currentTime: 83.5, isShuffle: true, repeatMode: 'one',
       view: 'now_playing', previousView: 'home', homeDetailItem: { type: 'mix', key: '/m/a.mp3', label: 'A' },
       homeDetailOrigin: 'library', queueSource: { label: 'Artist', item: { type: 'artist', key: 'Artist' } },
-      isChillMode: true, isLyricsOpen: true, npBeside: true, playNext: ['/m/b.mp3'], history: ['/m/c.mp3'],
+      isChillMode: true, isLyricsOpen: true, npBeside: true, playNext: ['/m/b.mp3'], history: ['/m/c.mp3'], visitors: ['/m/v.mp3'],
       playing: { kind: 'list', paths: ['/m/a.mp3', '/m/d.mp3'], order: ['/m/d.mp3', '/m/a.mp3'], at: '/m/a.mp3' },
       mix: { seedPath: '/m/a.mp3', paths: ['/m/d.mp3'] }, scroll: { library: 400, home: 20 },
       detailScrolls: { 'artist:X': 120 }, libraryScroll: 400, stripOpen: true,

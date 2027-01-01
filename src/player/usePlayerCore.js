@@ -11,7 +11,8 @@
 //                       (`visiblePathsRef.current` too: the same songs' paths)
 //   selectedPaths()     the highlighted rows
 //   revealTrack(path, force)      scroll the list to a song, if it is on screen
-//   onTracksRemoved(paths), onLibraryReplaced()
+//   onTracksRemoved(paths)
+//   onOpened()          songs opened from Finder start to play: show the song
 //   buildSession(), applySession(saved, tracks, { hasTrack })   its part of the session
 //   menu                { command: handler } for menu items that belong to a screen
 //
@@ -22,11 +23,15 @@ import { playbackClock } from '../playbackClock.js';
 import { glowRgb } from '../glowColor.js';
 import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, queueToSaved, queueFromSaved } from '../playQueue.js';
 import { missingPathsOf, presentTracks, diffMissing, markMissing, lostMessage, backMessage } from '../missingTracks.js';
+import { removalStep, putBack, UNDO_STEPS } from '../undoRemove.js';
 
 export function usePlayerCore() {
   const shellRef = useRef({});
   const audioRef = useRef(null);
   const [library, setLibrary] = useState([]);
+  // Songs opened from Finder that are not in the library: played, and never added to it unless
+  // the user asks (addToLibrary). Kept only while their list is the one playing.
+  const [visitors, setVisitors] = useState([]);
   const [currentTrack, setCurrentTrack] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -52,11 +57,19 @@ export function usePlayerCore() {
   const fromPlayNextRef = useRef(false);
   const visiblePathsRef = useRef([]);
   const libraryByPath = React.useMemo(() => new Map(library.map(t => [t.filePath, t])), [library]);
-  const libraryByPathRef = useRef(libraryByPath);
-  libraryByPathRef.current = libraryByPath;
+  // Every song that can be played: the library and the visitors (a song in both is the library's).
+  const songs = React.useMemo(() => {
+    const extra = visitors.filter(t => !libraryByPath.has(t.filePath));
+    return extra.length ? [...library, ...extra] : library;
+  }, [library, libraryByPath, visitors]);
+  const songByPath = React.useMemo(() => (songs === library ? libraryByPath : new Map(songs.map(t => [t.filePath, t]))), [songs, library, libraryByPath]);
+  const songByPathRef = useRef(songByPath);
+  songByPathRef.current = songByPath;
+  const visitorsRef = useRef(visitors);
+  visitorsRef.current = visitors;
   // Songs whose file can't be found (missingTracks.js): kept, shown grey, skipped by playback.
   // A ref too, because checkMissing below must be believed before the next render.
-  const missingPaths = React.useMemo(() => missingPathsOf(library), [library]);
+  const missingPaths = React.useMemo(() => missingPathsOf(songs), [songs]);
   const missingPathsRef = useRef(missingPaths);
   missingPathsRef.current = missingPaths;
   const presentLibrary = React.useMemo(() => presentTracks(library), [library]);
@@ -194,6 +207,8 @@ export function usePlayerCore() {
     }
     playQueueRef.current = q;
     fromPlayNextRef.current = false;
+    // Another list takes over: songs that were only visiting are done.
+    setVisitors(v => (v.some(t => paths.includes(t.filePath)) ? v : v.length ? [] : v));
     const first = start ?? tracks.find(t => t.filePath === q.at) ?? tracks[0];
     playTrack(first, isBack, source);
     return first;
@@ -214,24 +229,34 @@ export function usePlayerCore() {
     setTimeout(() => setToast(t => t?.id === id ? null : t), ms);
   }, []);
 
-  // Every "this is your library now" path funnels through here: a Finder
-  // double-click / Open With, and the confirm modal's Play. Clearing the
-  // history and forced queue is load-bearing - both hold filePaths, and the
-  // tracks they point at cease to exist the moment the library is swapped
-  // (playPrev would otherwise jump to a track that is no longer in the list).
-  const replaceLibraryWith = React.useCallback((tracks) => {
-    if (!tracks || tracks.length === 0) return;
-    setLibrary(tracks);
-    setPlaybackHistory([]);
-    forcedNextQueueRef.current = [];
-    shellRef.current.onLibraryReplaced?.();
-    // Deliberately does NOT setIsPlaying(true) optimistically. playTrack starts
-    // the audio (or <audio autoPlay> does, for a genuinely new src) and the
-    // element's own play/pause events are the single source of truth. Claiming
-    // "playing" before any sound exists is exactly what turned this bug from
-    // "nothing happened" into "looks stuck": the button showed Pause over silence.
-    startList(tracks, { kind: 'library', start: tracks[0], isBack: true });
+  // Songs opened from Finder (a double-click, Open With, the "Sonus - Play" service): they play, in
+  // order, and the library stays exactly as it is. The ones it doesn't have are `visitors`.
+  // Deliberately does NOT setIsPlaying(true) optimistically. playTrack starts
+  // the audio (or <audio autoPlay> does, for a genuinely new src) and the
+  // element's own play/pause events are the single source of truth. Claiming
+  // "playing" before any sound exists is exactly what turned an old bug from
+  // "nothing happened" into "looks stuck": the button showed Pause over silence.
+  const playOpened = React.useCallback((opened) => {
+    if (!opened || opened.length === 0) return;
+    const inLibrary = new Map(libraryRef.current.map(t => [t.filePath, t]));
+    const guests = opened.filter(t => !inLibrary.has(t.filePath));
+    // just read from disk, so any "missing" mark on them is out of date
+    const known = new Set(missingPathsRef.current);
+    opened.forEach(t => known.delete(t.filePath));
+    missingPathsRef.current = known;
+    setLibrary(lib => markMissing(lib, [], opened.map(t => t.filePath)));
+    setVisitors(guests);
+    const list = opened.map(t => inLibrary.get(t.filePath) ?? t);
+    startList(list, { start: list[0] });
+    shellRef.current.onOpened?.();
+    if (guests.length > 0) {
+      showToastRef.current?.(guests.length === 1
+        ? `Playing "${guests[0].title}" without adding it to your library`
+        : `Playing ${guests.length.toLocaleString('en-US')} songs without adding them to your library`);
+    }
   }, [startList]);
+  const playOpenedRef = useRef(playOpened);
+  playOpenedRef.current = playOpened;
 
   React.useEffect(() => {
     let active = true;
@@ -279,31 +304,28 @@ export function usePlayerCore() {
   React.useEffect(() => {
     if (!window.electronAPI) return;
 
-    // Finder double-click / Open With: the opened files become the library
-    // outright, with no confirm dialog (that belongs to drag-and-drop and Add
-    // Files). A *cold* launch never arrives here - main.js resolves it inside
-    // library:load instead, so there's no restore-then-wipe flash.
+    // Finder double-click / Open With: the opened files only play. A *cold* launch
+    // never arrives here - main.js hands them over with library:load instead.
     const unsubFile = window.electronAPI.onOpenExternalFile?.((payload) => {
       const tracks = Array.isArray(payload) ? payload : payload?.tracks;
       const failed = Array.isArray(payload) ? 0 : (payload?.failedCount ?? 0);
-      if (tracks?.length > 0) replaceLibraryWith(tracks);
+      if (tracks?.length > 0) playOpened(tracks);
       else if (failed > 0) showToast(`Couldn't open ${failed} file${failed > 1 ? 's' : ''}`);
     });
 
     return () => {
       unsubFile?.();
     };
-  }, [replaceLibraryWith, showToast]);
+  }, [playOpened, showToast]);
 
-  // Restore the library saved on last quit. Only applies if nothing else (e.g. a
-  // double-clicked file arriving via onOpenExternalFile above) has already populated the
-  // library by the time this resolves - whichever wins the race, the other backs off.
+  // Restore the library saved on last quit, and then play the songs this launch was opened with
+  // (`opened`), if any. Opened songs that got here first keep playing; the library still comes back.
   React.useEffect(() => {
     if (!window.electronAPI?.loadLibraryState) {
       setRestoreAttempted(true);
       return;
     }
-    window.electronAPI.loadLibraryState().then(({ tracks, currentTrackPath, currentTime: savedTime, autoPlay, failedOpenCount, session, libraryRecovered, libraryDamaged, libraryUnreadable }) => {
+    window.electronAPI.loadLibraryState().then(({ tracks, currentTrackPath, currentTime: savedTime, failedOpenCount, session, libraryRecovered, libraryDamaged, libraryUnreadable, visitors: savedVisitors, opened }) => {
       // main.js falls back to the saved session when every file handed to us on
       // launch was unreadable - say so rather than silently ignoring the open.
       if (failedOpenCount > 0) {
@@ -313,21 +335,23 @@ export function usePlayerCore() {
         : libraryDamaged ? 'Your library file was damaged and had no backup. Sonus kept the damaged file.'
         : libraryUnreadable ? "Sonus couldn't read your library, so it won't save changes until you reopen it." : null;
       if (notice) showToast(notice, 10000);
+      const isOpen = !!opened?.length || !!currentTrackRef.current; // something plays (or is about to) already
       if (tracks.length > 0 && libraryRef.current.length === 0) {
         setLibrary(tracks);
-        const restoredCurrent = currentTrackPath && tracks.find(t => t.filePath === currentTrackPath);
-        if (restoredCurrent) {
-          // autoPlay means this launch came from a Finder open, which should
-          // start playing immediately. A restored session must not, so its
-          // <audio autoPlay> is suppressed and the saved position re-applied.
-          if (!autoPlay) {
-            suppressNextAutoplayRef.current = true;
-            pendingResumeTimeRef.current = savedTime || 0;
-          }
-          setCurrentTrack(restoredCurrent);
-        }
-        if (session) applySessionRef.current(session, tracks, { hasTrack: !!restoredCurrent, openedFiles: !!autoPlay });
+        libraryRef.current = tracks; // (playOpened below reads it before the next render)
       }
+      const everySong = isOpen ? tracks : [...tracks, ...(savedVisitors ?? [])];
+      const restoredCurrent = !isOpen && currentTrackPath ? everySong.find(t => t.filePath === currentTrackPath) : null;
+      if (restoredCurrent) {
+        if (savedVisitors?.length) setVisitors(savedVisitors);
+        // A restored song comes back paused: its <audio autoPlay> is suppressed and the
+        // saved position re-applied.
+        suppressNextAutoplayRef.current = true;
+        pendingResumeTimeRef.current = savedTime || 0;
+        setCurrentTrack(restoredCurrent);
+      }
+      if (session && (everySong.length > 0 || isOpen)) applySessionRef.current(session, everySong, { hasTrack: !!restoredCurrent, openedFiles: isOpen });
+      if (opened?.length) playOpenedRef.current(opened);
     }).finally(() => {
       setRestoreAttempted(true);
       sessionReadyRef.current = true; // from now on the session may be saved (never before: it would overwrite the saved one with defaults)
@@ -354,7 +378,13 @@ export function usePlayerCore() {
   // Songs added by hand (drag and drop, Add Music): `action` is the dialog's choice.
   const addTracks = (action, newTracks) => {
     if (action === 'play') {
-      replaceLibraryWith(newTracks);
+      // They join the library, and play. An empty library simply becomes them (and, being the
+      // whole list, keeps playing what is added to it later).
+      const have = new Set(library.map(t => t.filePath));
+      const fresh = newTracks.filter(t => !have.has(t.filePath));
+      if (fresh.length) setLibrary([...library, ...fresh]);
+      const list = newTracks.map(t => libraryByPath.get(t.filePath) ?? t);
+      startList(list, { kind: library.length === 0 ? 'library' : 'list', start: list[0] });
       return;
     }
 
@@ -379,11 +409,37 @@ export function usePlayerCore() {
     }
   };
 
+  // Songs that are only playing (visitors) join the library, at its end. Nothing else changes.
+  const addToLibrary = React.useCallback((paths) => {
+    const adding = new Set(paths);
+    const have = new Set(libraryRef.current.map(t => t.filePath));
+    const fresh = visitorsRef.current.filter(t => adding.has(t.filePath) && !have.has(t.filePath));
+    if (fresh.length === 0) return;
+    setLibrary(lib => [...lib, ...fresh]);
+    setVisitors(v => v.filter(t => !adding.has(t.filePath)));
+    showToastRef.current?.(fresh.length === 1 ? 'Added to your library' : `Added ${fresh.length.toLocaleString('en-US')} songs to your library`);
+  }, []);
+
+  // Edit > Undo (⌘Z): puts back the songs removed last, where they were (undoRemove.js).
+  const removedRef = useRef([]);
+  const undoRemove = React.useCallback(() => {
+    const step = removedRef.current.pop();
+    if (!step) return;
+    setLibrary(lib => putBack(lib, step));
+    showToastRef.current?.(step.length === 1 ? `"${step[0].track.title}" is back in your library` : `${step.length.toLocaleString('en-US')} songs are back in your library`);
+  }, []);
+
   const removeTracks = React.useCallback((tracksToRemovePaths) => {
     if (!tracksToRemovePaths || tracksToRemovePaths.length === 0) return;
 
     const removing = new Set(tracksToRemovePaths);
+    const step = removalStep(libraryRef.current, removing);
+    if (step.length > 0) {
+      removedRef.current = [...removedRef.current, step].slice(-UNDO_STEPS);
+      showToastRef.current?.(`Removed ${step.length === 1 ? `"${step[0].track.title}"` : `${step.length.toLocaleString('en-US')} songs`}. Press ⌘Z to undo.`);
+    }
     setLibrary(prevLib => prevLib.filter(t => !removing.has(t.filePath)));
+    setVisitors(v => (v.some(t => removing.has(t.filePath)) ? v.filter(t => !removing.has(t.filePath)) : v));
 
     shellRef.current.onTracksRemoved?.(tracksToRemovePaths);
 
@@ -407,7 +463,7 @@ export function usePlayerCore() {
   }, [currentTrack, library, playTrack, isPlaying]);
 
   // Finder Services ("Add to Queue in Sonus" / "Play Next in Sonus"). Unlike a
-  // double-click, these never replace the library and never change what's
+  // double-click, these add the songs to the library and never change what's
   // playing — they only queue, exactly as their menu labels say. Returns how
   // many tracks were actually queued.
   const queueTracksFromService = React.useCallback((action, newTracks) => {
@@ -470,7 +526,18 @@ export function usePlayerCore() {
   const patchTracks = React.useCallback((updated) => {
     const byPath = new Map(updated.map(t => [t.filePath, t]));
     setLibrary(lib => lib.map(t => byPath.get(t.filePath) ?? t));
+    setVisitors(v => (v.some(t => byPath.has(t.filePath)) ? v.map(t => byPath.get(t.filePath) ?? t) : v));
     setCurrentTrack(ct => ct && byPath.has(ct.filePath) ? byPath.get(ct.filePath) : ct);
+  }, []);
+
+  // Hearts (kept in favourites.json by main, per file).
+  const setFavourite = React.useCallback((paths, on) => {
+    const marking = new Set(paths);
+    const mark = (t) => (marking.has(t.filePath) && !!t.favourite !== on ? { ...t, favourite: on } : t);
+    window.electronAPI?.setFavourite?.(paths, on);
+    setLibrary(lib => lib.map(mark));
+    setVisitors(v => v.map(mark));
+    setCurrentTrack(ct => (ct ? mark(ct) : ct));
   }, []);
 
   // Looks for the files of these songs (all of them by default) and marks who is missing and who
@@ -478,7 +545,7 @@ export function usePlayerCore() {
   const checkMissing = React.useCallback(async (only) => {
     const none = { lost: [], back: [] };
     if (!window.electronAPI?.checkPaths) return none;
-    const paths = only ?? libraryRef.current.map(t => t.filePath);
+    const paths = only ?? [...songByPathRef.current.keys()];
     if (paths.length === 0) return none;
     const exists = await window.electronAPI.checkPaths(paths);
     const found = diffMissing(paths, exists, missingPathsRef.current);
@@ -489,6 +556,7 @@ export function usePlayerCore() {
     back.forEach(p => known.delete(p));
     missingPathsRef.current = known;
     setLibrary(lib => markMissing(lib, lost, back));
+    setVisitors(v => markMissing(v, lost, back));
     if (back.length > 0) {
       // the song on the player failed to load while it was away: load it again, still paused
       const audio = audioRef.current;
@@ -504,7 +572,11 @@ export function usePlayerCore() {
   checkMissingRef.current = checkMissing;
   showToastRef.current = showToast;
 
-  const sayMissing = React.useCallback(({ lost, back }) => {
+  // (said about the library only: a song that is just visiting says so when it can't play)
+  const sayMissing = React.useCallback((found) => {
+    const inLibrary = new Set(libraryRef.current.map(t => t.filePath));
+    const lost = found.lost.filter(p => inLibrary.has(p));
+    const back = found.back.filter(p => inLibrary.has(p));
     if (lost.length > 0) showToast(lostMessage(lost.length));
     else if (back.length > 0) showToast(backMessage(back.length));
   }, [showToast]);
@@ -624,7 +696,7 @@ export function usePlayerCore() {
   const reveal = (filePath, force) => shellRef.current.revealTrack?.(filePath, force);
 
   const playNext = React.useCallback((isAutoPlay = false) => {
-    if (library.length === 0 || !currentTrack) return;
+    if (songByPathRef.current.size === 0 || !currentTrack) return;
     
     if (isAutoPlay && repeatMode === 'one') {
       if (audioRef.current) {
@@ -640,10 +712,10 @@ export function usePlayerCore() {
     // removed from the library before their turn, or whose file is missing.
     while (forcedNextQueueRef.current.length > 0) {
       const forcedPath = forcedNextQueueRef.current.shift();
-      const forcedIndex = library.findIndex(t => t.filePath === forcedPath);
-      if (forcedIndex !== -1 && !missingPathsRef.current.has(forcedPath)) {
+      const forced = songByPathRef.current.get(forcedPath);
+      if (forced && !missingPathsRef.current.has(forcedPath)) {
         fromPlayNextRef.current = true;
-        playTrack(library[forcedIndex], false);
+        playTrack(forced, false);
         reveal(forcedPath, !isAutoPlay);
         return;
       }
@@ -653,7 +725,7 @@ export function usePlayerCore() {
     // Repeat off stops; Repeat All, or Next pressed by hand, goes round to its first song. No list
     // yet (a restored session from before lists, or a song started some other way): the Library.
     const live = visiblePathsRef.current;
-    const byPath = libraryByPathRef.current;
+    const byPath = songByPathRef.current;
     let q = playQueueRef.current;
     if (!q) q = startQueue({ kind: 'library', paths: live, start: currentTrack.filePath, shuffle: isShuffleRef.current });
     const from = fromPlayNextRef.current && q.at ? q.at : currentTrack.filePath;
@@ -671,17 +743,17 @@ export function usePlayerCore() {
     fromPlayNextRef.current = false;
     playTrack(byPath.get(nextPath), false);
     reveal(nextPath, !isAutoPlay);
-  }, [library, currentTrack, repeatMode, playTrack]);
+  }, [currentTrack, repeatMode, playTrack]);
   const playNextRef = useRef(playNext);
   playNextRef.current = playNext;
 
   const playPrev = React.useCallback(() => {
-    if (library.length === 0 || !currentTrack) return;
+    if (songByPathRef.current.size === 0 || !currentTrack) return;
 
     // Within the list that is playing: back through its order (the shuffled one when shuffled).
     // At its first song: Repeat All goes round to the last, otherwise the song starts again.
     const live = visiblePathsRef.current;
-    const byPath = libraryByPathRef.current;
+    const byPath = songByPathRef.current;
     const q = playQueueRef.current;
     if (q && !fromPlayNextRef.current && queueSequence(q, live).includes(currentTrack.filePath)) {
       const prevPath = neighbour(q, live, currentTrack.filePath, -1, { wrap: repeatMode === 'all', playable: (p) => byPath.has(p) && !missingPathsRef.current.has(p) });
@@ -830,7 +902,9 @@ export function usePlayerCore() {
   React.useEffect(() => {
     if (!window.electronAPI) return;
     const unsub = window.electronAPI.onTagSaved?.(({ filePath, thumb, ...savedFields }) => {
-      setLibrary(lib => lib.map(t => t.filePath === filePath ? { ...t, ...savedFields, thumb } : t));
+      const withSaved = (list) => list.map(t => t.filePath === filePath ? { ...t, ...savedFields, thumb } : t);
+      setLibrary(withSaved);
+      setVisitors(withSaved);
       setCurrentTrack(ct => (ct && ct.filePath === filePath) ? { ...ct, ...savedFields, thumb } : ct);
 
       // The <audio> reload below deliberately lives OUT here, not inside the
@@ -866,7 +940,7 @@ export function usePlayerCore() {
   // and synchronously as the window closes; restored right after the library, above. The shell adds
   // and restores its own part (pages, scroll).
   const sessionLiveRef = useRef(null);
-  sessionLiveRef.current = { currentTrack, isShuffle, repeatMode, queueSource, playbackHistory, library };
+  sessionLiveRef.current = { currentTrack, isShuffle, repeatMode, queueSource, playbackHistory, library, visitors };
   const buildSession = React.useCallback(() => {
     const st = sessionLiveRef.current;
     const pickItem = (item) => (item ? { type: item.type, key: item.key, ...(item.label != null ? { label: item.label } : {}) } : null);
@@ -880,6 +954,7 @@ export function usePlayerCore() {
       playNext: [...forcedNextQueueRef.current],
       playing: queueToSaved(playQueueRef.current),
       history: st.playbackHistory.map(h => h.filePath),
+      visitors: st.visitors.map(t => t.filePath),
       ...shellRef.current.buildSession?.(), // the page, its scroll, what was open beside the song
     };
   }, []);
@@ -910,6 +985,7 @@ export function usePlayerCore() {
   // that opened files from Finder plays those, so only the controls come back then.
   applySessionRef.current = (ss, tracks, { hasTrack, openedFiles }) => {
     setIsShuffle(!!ss.isShuffle);
+    isShuffleRef.current = !!ss.isShuffle; // (opened songs start playing before the next render)
     setRepeatMode(ss.repeatMode || 'off');
     if (openedFiles) return;
     const byPath = new Map(tracks.map(t => [t.filePath, t]));
@@ -930,6 +1006,8 @@ export function usePlayerCore() {
     'previous': playPrev,
     'toggle-shuffle': () => toggleShuffle(),
     'cycle-repeat': toggleRepeat,
+    // ⌘Z belongs to the text being typed first.
+    'undo': () => (document.activeElement?.matches?.('input, textarea') ? document.execCommand('undo') : undoRemove()),
   };
   React.useEffect(() => {
     const unsub = window.electronAPI?.onMenuCommand?.((command) => (menuCommandsRef.current[command] ?? shellRef.current.menu?.[command])?.());
@@ -973,6 +1051,9 @@ export function usePlayerCore() {
   // A track change starts a new listen-through for the play counter.
   React.useEffect(() => { playRecordedRef.current = false; }, [currentTrack?.filePath]);
 
+  // Songs that failed to load since one last did: a list where none can play must stop, not go round.
+  const failedRef = useRef(new Set());
+
   // The <audio> element's own props (PlayerHost.jsx renders it).
   const audioProps = {
     src: currentTrack && window.electronAPI ? window.electronAPI.getAudioSrc(currentTrack.filePath) : '',
@@ -988,7 +1069,7 @@ export function usePlayerCore() {
     onPause: () => setIsPlaying(false),
     onEnded: () => playNext(true),
     onTimeUpdate: handleTimeUpdate,
-    onLoadedMetadata: handleLoadedMetadata,
+    onLoadedMetadata: () => { failedRef.current.clear(); handleLoadedMetadata(); },
     onError: async () => {
       // (armed = a restored session, paused: whatever is wrong, it must not start playing)
       const restoring = suppressNextAutoplayRef.current;
@@ -1003,6 +1084,8 @@ export function usePlayerCore() {
         showToast(`"${failed.title || failed.filePath.split('/').pop()}" can't be found. Is its drive connected?`);
       }
       if (restoring || currentTrackRef.current?.filePath !== failed.filePath) return;
+      if (failedRef.current.has(failed.filePath)) { failedRef.current.clear(); setIsPlaying(false); return; }
+      failedRef.current.add(failed.filePath);
       playNextRef.current(false);
     },
   };
@@ -1014,6 +1097,6 @@ export function usePlayerCore() {
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
     playTrack, playTrackFresh, startList, playTracksNext, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
-    replaceLibraryWith, addTracks, removeTracks, buildSession,
+    visitors, addToLibrary, addTracks, removeTracks, setFavourite, buildSession,
   };
 }

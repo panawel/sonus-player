@@ -135,3 +135,41 @@ describe('damaged files', () => {
     expect(await fs.readFile(`${statsPath()}.damaged`, 'utf-8')).toBe('{"stats":{"/a.m');
   });
 });
+
+describe('favourites and play history', () => {
+  const open = async () => {
+    const s = createIndexStore({
+      indexPath: indexPath(), statsPath: statsPath(),
+      favouritesPath: path.join(path.dirname(statsPath()), 'favourites.json'),
+      historyPath: path.join(path.dirname(statsPath()), 'play-history.jsonl'),
+    });
+    await s.load();
+    return s;
+  };
+
+  it('hearts survive a restart, and can be taken back', async () => {
+    const a = await open();
+    a.setFavourite(['/a.mp3', '/b.mp3'], true, 5);
+    a.setFavourite(['/b.mp3', '/never.mp3'], false);
+    await a.flush();
+    const b = await open();
+    expect([b.isFavourite('/a.mp3'), b.isFavourite('/b.mp3')]).toEqual([true, false]);
+  });
+
+  it('every listen adds a line, in order, and older ones stay', async () => {
+    const read = async () => (await fs.readFile(path.join(path.dirname(statsPath()), 'play-history.jsonl'), 'utf-8')).trim().split('\n').map((l) => JSON.parse(l));
+    const a = await open();
+    a.setEntry('/a.mp3', { title: 'A\nsong', artist: 'X', mtimeMs: 1 });
+    a.recordPlay('/a.mp3', 1);
+    a.recordPlay('/b.mp3', 2);
+    await a.flush();
+    const b = await open();
+    b.recordPlay('/a.mp3', 3);
+    await b.flush();
+    expect(await read()).toEqual([
+      { at: 1, path: '/a.mp3', title: 'A\nsong', artist: 'X' },
+      { at: 2, path: '/b.mp3', title: '', artist: '' },
+      { at: 3, path: '/a.mp3', title: 'A\nsong', artist: 'X' },
+    ]);
+  });
+});

@@ -62,6 +62,7 @@ export function sanitizeSession(raw) {
     playNext: paths(s.playNext),
     playing,
     history: paths(s.history),
+    visitors: plPaths(s.visitors) ?? [], // songs playing that are not in the library (opened from Finder)
     mix,
     scroll: numbers(s.scroll),
     detailScrolls: numbers(s.detailScrolls),

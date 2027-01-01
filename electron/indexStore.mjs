@@ -1,9 +1,13 @@
 // Persistent metadata index + play-stats store. Plain JSON, no native deps —
 // deliberately isolated behind this module so a future SQLite swap is contained.
 //
-// Two files, two write cadences:
+// Separate files, because they change at different times:
 //   library-index.json — parsed metadata per filePath (big, changes rarely)
 //   play-stats.json    — playCount/lastPlayed per filePath (tiny, changes often)
+//   favourites.json    — { filePath: when it was hearted }
+//   play-history.jsonl — one line per song listened to (half of it): { at, path, title, artist }.
+//                        Only ever added to, so a crash can cost at most its last line. Title and
+//                        artist are there because a file can be moved or renamed later.
 // Keeping them separate means bumping a play count never rewrites the big index.
 //
 // No Electron imports — unit-testable under vitest with a temp dir.
@@ -66,14 +70,19 @@ export function diffPaths(paths, statResults, indexed) {
   return { missing, toParse, fresh };
 }
 
-export function createIndexStore({ indexPath, statsPath }) {
+export function createIndexStore({ indexPath, statsPath, favouritesPath = null, historyPath = null }) {
   /** @type {Map<string, object>} filePath -> metadata entry (incl. mtimeMs, dateAdded, thumb) */
   const tracks = new Map();
   /** @type {Map<string, {playCount: number, lastPlayed: number|null}>} */
   const stats = new Map();
 
+  /** @type {Map<string, number>} filePath -> when */
+  const favourites = new Map();
+
   let indexTimer = null;
   let statsTimer = null;
+  let lastHistoryWrite = Promise.resolve();
+  let lastFavouritesWrite = Promise.resolve();
   let loaded = false;
   const copied = new Set(); // files whose copy was made this run
   async function save(filePath, obj) {
@@ -100,7 +109,29 @@ export function createIndexStore({ indexPath, statsPath }) {
         }
       }
     } catch { /* no stats yet */ }
+    if (favouritesPath) {
+      const raw = await readJson(favouritesPath);
+      if (raw?.songs && typeof raw.songs === 'object') {
+        for (const [p, at] of Object.entries(raw.songs)) if (Number.isFinite(at)) favourites.set(p, at);
+      }
+    }
     loaded = true;
+  }
+
+  // One at a time, each writing what is true by then. At once: a heart is rare and hand-made.
+  function saveFavourites() {
+    lastFavouritesWrite = lastFavouritesWrite
+      .then(() => save(favouritesPath, { version: 1, songs: Object.fromEntries(favourites) }))
+      .catch(err => console.error('Failed to save favourites:', err));
+  }
+
+  function addToHistory(p, at) {
+    const { title = '', artist = '' } = tracks.get(p) ?? {};
+    const line = `${JSON.stringify({ at, path: p, title: title ?? '', artist: artist ?? '' })}\n`;
+    lastHistoryWrite = lastHistoryWrite
+      .then(() => fs.mkdir(path.dirname(historyPath), { recursive: true }))
+      .then(() => fs.appendFile(historyPath, line))
+      .catch(err => console.error('Failed to save play history:', err));
   }
 
   async function saveIndexNow() {
@@ -163,12 +194,25 @@ export function createIndexStore({ indexPath, statsPath }) {
       const next = { playCount: s.playCount + 1, lastPlayed: now };
       stats.set(p, next);
       scheduleStatsSave();
+      if (historyPath) addToHistory(p, now);
       return next;
+    },
+
+    isFavourite: (p) => favourites.has(p),
+
+    setFavourite(paths, on, now = Date.now()) {
+      let changed = false;
+      for (const p of paths) {
+        if (typeof p !== 'string' || !p || favourites.has(p) === on) continue;
+        if (on) favourites.set(p, now); else favourites.delete(p);
+        changed = true;
+      }
+      if (changed && favouritesPath) saveFavourites();
     },
 
     // Force pending writes to disk (call on app quit).
     async flush() {
-      const jobs = [];
+      const jobs = [lastHistoryWrite, lastFavouritesWrite];
       if (indexTimer) jobs.push(saveIndexNow());
       if (statsTimer) jobs.push(saveStatsNow());
       await Promise.all(jobs);
