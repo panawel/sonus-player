@@ -53,7 +53,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -4638,6 +4638,87 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     await execQ(`(() => { const a = document.querySelector('audio'); if (a) { a.loop = false; a.pause(); } window.__sonusTest.closeDetail(); window.__sonusTest.setView('library'); return 0; })()`);
   } catch (err) {
     failures.push(`queue error: ${err.stack || err}`);
+  }
+
+  // Songs whose files go away (an unplugged drive) stay in the library, grey, are stepped over, and
+  // come back; and a damaged library file is replaced by its backup, never by an empty list.
+  if (wants('missing')) try {
+    const execM = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const udir = app.getPath('userData');
+    const drive = path.join(udir, 'drive');
+    const away = path.join(udir, 'drive-unplugged');
+    await fs.mkdir(drive, { recursive: true });
+    const files = [1, 2, 3, 4].map(n => path.join(drive, `missing-${n}.mp3`));
+    for (const f of files) await fs.copyFile(path.join(__dirname, '..', 'test-fixture.mp3'), f);
+    const hide = async (...n) => { await fs.mkdir(away, { recursive: true }); for (const i of n) await fs.rename(files[i - 1], path.join(away, path.basename(files[i - 1]))); };
+    const bring = async (...n) => { for (const i of n) await fs.rename(path.join(away, path.basename(files[i - 1])), files[i - 1]); };
+    const parsed = (await parseFilePaths(files)).map((t, i) => ({ ...t, title: `Missing ${i + 1}` }));
+    mainWindow.setContentSize(1000, 700);
+    await execM(`window.__sonusTest.closeDetail(); window.__sonusTest.setLibrary(${JSON.stringify(parsed)}); window.__sonusTest.setView('library'); 0`);
+    const st = `(() => { const a = document.querySelector('audio'); const lib = window.__sonusTest.getLibrary();
+      return { cur: a ? Number((a.src.match(/missing-(\\d)/) || [])[1]) : null, playing: !!a && !a.paused && !a.error && a.currentTime > 0, paused: !a || a.paused, loaded: !!a && a.readyState > 0,
+        total: lib.length, gone: lib.filter(t => t.missing).map(t => Number(t.filePath.match(/missing-(\\d)/)[1])), grey: document.querySelectorAll('.track-list .track-row--missing').length, rows: document.querySelectorAll('.track-list .track-row').length }; })()`;
+    const focus = () => execM(`window.dispatchEvent(new Event('focus')); 0`);
+    const dbl = (i) => execM(`document.querySelectorAll('.track-list .track-row')[${i - 1}].dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    const next = () => Menu.getApplicationMenu().getMenuItemById('controls-next').click();
+    await waitFor(st, v => v.rows === 4);
+    if ((await execM(`window.__sonusTest.getSession().isShuffle`))) Menu.getApplicationMenu().getMenuItemById('controls-shuffle').click();
+    await dbl(1);
+    await waitFor(st, v => v.cur === 1 && v.playing);
+
+    await hide(2, 3);
+    await focus();
+    let s = await waitFor(st, v => v.grey === 2);
+    check(s.total === 4 && s.rows === 4 && s.grey === 2 && s.gone.join() === '2,3' && s.cur === 1 && s.playing, `songs whose files went away stay in the library, grey, and the music goes on (${JSON.stringify(s)})`);
+    check(getStore().getEntry(files[1])?.dateAdded === parsed[1].dateAdded, 'the index keeps what it knows about a missing song');
+    next();
+    s = await waitFor(st, v => v.cur !== 1 && v.playing);
+    check(s.cur === 4 && s.playing && s.total === 4, `Next steps over the missing songs (${JSON.stringify(s)})`);
+    await dbl(2);
+    const said = await waitFor(`document.body.innerText.includes('"Missing 2" can\\'t be found')`, v => v === true);
+    s = await execM(st);
+    check(said === true && s.cur === 4 && s.playing, `picking a missing song says so and leaves the music alone (${JSON.stringify({ said, ...s })})`);
+
+    await bring(2, 3);
+    await focus();
+    s = await waitFor(st, v => v.grey === 0);
+    await dbl(2);
+    const played = await waitFor(st, v => v.cur === 2 && v.playing);
+    check(s.grey === 0 && s.gone.length === 0 && played.cur === 2 && played.playing, `back on disk, they are back by themselves and play (${JSON.stringify(played)})`);
+
+    // everything gone at once, found out by the next song failing: stop, and lose nothing
+    await hide(1, 2, 3, 4);
+    next();
+    s = await waitFor(st, v => v.gone.length === 4 && v.paused);
+    check(s.total === 4 && s.gone.length === 4 && s.paused, `with every file away, playback stops and the library keeps all its songs (${JSON.stringify(s)})`);
+    await sleep(700); // (the library's own 500ms save)
+    const savedNow = JSON.parse(await fs.readFile(path.join(udir, 'library.json'), 'utf8'));
+    check(savedNow.trackPaths.length === 4, `and they are still in the saved library (${savedNow.trackPaths.length})`);
+
+    // reopened with the drive away: the song is there, paused; plugged in, it loads, still paused
+    await execM(`window.__beforeReload = true; 0`);
+    mainWindow.webContents.reload();
+    await waitFor(`!window.__beforeReload && !!window.__sonusTest && window.__sonusTest.getLibrary().length`, v => v === 4);
+    s = await waitFor(st, v => v.gone.length === 4);
+    const wasCurrent = s.cur;
+    check(s.total === 4 && s.gone.length === 4 && wasCurrent > 0 && s.paused, `reopened while the drive is away, the library and its song come back, paused (${JSON.stringify(s)})`);
+    await bring(1, 2, 3, 4);
+    await focus();
+    s = await waitFor(st, v => v.gone.length === 0 && v.loaded);
+    await sleep(300); // (long enough for an autoplay to have shown)
+    s = await execM(st);
+    check(s.gone.length === 0 && s.cur === wasCurrent && s.loaded && s.paused, `and when it is plugged in the song loads by itself, without starting to play (${JSON.stringify(s)})`);
+
+    // a damaged library file
+    await sleep(700);
+    await execM(`window.__sonusTest.setLibrary(window.__sonusTest.getLibrary().slice(0, 1)); 0`); // drops 3 of 4: backed up first
+    await sleep(800);
+    await fs.writeFile(path.join(udir, 'library.json'), '{"trackPaths":["/a');
+    const back = await loadLibraryState();
+    check(back.libraryRecovered === true && back.tracks.length === 4, `a damaged library file is replaced by its last backup (${back.tracks.length} songs, recovered: ${back.libraryRecovered})`);
+    await execM(`(() => { const a = document.querySelector('audio'); if (a) a.pause(); return 0; })()`);
+  } catch (err) {
+    failures.push(`missing songs error: ${err.stack || err}`);
   }
 
   // ── The session: reopening comes back exactly as it was ─────────────────

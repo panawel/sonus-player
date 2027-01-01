@@ -25,6 +25,28 @@ async function writeAtomic(filePath, data) {
   await fs.rename(tmp, filePath);
 }
 
+// What a JSON file holds, or null on a first run. A damaged file falls back to the copy kept beside
+// it (the damaged one is set aside, not written over): play counts and "date added" live nowhere else.
+async function readJson(filePath) {
+  try {
+    return JSON.parse(await fs.readFile(filePath, 'utf-8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    console.error(`Could not read ${path.basename(filePath)}:`, err);
+    try { await fs.rename(filePath, `${filePath}.damaged`); } catch { /* unreadable: the copy is still worth trying */ }
+    try { return JSON.parse(await fs.readFile(`${filePath}.bak`, 'utf-8')); } catch { return null; }
+  }
+}
+
+// Keeps a copy of the file as it was when the app opened, before the first save of each run.
+// (COPYFILE_FICLONE: on APFS the copy is instant and shares the original's space.)
+async function keepCopy(filePath) {
+  try {
+    await fs.copyFile(filePath, `${filePath}.bak.tmp`, fs.constants.COPYFILE_FICLONE);
+    await fs.rename(`${filePath}.bak.tmp`, `${filePath}.bak`);
+  } catch { /* nothing saved yet */ }
+}
+
 // Pure diff: partition library paths against fresh stat results + the index.
 //   paths       string[] — the library's track paths, in order
 //   statResults Map(path -> { mtimeMs, birthtimeMs } | null)  (null = missing)
@@ -53,17 +75,23 @@ export function createIndexStore({ indexPath, statsPath }) {
   let indexTimer = null;
   let statsTimer = null;
   let loaded = false;
+  const copied = new Set(); // files whose copy was made this run
+  async function save(filePath, obj) {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    if (!copied.has(filePath)) { copied.add(filePath); await keepCopy(filePath); }
+    await writeAtomic(filePath, JSON.stringify(obj));
+  }
 
   async function load() {
     try {
-      const raw = JSON.parse(await fs.readFile(indexPath, 'utf-8'));
+      const raw = await readJson(indexPath);
       if (raw?.version === INDEX_VERSION && raw.tracks && typeof raw.tracks === 'object') {
         for (const [p, entry] of Object.entries(raw.tracks)) tracks.set(p, entry);
       }
       // version mismatch → start empty; caller reindexes in the background
     } catch { /* first run or unreadable — start empty */ }
     try {
-      const raw = JSON.parse(await fs.readFile(statsPath, 'utf-8'));
+      const raw = await readJson(statsPath);
       if (raw?.stats && typeof raw.stats === 'object') {
         for (const [p, s] of Object.entries(raw.stats)) {
           if (s && typeof s.playCount === 'number') {
@@ -80,8 +108,7 @@ export function createIndexStore({ indexPath, statsPath }) {
     indexTimer = null;
     const obj = { version: INDEX_VERSION, tracks: Object.fromEntries(tracks) };
     try {
-      await fs.mkdir(path.dirname(indexPath), { recursive: true });
-      await writeAtomic(indexPath, JSON.stringify(obj));
+      await save(indexPath, obj);
     } catch (err) {
       console.error('Failed to save library index:', err);
     }
@@ -92,8 +119,7 @@ export function createIndexStore({ indexPath, statsPath }) {
     statsTimer = null;
     const obj = { version: 1, stats: Object.fromEntries(stats) };
     try {
-      await fs.mkdir(path.dirname(statsPath), { recursive: true });
-      await writeAtomic(statsPath, JSON.stringify(obj));
+      await save(statsPath, obj);
     } catch (err) {
       console.error('Failed to save play stats:', err);
     }

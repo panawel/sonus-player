@@ -10,6 +10,7 @@ import NodeID3 from 'node-id3';
 import windowStateKeeper from 'electron-window-state';
 import { normalizePicture, pictureToDataUrl } from './artwork.mjs';
 import { createIndexStore, diffPaths } from './indexStore.mjs';
+import { createLibraryStore } from './libraryStore.mjs';
 import { sortByFileName, expandOpenedPaths } from './launchFiles.mjs';
 import { execFile } from 'child_process';
 import { installFinderServices } from './finderServices.mjs';
@@ -68,7 +69,10 @@ if (!app.isPackaged && !SMOKE && !PERF && !app.commandLine.hasSwitch('user-data-
   app.setPath('userData', devDir);
 }
 
-const libraryStatePath = () => path.join(app.getPath('userData'), 'library.json');
+// Saves, loads and backs up library.json (libraryStore.mjs: why it is careful). Created on first
+// use, once userData is final.
+let libraryStore = null;
+const getLibraryStore = () => (libraryStore ??= createLibraryStore({ filePath: path.join(app.getPath('userData'), 'library.json') }));
 
 // The session (session.mjs): how the app was when it quit, beyond the library list. The renderer
 // sends its part ('session:save', and 'session:save-sync' as the window closes); main adds whether
@@ -1127,10 +1131,9 @@ async function verifyLibraryInBackground(trackPaths) {
 
   const { missing, toParse } = diffPaths(trackPaths, statResults, st8.entriesMap());
 
-  if (missing.length > 0) {
-    st8.removeEntries(missing);
-    sendToRenderer('library:updated', { updated: [], removed: missing });
-  }
+  // Missing is not deleted: the drive may just be unplugged. The index keeps what it knows about
+  // them (dateAdded above all), and the renderer shows them grey.
+  if (missing.length > 0) sendToRenderer('library:updated', { updated: [], missing });
   if (toParse.length === 0) return;
 
   const total = toParse.length;
@@ -1141,7 +1144,7 @@ async function verifyLibraryInBackground(trackPaths) {
   for (const chunk of chunked(toParse, 24)) {
     const parsed = await parseFilePaths(chunk, { useIndex: false, dateAddedMode: 'birthtime' });
     done += chunk.length;
-    if (parsed.length > 0) sendToRenderer('library:updated', { updated: parsed, removed: [] });
+    if (parsed.length > 0) sendToRenderer('library:updated', { updated: parsed, missing: [] });
     if (showProgress) sendToRenderer('reindex:progress', { done, total });
   }
 }
@@ -1185,9 +1188,10 @@ ipcMain.handle('fs:revealInFolder', (event, filePath) => {
 });
 
 ipcMain.handle('fs:checkPaths', async (event, paths) => {
-  return Promise.all(paths.map(async p => {
+  // a few at a time: a library is tens of thousands of files
+  return mapWithConcurrency(paths, 16, async p => {
     try { await fs.access(p); return true; } catch { return false; }
-  }));
+  });
 });
 
 // The caller (mainWindow) already has the full track object in its own
@@ -1238,6 +1242,9 @@ ipcMain.handle('stats:recordPlay', async (event, filePath) => {
 async function loadLibraryState() {
   try {
     return await resolveInitialLibrary();
+  } catch (err) {
+    getLibraryStore().block(); // the renderer gets nothing: that must not become the saved library
+    throw err;
   } finally {
     // Hand the claim back: a Services batch (or a file-open that arrived too
     // late to be claimed) still needs delivering, now that the renderer has a
@@ -1248,6 +1255,9 @@ async function loadLibraryState() {
 }
 
 async function resolveInitialLibrary() {
+  // First, and whatever is opened: nothing may be saved until we know what is on disk.
+  const libraryFile = getLibraryStore().load();
+  const notices = { libraryRecovered: libraryFile.recovered, libraryDamaged: libraryFile.damaged, libraryUnreadable: libraryFile.unreadable };
   await ensureStoreLoaded();
   let failedOpenCount = 0;
 
@@ -1258,7 +1268,7 @@ async function resolveInitialLibrary() {
     if (opened.length > 0) {
       // autoPlay distinguishes this from a restored session, which deliberately
       // comes back paused at its saved position.
-      return { tracks: opened, currentTrackPath: opened[0].filePath, currentTime: 0, autoPlay: true, failedOpenCount: 0, session: readSessionSync() };
+      return { tracks: opened, currentTrackPath: opened[0].filePath, currentTime: 0, autoPlay: true, failedOpenCount: 0, session: readSessionSync(), ...notices };
     }
     // Every opened file was unreadable. Fall through to the saved session:
     // replacing a working library with nothing is never the right answer.
@@ -1266,14 +1276,13 @@ async function resolveInitialLibrary() {
   }
 
   try {
-    const raw = await fs.readFile(libraryStatePath(), 'utf-8');
-    const saved = JSON.parse(raw);
-    const trackPaths = Array.isArray(saved?.trackPaths) ? saved.trackPaths : [];
+    const saved = libraryFile.state;
+    const trackPaths = saved?.trackPaths ?? [];
     const st8 = getStore();
 
     // Instant load: serve every path from the index (placeholders for unknown
     // ones), then reconcile against disk in the background — stale entries are
-    // re-parsed, missing files removed, and the renderer patched via
+    // re-parsed, missing files marked, and the renderer patched via
     // 'library:updated' / 'reindex:progress' pushes.
     const tracks = trackPaths.map(p => {
       const entry = st8.getEntry(p);
@@ -1298,9 +1307,13 @@ async function resolveInitialLibrary() {
       autoPlay: false,
       failedOpenCount,
       session,
+      ...notices,
     };
-  } catch {
-    return { tracks: [], currentTrackPath: null, currentTime: 0, autoPlay: false, failedOpenCount, session: readSessionSync() };
+  } catch (err) {
+    // The list on screen will be empty while the one on disk isn't: never save the one over the other.
+    console.error('Could not put the library back:', err);
+    getLibraryStore().block();
+    return { tracks: [], currentTrackPath: null, currentTime: 0, autoPlay: false, failedOpenCount, session: readSessionSync(), ...notices, libraryUnreadable: true };
   }
 }
 
@@ -1308,11 +1321,11 @@ ipcMain.handle('library:load', loadLibraryState);
 
 // The window is closing (quit or reload): the debounced save above may not have run yet.
 ipcMain.on('library:save-sync', (event, state) => {
-  try { if (state && typeof state === 'object') fsSync.writeFileSync(libraryStatePath(), JSON.stringify(state)); } catch (err) { console.error('Failed to save library state:', err); }
+  try { getLibraryStore().saveSync(state); } catch (err) { console.error('Failed to save library state:', err); }
   event.returnValue = true;
 });
 ipcMain.on('library:save', (event, state) => {
-  fs.writeFile(libraryStatePath(), JSON.stringify(state)).catch(err => {
+  getLibraryStore().save(state).catch(err => {
     console.error('Failed to save library state:', err);
   });
 });

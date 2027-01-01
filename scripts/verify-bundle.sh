@@ -172,6 +172,17 @@ if [ -f "$ASAR" ]; then
       *"test-fixture.mp3"*) ok "smoke fixture present (packaged --smoke will work on the target Mac)" ;;
       *)                    bad "smoke fixture absent — packaged --smoke cannot run on the target Mac" ;;
     esac
+    # The save-while-playing smoke section reads this picture.
+    case "$ASAR_HDR" in
+      *"fixture-cover.jpg"*) ok "smoke cover picture present" ;;
+      *)                     bad "smoke cover picture absent — packaged --smoke will fail" ;;
+    esac
+    # Nothing private or unexpected: the same check that gates the build.
+    if contents=$(node "$(dirname "$0")/check-package-contents.cjs" "$APP" 2>&1); then
+      ok "only the files the app needs, nothing private"
+    else
+      bad "$contents"
+    fi
   fi
 else
   bad "no app.asar to inspect"

@@ -120,3 +120,18 @@ describe('createIndexStore', () => {
     expect(raw.tracks['/song.mp3']).toEqual({ mtimeMs: 7 });
   });
 });
+
+describe('damaged files', () => {
+  it('a damaged play-stats file falls back to the copy from the run before, and is kept', async () => {
+    const run = async (fn) => { const s = createIndexStore({ indexPath: indexPath(), statsPath: statsPath() }); await s.load(); await fn(s); await s.flush(); return s; };
+    await run((s) => { s.recordPlay('/a.mp3', 1); s.setEntry('/a.mp3', { title: 'A', mtimeMs: 1, dateAdded: 7 }); });
+    await run((s) => { s.recordPlay('/a.mp3', 2); s.setEntry('/b.mp3', { title: 'B', mtimeMs: 1 }); }); // copies the first run's files
+    await fs.writeFile(statsPath(), '{"stats":{"/a.m');
+    await fs.writeFile(indexPath(), '');
+    await run((s) => {
+      expect(s.getStats('/a.mp3')).toEqual({ playCount: 1, lastPlayed: 1 });
+      expect(s.getEntry('/a.mp3')?.dateAdded).toBe(7);
+    });
+    expect(await fs.readFile(`${statsPath()}.damaged`, 'utf-8')).toBe('{"stats":{"/a.m');
+  });
+});

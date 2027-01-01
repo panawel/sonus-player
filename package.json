@@ -1,9 +1,9 @@
 {
   "name": "sonus",
   "private": true,
-  "version": "1.10.0",
+  "version": "1.10.1",
   "description": "A beautiful, native-feeling music player for macOS — glassmorphic UI, real tag editing, and smooth at 20,000 tracks.",
-  "author": "panawel <panawel@gmail.com>",
+  "author": "panawel",
   "license": "MIT",
   "homepage": "https://github.com/panawel/sonus-player",
   "repository": {
@@ -17,9 +17,10 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
-    "build": "vite build && electron-builder",
+    "build": "node scripts/check-private-info.cjs && vite build && electron-builder",
     "lint": "eslint .",
     "preview": "vite preview",
+    "prepare": "git config core.hooksPath .githooks || exit 0",
     "test": "vitest run"
   },
   "dependencies": {
@@ -60,6 +61,14 @@
   "build": {
     "appId": "com.sonus.audio",
     "productName": "Sonus",
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "test-fixture.mp3",
+      "scripts/fixture-cover.jpg",
+      "package.json"
+    ],
+    "afterPack": "scripts/check-package-contents.cjs",
     "directories": {
       "output": "release"
     },
