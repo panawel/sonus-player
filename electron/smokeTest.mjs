@@ -4836,6 +4836,9 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(s.title === 'Next 1', `with its title (${s.title})`);
     check(menuItem('view-new-design').checked && !menuItem('file-chill').enabled, 'the menu item is ticked, and Chill Mode (not there yet) is off');
     check(glass.length === 1 && glass[0] === null, `the glass behind the window, which it covers, is taken away (${JSON.stringify(glass)})`);
+    const lookSaved = () => fs.readFile(path.join(app.getPath('userData'), 'look.txt'), 'utf8').catch(() => null);
+    const waitLook = async (want) => { let v; for (let i = 0; i < 40 && (v = await lookSaved()) !== want; i++) await sleep(50); return v; };
+    check(await waitLook('new') === 'new', 'and the next launch will know to open a solid window');
     const webgl = await execN(`!document.querySelector('.nx-plain')`);
     if (webgl) {
       s = await waitFor(st, v => v.state === 'flowing', { timeout: 15000 });
@@ -4904,6 +4907,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(s.isOld && s.cur === 3 && s.paused && s.volume === 1, `and back: the old design, the same song, full sound (${JSON.stringify(s)})`);
     check(view === 'home', `on the page it was left at (${view})`);
     check(glass.at(-1) === 'under-window', `with its glass (${JSON.stringify(glass)})`);
+    check(await waitLook('classic') === 'classic', 'and a see-through window at the next launch');
     mainWindow.setVibrancy = setVibrancy;
   } catch (err) {
     failures.push(`new design error: ${err.stack || err}`);

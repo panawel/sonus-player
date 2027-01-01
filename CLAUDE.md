@@ -96,7 +96,7 @@ Each looks fine in `npm run dev` (or by eye) and breaks somewhere you won't noti
 | Detect the pointer over a `-webkit-app-region: drag` area with page mouse events | The page never gets the pointer there (and synthetic input bypasses that, so tests pass). Track it from main (`pointerTracker.mjs`, `pointerMotion.mjs`). |
 | Hide the app under the mini player with `visibility: hidden` or `display: none` | Descendants override `visibility`; `display: none` loses every scroll position. It's `inert` + `opacity: 0`. |
 | Conditionally render `HomeView` instead of `display: none` | Every artwork is decoded again on each visit: the freeze returns. |
-| Remove `nativeTheme.themeSource = 'dark'` or any one vibrancy flag | The glass needs the window flags, the CSS and this line together. (The new design has no window glass: `setWindowGlass` in `main.js` takes it away and gives it back.) |
+| Remove `nativeTheme.themeSource = 'dark'` or any one vibrancy flag | The glass needs the window flags, the CSS and this line together. (The new design has a solid window instead: `savedLook` / `setWindowGlass` in `main.js`.) |
 | Drop `corsEnabled` from the `sonus-thumb` scheme | Renderer `fetch()` of thumbnails is refused; `<img>` still works, so it looks fine. |
 | Save scroll position in an effect cleanup | `display: none` has already collapsed it: always 0. Save in `onScroll`. |
 | Rely on `setCurrentTrack` alone to (re)start playback | The same track gives the same `src`: no DOM change, no autoplay. `playTrack` restarts it explicitly. |

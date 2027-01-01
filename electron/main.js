@@ -45,18 +45,28 @@ if (SMOKE) {
 const PERF = process.argv.find((a) => a.startsWith('--perf='))?.slice('--perf='.length) ?? null;
 // --look=new: measure or smoke-test the new design (src/look.js), whatever the saved choice is.
 const LOOK = process.argv.find((a) => a.startsWith('--look='))?.slice('--look='.length);
-// The glass behind the window. The new design covers all of it with its own picture, so there it is
-// taken away: unseen, macOS still blurred the desktop again for every frame drawn over it, which was
-// about half of the graphics use. The old design needs it, and gets it back when it returns.
+// The window behind the page. The old design is see-through glass. The new one covers all of it with
+// its own picture, so it gets a plain, solid window: under a see-through one macOS works out the
+// shadow and the blur again for every frame, which was half of the graphics use (25% against 14% on
+// an M3 Pro). Only a new window can be made solid, so the look is kept in a file of its own for the
+// next launch (the page's own copy, src/look.js, can't be read this early). Switching looks while
+// running takes the glass away or gives it back, which is right to look at and costs a little more.
 const NEW_LOOK_BACK = '#0b0c10'; // as .nx in src/next/next.css: shows at the edge while resizing
+const lookPath = () => path.join(app.getPath('userData'), 'look.txt');
+const savedLook = () => { if (LOOK) return LOOK; try { return fsSync.readFileSync(lookPath(), 'utf8').trim(); } catch { return 'classic'; } };
 let windowGlass = true;
-// Only for measuring (speed plan, step 6): a window that is not see-through at all.
-const PLAIN_WINDOW = !!PERF && process.argv.includes('--plain-window');
 function setWindowGlass(on) {
   if (windowGlass === on || !mainWindow) return;
   windowGlass = on;
   mainWindow.setVibrancy(on ? 'under-window' : null);
   mainWindow.setBackgroundColor(on ? '#00000000' : NEW_LOOK_BACK);
+}
+let lookNow = null;
+function windowLook(look) { // what the page is wearing (menu:set-state)
+  setWindowGlass(look !== 'new');
+  if (look === lookNow) return;
+  lookNow = look;
+  fs.writeFile(lookPath(), look).catch(() => {});
 }
 if (PERF) {
   const profile = process.argv.find((a) => a.startsWith('--perf-profile='))?.slice('--perf-profile='.length);
@@ -382,7 +392,7 @@ function createWindow() {
     defaultHeight: 700
   });
 
-  windowGlass = true;
+  windowGlass = savedLook() !== 'new';
   mainWindow = new BrowserWindow({
     x: mainWindowState.x,
     y: mainWindowState.y,
@@ -405,11 +415,11 @@ function createWindow() {
       webSecurity: false, // allow file:// access for audio tags
       backgroundThrottling: !SMOKE // see the SMOKE switches at the top
     },
-    vibrancy: PLAIN_WINDOW ? undefined : 'under-window',
+    vibrancy: windowGlass ? 'under-window' : undefined,
     visualEffectState: 'active',
     titleBarStyle: 'hiddenInset',
-    transparent: !PLAIN_WINDOW,
-    backgroundColor: PLAIN_WINDOW ? NEW_LOOK_BACK : '#00000000',
+    transparent: windowGlass,
+    backgroundColor: windowGlass ? '#00000000' : NEW_LOOK_BACK,
     show: !reopenStrip,
   });
 
@@ -1514,7 +1524,7 @@ ipcMain.on('window:restore-from-mini', (event, size) => {
 // The renderer reports what the Controls menu needs to show (Play vs Pause,
 // shuffle tick, repeat mode, which items are usable); see applyMenuState.
 ipcMain.on('menu:set-state', (event, state) => {
-  if (state?.look && event.sender === mainWindow?.webContents) setWindowGlass(state.look !== 'new');
+  if (['classic', 'new'].includes(state?.look) && event.sender === mainWindow?.webContents) windowLook(state.look);
   if (state && typeof state === 'object') applyMenuState(Menu.getApplicationMenu(), state);
 });
 
