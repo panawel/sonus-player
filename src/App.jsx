@@ -96,6 +96,8 @@ const detailItemLabel = (item) => item.type === 'mix'
     : item.key;
 
 export default function App() {
+  // Measuring only (electron/perfTest.mjs creates the counter): how often this whole tree re-renders.
+  if (window.__sonusRenders) window.__sonusRenders.app += 1;
   const [library, setLibrary] = useState([]);
   const [currentTrack, setCurrentTrack] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
