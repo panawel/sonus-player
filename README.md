@@ -237,7 +237,7 @@ npm run dev
 <details>
 <summary><b>Building, testing and how it's made</b></summary>
 
-Build a universal `.dmg` and `.zip` into `release/`:
+Build an Apple Silicon `.dmg` and `.zip` into `release/`:
 
 ```bash
 npm run build
@@ -248,7 +248,7 @@ Checks:
 ```bash
 npm test                     # unit tests
 npm run lint
-./scripts/verify-bundle.sh release/mac-universal/Sonus.app --expect-universal
+./scripts/verify-bundle.sh release/mac-arm64/Sonus.app
 ```
 
 There's also an end-to-end smoke suite that drives the **built** app (real Electron, real Chromium): the metadata pipeline, tag writing for all three formats, every window size, the menus, Chill mode's scenes, and a 20,000-song speed test.

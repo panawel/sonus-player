@@ -53,6 +53,11 @@
   padding: 0;
 }
 
+/* Window-drag areas don't pass down to children. Since Electron 44 they are inherited,
+   so a glow inside a no-drag box that spreads over the title strip (Now Playing's, behind
+   the cover) made the strip undraggable. `initial` and not `none`: `none` means no-drag. */
+*, *::before, *::after { -webkit-app-region: initial; }
+
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--text-primary);
