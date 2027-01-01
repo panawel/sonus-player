@@ -38,6 +38,8 @@ Takes ~40 seconds. electron-builder packages the app once per architecture into 
 
 **The first universal build needs network access** — it downloads the x64 Electron dist (~100MB) that this machine has never needed before. It is cached in `~/Library/Caches/electron` afterwards.
 
+Only `dist/`, `electron/`, `test-fixture.mp3`, `package.json` and the production dependencies go into the app (`build.files` in `package.json`). `scripts/check-package-contents.cjs` runs during the build and stops it, before any `.dmg` or `.zip` exists, if it finds another file, a local file that is not in git, or a home-folder path.
+
 You will see `skipped macOS application code signing` — expected, see [Distribution](#5-installing-on-another-mac).
 
 ## 3. Verify the bundle (structural)
@@ -46,7 +48,7 @@ You will see `skipped macOS application code signing` — expected, see [Distrib
 ./scripts/verify-bundle.sh
 ```
 
-21 checks, exits 0/1. The important one is the first: **every Mach-O binary must carry both architectures.** A partial merge leaves, say, `Sonus Helper (Renderer)` as arm64-only — the app then launches perfectly on Intel and dies the moment it spawns that process. It is invisible on the machine that built it.
+22 checks, exits 0/1. The important one is the first: **every Mach-O binary must carry both architectures.** A partial merge leaves, say, `Sonus Helper (Renderer)` as arm64-only — the app then launches perfectly on Intel and dies the moment it spawns that process. It is invisible on the machine that built it.
 
 Also asserts `LSMinimumSystemVersion`, all six file associations, both Finder Service bundles, a single merged `app.asar` (dual `app-x64.asar`/`app-arm64.asar` means the merge silently fell back), and that the smoke fixture is present.
 

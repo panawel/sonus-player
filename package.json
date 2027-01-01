@@ -1,9 +1,9 @@
 {
   "name": "sonus",
   "private": true,
-  "version": "1.10.0",
+  "version": "1.10.1",
   "description": "A beautiful, native-feeling music player for macOS — glassmorphic UI, real tag editing, and smooth at 20,000 tracks.",
-  "author": "panawel <panawel@gmail.com>",
+  "author": "panawel",
   "license": "MIT",
   "homepage": "https://github.com/panawel/sonus-player",
   "repository": {
@@ -60,6 +60,13 @@
   "build": {
     "appId": "com.sonus.audio",
     "productName": "Sonus",
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "test-fixture.mp3",
+      "package.json"
+    ],
+    "afterPack": "scripts/check-package-contents.cjs",
     "directories": {
       "output": "release"
     },
