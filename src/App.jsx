@@ -36,6 +36,7 @@ import { splitArtists, isRTL } from './audioUtils.js';
 import { __setMixCacheForTest, getCachedMix, seedMixCache } from './useMix.js';
 import { glowRgb } from './glowColor.js';
 import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, queueToSaved, queueFromSaved } from './playQueue.js';
+import { missingPathsOf, presentTracks, diffMissing, markMissing, lostMessage, backMessage } from './missingTracks.js';
 import {
   LIBRARY_EXTRA_COLUMNS, ULTRA_COMPACT_PANEL_BREAKPOINT, NARROW_LAYOUT_BREAKPOINT, MINI_LAYOUT_HEIGHT_BREAKPOINT, MINI_MIN_HEIGHT, TITLE_STRIP_HEIGHT,
   LIBRARY_YEAR_COL_BREAKPOINT, LIBRARY_GENRE_COL_BREAKPOINT, extraColumnFitCount,
@@ -167,6 +168,14 @@ export default function App() {
   const libraryByPath = React.useMemo(() => new Map(library.map(t => [t.filePath, t])), [library]);
   const libraryByPathRef = useRef(libraryByPath);
   libraryByPathRef.current = libraryByPath;
+  // Songs whose file can't be found (missingTracks.js): kept, shown grey, skipped by playback.
+  // A ref too, because checkMissing below must be believed before the next render.
+  const missingPaths = React.useMemo(() => missingPathsOf(library), [library]);
+  const missingPathsRef = useRef(missingPaths);
+  missingPathsRef.current = missingPaths;
+  const presentLibrary = React.useMemo(() => presentTracks(library), [library]);
+  const checkMissingRef = useRef(null);
+  const showToastRef = useRef(null);
   const isShuffleRef = useRef(isShuffle);
   isShuffleRef.current = isShuffle;
   const librarySelection = useTrackSelection(visibleTracks);
@@ -326,6 +335,7 @@ export default function App() {
     // branch covers all of them.
     if (currentTrack?.filePath === track.filePath && audioRef.current) {
       // (the autoplay suppressor was cleared above: armed, onPlay would re-pause us at once)
+      if (audioRef.current.error) audioRef.current.load(); // it failed before (its drive was away)
       audioRef.current.currentTime = 0;
       audioRef.current.play().catch(() => { /* autoplay policy, or unreadable file — onError handles the latter */ });
     }
@@ -354,17 +364,32 @@ export default function App() {
   // none: its first, or a random one when shuffled). `shuffle` given (a page's own Play / Shuffle
   // buttons) also sets the player's Shuffle to match; left out (a song picked from a list), the
   // player's Shuffle decides. It replaces whatever list was playing; "Play Next" songs stay.
-  const startList = React.useCallback((tracks, { kind = 'list', start = null, shuffle, source = null, isBack = false } = {}) => {
+  // A song whose file is missing doesn't interrupt what is playing: its file is looked for once
+  // more (a drive plugged in a moment ago), and if it still isn't there the toast says so.
+  const startListRef = useRef(null);
+  const startList = React.useCallback((tracks, opts = {}) => {
+    const { kind = 'list', start = null, shuffle, source = null, isBack = false, rechecked = false } = opts;
     if (!tracks || tracks.length === 0) return null;
+    const isPresent = (t) => !missingPathsRef.current.has(t.filePath);
+    if (start ? !isPresent(start) : !tracks.some(isPresent)) {
+      if (rechecked) showToastRef.current?.(start ? `"${start.title}" can't be found. Is its drive connected?` : "These songs can't be found. Is their drive connected?");
+      else checkMissingRef.current?.(start ? [start.filePath] : tracks.map(t => t.filePath)).then(() => startListRef.current(tracks, { ...opts, rechecked: true }));
+      return null;
+    }
     const sh = shuffle ?? isShuffleRef.current;
     if (shuffle !== undefined && shuffle !== isShuffleRef.current) setIsShuffle(shuffle);
-    const q = startQueue({ kind, paths: tracks.map(t => t.filePath), start: start?.filePath ?? null, shuffle: sh });
+    const paths = tracks.map(t => t.filePath);
+    let q = startQueue({ kind, paths, start: start?.filePath ?? null, shuffle: sh });
+    if (!start && missingPathsRef.current.has(q.at ?? paths[0])) {
+      q = markPlayed(q, neighbour(q, paths, q.at ?? paths[0], 1, { wrap: true, playable: (p) => !missingPathsRef.current.has(p) }), paths);
+    }
     playQueueRef.current = q;
     fromPlayNextRef.current = false;
     const first = start ?? tracks.find(t => t.filePath === q.at) ?? tracks[0];
     playTrack(first, isBack, source);
     return first;
   }, [playTrack]);
+  startListRef.current = startList;
   // A song picked in the Library: the Library is the list (as it shows: its sort and search).
   const libraryPlayTrack = React.useCallback((track, isBack, tracks) => {
     startList(tracks?.length ? tracks : visibleTracks, { kind: 'library', start: track, isBack: !!isBack });
@@ -454,10 +479,14 @@ export default function App() {
   // shuffle/sequential pick, since shuffle's random index otherwise ignores them entirely.
   const forcedNextQueueRef = useRef([]);
 
-  const showToast = React.useCallback((msg) => {
+  // `ms` longer than usual = something the user must get to read: until then no other toast takes its place.
+  const toastHoldRef = useRef(0);
+  const showToast = React.useCallback((msg, ms = 3500) => {
     const id = Date.now();
+    if (id < toastHoldRef.current) return;
+    if (ms > 3500) toastHoldRef.current = id + ms;
     setToast({ msg, id });
-    setTimeout(() => setToast(t => t?.id === id ? null : t), 3500);
+    setTimeout(() => setToast(t => t?.id === id ? null : t), ms);
   }, []);
 
   // Every "this is your library now" path funnels through here: a Finder
@@ -562,12 +591,16 @@ export default function App() {
       setRestoreAttempted(true);
       return;
     }
-    window.electronAPI.loadLibraryState().then(({ tracks, currentTrackPath, currentTime: savedTime, autoPlay, failedOpenCount, session }) => {
+    window.electronAPI.loadLibraryState().then(({ tracks, currentTrackPath, currentTime: savedTime, autoPlay, failedOpenCount, session, libraryRecovered, libraryDamaged, libraryUnreadable }) => {
       // main.js falls back to the saved session when every file handed to us on
       // launch was unreadable - say so rather than silently ignoring the open.
       if (failedOpenCount > 0) {
         showToast(`Couldn't open ${failedOpenCount} file${failedOpenCount > 1 ? 's' : ''}`);
       }
+      const notice = libraryRecovered ? 'Your library file was damaged, so Sonus restored its latest backup.'
+        : libraryDamaged ? 'Your library file was damaged and had no backup. Sonus kept the damaged file.'
+        : libraryUnreadable ? "Sonus couldn't read your library, so it won't save changes until you reopen it." : null;
+      if (notice) showToast(notice, 10000);
       if (tracks.length > 0 && libraryRef.current.length === 0) {
         setLibrary(tracks);
         const restoredCurrent = currentTrackPath && tracks.find(t => t.filePath === currentTrackPath);
@@ -668,20 +701,18 @@ export default function App() {
   const removeTracks = React.useCallback((tracksToRemovePaths) => {
     if (!tracksToRemovePaths || tracksToRemovePaths.length === 0) return;
 
-    setLibrary(prevLib => {
-      const newLib = prevLib.filter(t => !tracksToRemovePaths.includes(t.filePath));
-      return newLib;
-    });
+    const removing = new Set(tracksToRemovePaths);
+    setLibrary(prevLib => prevLib.filter(t => !removing.has(t.filePath)));
 
     pruneLibrarySelection(tracksToRemovePaths);
 
-    if (currentTrack && tracksToRemovePaths.includes(currentTrack.filePath)) {
+    if (currentTrack && removing.has(currentTrack.filePath)) {
        // Advance within the *displayed* (sorted) order, matching what the user sees.
        const currentIndex = sortedLibrary.findIndex(t => t.filePath === currentTrack.filePath);
-       const remaining = sortedLibrary.filter(t => !tracksToRemovePaths.includes(t.filePath));
-       if (remaining.length > 0) {
-         const nextIndex = Math.min(currentIndex, remaining.length - 1);
-         playTrack(remaining[nextIndex], isPlaying);
+       const canPlay = (t) => !removing.has(t.filePath) && !missingPathsRef.current.has(t.filePath);
+       const next = sortedLibrary.slice(currentIndex + 1).find(canPlay) ?? sortedLibrary.findLast(canPlay);
+       if (next) {
+         playTrack(next, isPlaying);
        } else {
          setCurrentTrack(null);
          setIsPlaying(false);
@@ -753,45 +784,81 @@ export default function App() {
     return unsub;
   }, [queueTracksFromService, showToast]);
 
-  // On window focus: batch-check all library paths and silently remove any that no longer exist.
+  // New details for songs already in the library (and for the one playing).
+  const patchTracks = React.useCallback((updated) => {
+    const byPath = new Map(updated.map(t => [t.filePath, t]));
+    setLibrary(lib => lib.map(t => byPath.get(t.filePath) ?? t));
+    setCurrentTrack(ct => ct && byPath.has(ct.filePath) ? byPath.get(ct.filePath) : ct);
+  }, []);
+
+  // Looks for the files of these songs (all of them by default) and marks who is missing and who
+  // is back. Nothing is ever removed for being missing: an unplugged drive is not a deleted song.
+  const checkMissing = React.useCallback(async (only) => {
+    const none = { lost: [], back: [] };
+    if (!window.electronAPI?.checkPaths) return none;
+    const paths = only ?? libraryRef.current.map(t => t.filePath);
+    if (paths.length === 0) return none;
+    const exists = await window.electronAPI.checkPaths(paths);
+    const found = diffMissing(paths, exists, missingPathsRef.current);
+    const { lost, back } = found;
+    if (!lost.length && !back.length) return found;
+    const known = new Set(missingPathsRef.current);
+    lost.forEach(p => known.add(p));
+    back.forEach(p => known.delete(p));
+    missingPathsRef.current = known;
+    setLibrary(lib => markMissing(lib, lost, back));
+    if (back.length > 0) {
+      // the song on the player failed to load while it was away: load it again, still paused
+      const audio = audioRef.current;
+      if (audio?.error && back.includes(currentTrackRef.current?.filePath)) {
+        suppressNextAutoplayRef.current = true;
+        audio.load();
+      }
+      // it may have been edited meanwhile, or never read at all (unchanged files come from the index)
+      window.electronAPI.parseFiles?.(back).then(tracks => { if (tracks?.length) patchTracks(tracks); }).catch(() => {});
+    }
+    return found;
+  }, [patchTracks]);
+  checkMissingRef.current = checkMissing;
+  showToastRef.current = showToast;
+
+  const sayMissing = React.useCallback(({ lost, back }) => {
+    if (lost.length > 0) showToast(lostMessage(lost.length));
+    else if (back.length > 0) showToast(backMessage(back.length));
+  }, [showToast]);
+
+  // Checked when the window gets focus (files are moved in Finder), and, while any song is missing,
+  // every half minute (a drive plugged in with Sonus in front brings no focus event).
+  const anyMissing = missingPaths.size > 0;
   React.useEffect(() => {
     let timer = null;
     const handleFocus = () => {
       clearTimeout(timer);
-      timer = setTimeout(async () => {
-        const lib = libraryRef.current;
-        if (lib.length === 0 || !window.electronAPI?.checkPaths) return;
-        const paths = lib.map(t => t.filePath);
-        const exists = await window.electronAPI.checkPaths(paths);
-        const missingPaths = paths.filter((_, i) => !exists[i]);
-        if (missingPaths.length > 0) {
-          removeTracks(missingPaths);
-          const n = missingPaths.length;
-          showToast(`${n} track${n > 1 ? 's' : ''} removed — file${n > 1 ? 's' : ''} not found`);
-        }
-      }, 500);
+      timer = setTimeout(() => checkMissing().then(sayMissing).catch(() => {}), 500);
     };
     window.addEventListener('focus', handleFocus);
     return () => { window.removeEventListener('focus', handleFocus); clearTimeout(timer); };
-  }, [removeTracks, showToast]);
+  }, [checkMissing, sayMissing]);
+  React.useEffect(() => {
+    if (!anyMissing) return;
+    const timer = setInterval(() => checkMissing([...missingPathsRef.current]).then(sayMissing).catch(() => {}), 30000);
+    return () => clearInterval(timer);
+  }, [anyMissing, checkMissing, sayMissing]);
 
   // Background library reconciliation pushes from the main process: after the
-  // instant cached load, stale entries are re-parsed and missing files dropped.
+  // instant cached load, stale entries are re-parsed and missing files marked.
   React.useEffect(() => {
     if (!window.electronAPI) return;
-    const unsubUpdated = window.electronAPI.onLibraryUpdated?.(({ updated, removed }) => {
-      if (removed?.length > 0) removeTracks(removed);
-      if (updated?.length > 0) {
-        const byPath = new Map(updated.map(t => [t.filePath, t]));
-        setLibrary(lib => lib.map(t => byPath.get(t.filePath) ?? t));
-        setCurrentTrack(ct => ct && byPath.has(ct.filePath) ? byPath.get(ct.filePath) : ct);
-      }
+    const unsubUpdated = window.electronAPI.onLibraryUpdated?.(({ updated, missing }) => {
+      // (looked at again rather than taken as said: it marks, and the file may be back already)
+      if (missing?.length > 0) checkMissing(missing).then(sayMissing).catch(() => {});
+      if (updated?.length > 0) patchTracks(updated);
     });
     const unsubProgress = window.electronAPI.onReindexProgress?.(({ done, total }) => {
       showToast(done < total ? `Updating library… ${done} / ${total}` : `Library updated — ${total} tracks refreshed`);
     });
     return () => { unsubUpdated?.(); unsubProgress?.(); };
-  }, [removeTracks, showToast]);
+  }, [checkMissing, sayMissing, patchTracks, showToast]);
 
   // Now Playing's cover. A skip while Now Playing is showing keeps the PREVIOUS cover up until the
   // new song's sharp cover is loaded and decoded (usually a few tens of ms; instant when it was
@@ -1006,11 +1073,11 @@ export default function App() {
 
     // Queued "Play Next" tracks take priority over both shuffle and sequential order -
     // they're an explicit request to play a specific track next. Skip over any that were
-    // removed from the library before their turn.
+    // removed from the library before their turn, or whose file is missing.
     while (forcedNextQueueRef.current.length > 0) {
       const forcedPath = forcedNextQueueRef.current.shift();
       const forcedIndex = library.findIndex(t => t.filePath === forcedPath);
-      if (forcedIndex !== -1) {
+      if (forcedIndex !== -1 && !missingPathsRef.current.has(forcedPath)) {
         fromPlayNextRef.current = true;
         playTrack(library[forcedIndex], false);
         scrollToTrack(forcedPath, !isAutoPlay);
@@ -1026,7 +1093,7 @@ export default function App() {
     let q = playQueueRef.current;
     if (!q) q = startQueue({ kind: 'library', paths: live, start: currentTrack.filePath, shuffle: isShuffleRef.current });
     const from = fromPlayNextRef.current && q.at ? q.at : currentTrack.filePath;
-    const nextPath = neighbour(q, live, from, 1, { wrap: repeatMode === 'all' || !isAutoPlay, playable: (p) => byPath.has(p) });
+    const nextPath = neighbour(q, live, from, 1, { wrap: repeatMode === 'all' || !isAutoPlay, playable: (p) => byPath.has(p) && !missingPathsRef.current.has(p) });
     if (!nextPath) {
       playQueueRef.current = q;
       setIsPlaying(false);
@@ -1041,6 +1108,8 @@ export default function App() {
     playTrack(byPath.get(nextPath), false);
     scrollToTrack(nextPath, !isAutoPlay);
   }, [library, currentTrack, repeatMode, playTrack, scrollToTrack]);
+  const playNextRef = useRef(playNext);
+  playNextRef.current = playNext;
 
   const playPrev = React.useCallback(() => {
     if (library.length === 0 || !currentTrack) return;
@@ -1051,7 +1120,7 @@ export default function App() {
     const byPath = libraryByPathRef.current;
     const q = playQueueRef.current;
     if (q && !fromPlayNextRef.current && queueSequence(q, live).includes(currentTrack.filePath)) {
-      const prevPath = neighbour(q, live, currentTrack.filePath, -1, { wrap: repeatMode === 'all', playable: (p) => byPath.has(p) });
+      const prevPath = neighbour(q, live, currentTrack.filePath, -1, { wrap: repeatMode === 'all', playable: (p) => byPath.has(p) && !missingPathsRef.current.has(p) });
       if (prevPath) {
         playQueueRef.current = markPlayed(q, prevPath, live);
         playTrack(byPath.get(prevPath), true);
@@ -1062,19 +1131,38 @@ export default function App() {
       return;
     }
     // A song that isn't part of the list (a "Play Next" one): back through what played.
-    if (playbackHistory.length > 0) {
-       const historyCopy = [...playbackHistory];
+    const canPlay = (t) => !missingPathsRef.current.has(t.filePath);
+    const historyCopy = [...playbackHistory];
+    while (historyCopy.length > 0 && !canPlay(historyCopy[historyCopy.length - 1])) historyCopy.pop();
+    if (historyCopy.length > 0) {
        const prevTrack = historyCopy.pop();
        setPlaybackHistory(historyCopy);
        playTrack(prevTrack, true);
        scrollToTrack(prevTrack.filePath, true);
     } else {
        const currentIndex = sortedLibrary.findIndex(t => t.filePath === currentTrack.filePath);
-       const prevIndex = (currentIndex - 1 + sortedLibrary.length) % sortedLibrary.length;
-       playTrack(sortedLibrary[prevIndex], true);
-       scrollToTrack(sortedLibrary[prevIndex].filePath, true);
+       const prev = [...sortedLibrary.slice(Math.max(currentIndex, 0)), ...sortedLibrary.slice(0, Math.max(currentIndex, 0))].findLast(canPlay);
+       if (!prev) return;
+       playTrack(prev, true);
+       scrollToTrack(prev.filePath, true);
     }
   }, [library, sortedLibrary, currentTrack, playbackHistory, playTrack, scrollToTrack, repeatMode]);
+
+  // Play pressed on a song that couldn't be loaded: look for its file again before giving up.
+  const retryCurrentRef = useRef(null);
+  retryCurrentRef.current = async () => {
+    const track = currentTrack;
+    await checkMissing([track.filePath]);
+    const audio = audioRef.current;
+    if (!audio || currentTrackRef.current?.filePath !== track.filePath) return;
+    if (missingPathsRef.current.has(track.filePath)) {
+      showToast(`"${track.title}" can't be found. Is its drive connected?`);
+      return;
+    }
+    suppressNextAutoplayRef.current = false;
+    if (audio.error) audio.load();
+    audio.play().catch(() => { /* onError takes it from here */ });
+  };
 
   const togglePlay = React.useCallback(() => {
     if (!currentTrack) {
@@ -1097,7 +1185,8 @@ export default function App() {
       audioRef.current.pause();
     } else {
       suppressNextAutoplayRef.current = false; // a deliberate play (see the ref)
-      audioRef.current.play();
+      if (audioRef.current.error) retryCurrentRef.current();
+      else audioRef.current.play();
     }
   }, [currentTrack, sortedLibrary, visibleTracks, startList, scrollToTrack, isPlaying, librarySelectedRef]);
   togglePlayRef.current = togglePlay;
@@ -2228,7 +2317,7 @@ export default function App() {
               to show again since no re-mount or re-computation is needed. */}
           <div style={{ display: view === 'home' && !homeDetailItem ? 'block' : 'none' }}>
             <HomeView
-              library={library}
+              library={presentLibrary}
               currentTrack={currentTrack}
               isPlaying={isPlaying}
               playTrack={homePlayTrack}
@@ -2947,16 +3036,20 @@ export default function App() {
           onTimeUpdate={handleTimeUpdate}
           onLoadedMetadata={handleLoadedMetadata}
           onError={async () => {
+            // (armed = a restored session, paused: whatever is wrong, it must not start playing)
+            const restoring = suppressNextAutoplayRef.current;
             suppressNextAutoplayRef.current = false; // its autoplay will never come
             if (!currentTrack || !window.electronAPI?.checkPaths) return;
-            const [exists] = await window.electronAPI.checkPaths([currentTrack.filePath]);
+            const failed = currentTrack;
+            const [exists] = await window.electronAPI.checkPaths([failed.filePath]);
+            // Missing: look at the whole library before going on, so that a drive pulled out is
+            // stepped over at once instead of failing song by song.
             if (!exists) {
-              const name = currentTrack.title || currentTrack.filePath.split('/').pop();
-              showToast(`"${name}" removed — file not found`);
-              removeTracks([currentTrack.filePath]);
-            } else {
-              playNext(false);
+              await checkMissing();
+              showToast(`"${failed.title || failed.filePath.split('/').pop()}" can't be found. Is its drive connected?`);
             }
+            if (restoring || currentTrackRef.current?.filePath !== failed.filePath) return;
+            playNextRef.current(false);
           }}
         />
       )}

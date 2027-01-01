@@ -91,7 +91,8 @@ function TrackRowImpl({
   return (
     <div
       ref={sortable?.setNodeRef}
-      className={cx('track-row', { active: isCurrent, selected: isSelected })}
+      className={cx('track-row', { active: isCurrent, selected: isSelected, 'track-row--missing': track.missing })}
+      title={track.missing ? 'File not found. It comes back when its drive is connected.' : undefined}
       style={{
         display: 'flex', alignItems: 'center', gap: 12,
         height: ROW_HEIGHTS[density],
