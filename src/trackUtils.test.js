@@ -78,6 +78,17 @@ describe('compareBy', () => {
   });
 });
 
+describe('text order', () => {
+  it('ignores accents and case, and reads numbers as numbers', () => {
+    const list = ['Track 10', 'Élan', 'zoë', 'track 2', 'elan', 'Zoe'].map(title => ({ title }));
+    // Equal titles keep the order they came in.
+    expect(sortTracks(list, 'title', 'asc').map(x => x.title))
+      .toEqual(['Élan', 'elan', 'track 2', 'Track 10', 'zoë', 'Zoe']);
+    expect(sortTracks(list, 'title', 'desc').map(x => x.title))
+      .toEqual(['zoë', 'Zoe', 'Track 10', 'track 2', 'Élan', 'elan']);
+  });
+});
+
 describe('sortTracks', () => {
   const list = [t({ title: 'c' }), t({ title: 'a' }), t({ title: 'b' })];
   it('manual returns the same array untouched', () => {

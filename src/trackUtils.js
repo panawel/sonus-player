@@ -198,6 +198,10 @@ export function getSortValue(track, field) {
   }
 }
 
+// One comparer for every text sort. `localeCompare` with options looks the same
+// rules up again on each of the ~260,000 comparisons a 20,000-song sort makes.
+const textCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
 // Comparator factory. Missing values sort last in both directions; ties keep
 // their existing relative order (Array.prototype.sort is stable).
 export function compareBy(field, dir = 'asc') {
@@ -209,7 +213,7 @@ export function compareBy(field, dir = 'asc') {
     if (va === null && vb === null) return 0;
     if (va === null) return 1;
     if (vb === null) return -1;
-    if (isString) return mult * va.localeCompare(vb, undefined, { sensitivity: 'base', numeric: true });
+    if (isString) return mult * textCollator.compare(va, vb);
     return va === vb ? 0 : (va < vb ? -mult : mult);
   };
 }
