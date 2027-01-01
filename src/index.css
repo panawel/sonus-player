@@ -1356,6 +1356,9 @@ input[type="range"].top-progress-bar--narrow {
 .track-header-sort-chip:hover { background: var(--glass-highlight); color: var(--text-primary); }
 .track-header-sort-chip.active { color: var(--accent-color); border-color: rgba(10, 132, 255, 0.45); }
 
+/* A song whose file can't be found (missingTracks.js): still there, just out of reach */
+.track-row--missing > * { opacity: 0.38; }
+
 /* Soft fade when the sort order changes (rows block is re-keyed) */
 @keyframes track-rows-appear {
   from { opacity: 0; transform: translateY(4px); }

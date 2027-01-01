@@ -35,6 +35,13 @@ describe('TrackRow', () => {
     expect(artist).not.toHaveStyle({ fontWeight: 600 });
   });
 
+  it('shows a song whose file is missing in grey, and only that one', () => {
+    const { container, unmount } = renderRow({ track: { ...track, missing: true } });
+    expect(container.querySelector('.track-row--missing')).toBeInTheDocument();
+    unmount();
+    expect(renderRow().container.querySelector('.track-row--missing')).toBeNull();
+  });
+
   it('flips emphasis when sorted by artist', () => {
     renderRow({ sortField: 'artist' });
     expect(screen.getByText('Daft Punk')).toHaveStyle({ fontWeight: 600 });
