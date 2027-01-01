@@ -52,10 +52,13 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   const js = (code) => mainWindow.webContents.executeJavaScript(code, true);
   const print = () => { console.log(`PERF_RESULT:${JSON.stringify(result)}`); app.exit(0); };
 
-  // Launch: from the process starting to the first song row painted.
+  // Launch: from the process starting to the first song row painted. The new design opens on Now Playing, which
+  // has no rows: it is sent to the songs as soon as it is there.
   const rowAt = await js(`new Promise((res) => {
     const end = Date.now() + 30000;
+    let sent = false;
     const look = () => {
+      if (!sent && window.__sonusTest && document.querySelector('.nx')) { sent = true; window.__sonusTest.setView('library'); }
       if (document.querySelector('.track-row, .nx-row')) requestAnimationFrame(() => setTimeout(() => res(Date.now()), 0));
       else if (Date.now() > end) res(null);
       else setTimeout(look, 5);
