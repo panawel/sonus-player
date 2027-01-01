@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, clipboard, nativeImage, protocol, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, clipboard, ClipboardItem, nativeImage, protocol, screen } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs/promises';
@@ -14,6 +14,7 @@ import { createLibraryStore } from './libraryStore.mjs';
 import { sortByFileName, expandOpenedPaths } from './launchFiles.mjs';
 import { execFile } from 'child_process';
 import { installFinderServices } from './finderServices.mjs';
+import { readClipboardImage, writeClipboardImage } from './clipboardImage.mjs';
 import { expandToFiles } from './folderScan.mjs';
 import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
@@ -1138,14 +1139,23 @@ async function verifyLibraryInBackground(trackPaths) {
 
 // ── IPC surface ───────────────────────────────────────────────────────────────
 
+// Where Add Music opens: the folder it was last used in. Since Electron 43 a dialog
+// without a defaultPath always opens in Downloads instead of remembering.
+const addMusicFolderPath = () => path.join(app.getPath('userData'), 'add-music-folder.txt');
+
 ipcMain.handle('fs:readFiles', async () => {
   try {
+    const lastFolder = await fs.readFile(addMusicFolderPath(), 'utf8').catch(() => '');
     const result = await dialog.showOpenDialog({
+      ...(lastFolder && { defaultPath: lastFolder }),
       properties: ['openFile', 'openDirectory', 'multiSelections'],
       filters: [{ name: 'Audio Files', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac'] }]
     });
 
     if (result.canceled) return [];
+    if (result.filePaths.length > 0) {
+      fs.writeFile(addMusicFolderPath(), path.dirname(result.filePaths[0])).catch(() => {});
+    }
 
     const allFiles = await expandToFiles(result.filePaths);
     return await parseFilePaths(allFiles);
@@ -1533,16 +1543,18 @@ ipcMain.handle('fs:writeTag', async (event, filePath, tags) => {
   }
 });
 
-ipcMain.handle('clipboard:readImage', () => {
-  const img = clipboard.readImage();
-  if (img.isEmpty()) return null;
-  return img.toDataURL();
+ipcMain.handle('clipboard:readImage', async () => {
+  try {
+    return await readClipboardImage({ clipboard, nativeImage });
+  } catch (err) {
+    console.error('Failed to read the clipboard:', err.message);
+    return null;
+  }
 });
 
-ipcMain.handle('clipboard:writeImage', (event, dataUrl) => {
+ipcMain.handle('clipboard:writeImage', async (event, dataUrl) => {
   try {
-    clipboard.writeImage(nativeImage.createFromDataURL(dataUrl));
-    return true;
+    return await writeClipboardImage(dataUrl, { clipboard, ClipboardItem, nativeImage });
   } catch {
     return false;
   }

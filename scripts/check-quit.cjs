@@ -16,7 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const appPath = path.resolve(process.argv[2] || 'release/mac-universal/Sonus.app');
+const appPath = path.resolve(process.argv[2] || 'release/mac-arm64/Sonus.app');
 const binary = path.join(appPath, 'Contents', 'MacOS', 'Sonus');
 if (!fs.existsSync(binary)) { console.error(`No app at ${appPath}`); process.exit(2); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
