@@ -41,6 +41,7 @@ export default function TagEditorWindow() {
   // (it's a fresh object sent over IPC) — guard by filePath so re-renders
   // don't look like "switched to editing a different track".
   const loadedPathRef = useRef(null);
+  const savedLyricsRef = useRef(''); // the lyrics as loaded, or as last saved
   const fileInputRef = useRef(null);
   const scrollableRef = useRef(null);
   // Set once per genuine track load (batched with the editTags update below),
@@ -72,6 +73,7 @@ export default function TagEditorWindow() {
   React.useEffect(() => {
     if (track && loadedPathRef.current !== track.filePath) {
       loadedPathRef.current = track.filePath;
+      savedLyricsRef.current = track.lyrics || '';
       setEditTags({
         title:       track.title       || '',
         artist:      track.artist      || '',
@@ -92,6 +94,9 @@ export default function TagEditorWindow() {
       setSaveStatus('idle');
       setTagSearchResults(null);
       setTagSearchError(null);
+      setIsTagSearching(false);
+      setPickingResult(null);
+      setSearchOpen(false);
       setArtworkSelected(false);
       setLoadedTrackKey(track.filePath);
       // Full-res artwork loads async; the thumbnail stands in meanwhile.
@@ -223,16 +228,25 @@ export default function TagEditorWindow() {
     }
   };
 
+  // This window is reused: another song may be open by the time a save or an online answer comes
+  // back, and it must not land in that song's form.
+  const songLeft = (filePath) => loadedPathRef.current !== filePath;
+
   const saveTags = async () => {
     if (!track || !window.electronAPI) return;
-    const result = await window.electronAPI.writeTag(track.filePath, editTags);
+    // Lyrics the user did not touch are not sent: what the form was filled with may be an older
+    // reading of the file, and sending it back would look like an edit.
+    const { lyrics, ...others } = editTags;
+    const result = await window.electronAPI.writeTag(track.filePath, lyrics === savedLyricsRef.current ? others : editTags);
     const success = result === true || result?.success === true;
+    if (success && !songLeft(track.filePath)) savedLyricsRef.current = lyrics;
     if (!success) console.error('Failed to save tags');
     setSaveStatus(success ? 'saved' : 'error');
     setTimeout(() => setSaveStatus('idle'), 2000);
   };
 
   const handleTagSearch = async () => {
+    const forPath = loadedPathRef.current;
     const artist = editTags.artist.trim();
     const title = editTags.title.trim();
     const query = [artist, title].filter(Boolean).join(' ');
@@ -248,6 +262,7 @@ export default function TagEditorWindow() {
       try {
         const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=${SEARCH_FETCH_LIMIT}`);
         const data = await res.json();
+        if (songLeft(forPath)) return;
         if (data.resultCount > 0) {
           setTagSearchResults(dedupeSearchResults(data.results.map(r => ({
             title:       r.trackName || '',
@@ -265,7 +280,7 @@ export default function TagEditorWindow() {
           }))));
           return;
         }
-      } catch { /* fall through to MusicBrainz */ }
+      } catch { if (songLeft(forPath)) return; /* or fall through to MusicBrainz */ }
 
       // 2. Fallback: MusicBrainz
       try {
@@ -275,6 +290,7 @@ export default function TagEditorWindow() {
           { headers: { 'User-Agent': 'Sonus/0.0.0 (sonus-player)' } }
         );
         const data = await res.json();
+        if (songLeft(forPath)) return;
         const recordings = data.recordings || [];
         if (recordings.length > 0) {
           setTagSearchResults(dedupeSearchResults(recordings.map(r => {
@@ -299,14 +315,16 @@ export default function TagEditorWindow() {
           setTagSearchError('No results found. Try adjusting the title or artist.');
         }
       } catch {
+        if (songLeft(forPath)) return;
         setTagSearchError('Search failed — check your internet connection.');
       }
     } finally {
-      setIsTagSearching(false);
+      if (!songLeft(forPath)) setIsTagSearching(false);
     }
   };
 
   const handlePickResult = async (result, idx) => {
+    const forPath = loadedPathRef.current;
     setPickingResult(idx);
     const newTags = {
       ...editTags,
@@ -361,11 +379,13 @@ export default function TagEditorWindow() {
         }
       }
 
-      setEditTags(newTags);
+      if (!songLeft(forPath)) setEditTags(newTags);
     } finally {
-      setPickingResult(null);
-      setTagSearchResults(null);
-      setSearchOpen(false);
+      if (!songLeft(forPath)) {
+        setPickingResult(null);
+        setTagSearchResults(null);
+        setSearchOpen(false);
+      }
     }
   };
 

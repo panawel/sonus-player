@@ -8,8 +8,9 @@ import crypto from 'crypto';
 import * as mm from 'music-metadata';
 import windowStateKeeper from 'electron-window-state';
 import { normalizePicture, pictureToDataUrl } from './artwork.mjs';
-import { readTagFields, writeTags } from './tagWriter.mjs';
-import { createIndexStore, diffPaths } from './indexStore.mjs';
+import { createTagWriter, readTagFields } from './tagWriter.mjs';
+import { plainWords } from './lyrics.mjs';
+import { createIndexStore, diffPaths, LYRICS_READ } from './indexStore.mjs';
 import { createLibraryStore } from './libraryStore.mjs';
 import { sortByFileName, expandOpenedPaths } from './launchFiles.mjs';
 import { execFile } from 'child_process';
@@ -155,8 +156,20 @@ function getStore() {
 // library:load would serve placeholders for the entire library and kick off a
 // full background reindex of files that were already indexed.
 function ensureStoreLoaded() {
-  if (!storeLoadPromise) storeLoadPromise = getStore().load();
+  // First, any song whose tags were being saved when the app last died is put right: everything
+  // that reads songs waits for this.
+  if (!storeLoadPromise) {
+    storeLoadPromise = getTagWriter().recover()
+      .catch((err) => console.error('Could not check for cut-off saves:', err))
+      .then(() => getStore().load());
+  }
   return storeLoadPromise;
+}
+
+let tagWriter = null;
+function getTagWriter() {
+  tagWriter ??= createTagWriter({ safetyDir: path.join(app.getPath('userData'), 'song-safety-copies') });
+  return tagWriter;
 }
 
 let mainWindow = null;
@@ -364,11 +377,11 @@ app.on('before-quit', (event) => {
     writeSessionSync();
   }
   forceQuit = true;
-  // Flush any debounced index/stats writes before the process dies.
+  // Let a tag save finish, and flush any debounced index/stats writes, before the process dies.
   if (!storeFlushed && store) {
     event.preventDefault();
     storeFlushed = true;
-    store.flush().finally(() => app.quit());
+    getTagWriter().idle().then(() => store.flush()).finally(() => app.quit());
   }
 });
 
@@ -1073,7 +1086,7 @@ async function writeThumb(filePath, norm) {
 function buildTrack(filePath, entry) {
   const s = getStore().getStats(filePath);
   // eslint-disable-next-line no-unused-vars
-  const { mtimeMs, ...meta } = entry;
+  const { mtimeMs, lyricsRead, ...meta } = entry;
   return { ...meta, filePath, playCount: s.playCount, lastPlayed: s.lastPlayed, favourite: getStore().isFavourite(filePath) };
 }
 
@@ -1112,7 +1125,7 @@ async function parseFilePaths(files, { useIndex = true, dateAddedMode = 'now' } 
       const norm = metadata.common.picture?.length ? normalizePicture(metadata.common.picture[0]) : null;
       const thumb = norm ? await writeThumb(file, norm) : null;
 
-      const fields = readTagFields(metadata.common);
+      const fields = readTagFields(metadata);
       const bitrateRaw = metadata.format.bitrate;
 
       const entry = {
@@ -1124,6 +1137,7 @@ async function parseFilePaths(files, { useIndex = true, dateAddedMode = 'now' } 
         bitrate: bitrateRaw ? Math.round(bitrateRaw / 1000) : null,
         codecProfile: metadata.format.codecProfile || null,
         mtimeMs: stat.mtimeMs,
+        lyricsRead: LYRICS_READ,
         // Preserve the original dateAdded across re-parses (tag edits etc.);
         // birthtime approximates "added" for pre-existing files on migration.
         dateAdded: existing?.dateAdded
@@ -1572,8 +1586,10 @@ async function syncIndexAfterTagWrite(filePath, tags) {
 
 ipcMain.handle('fs:writeTag', async (event, filePath, tags) => {
   try {
-    const ok = await writeTags(filePath, tags);
+    const ok = await getTagWriter().writeTags(filePath, tags);
     if (!ok) return { success: false, thumb: null };
+    // Lyrics pasted with their times are shown without them, as they will be read from the file.
+    if (tags.lyrics) tags = { ...tags, lyrics: plainWords(tags.lyrics) };
     const thumb = await syncIndexAfterTagWrite(filePath, tags);
     // Tell mainWindow a save happened, regardless of which window called
     // writeTag — after the Tag Editor moved to its own window, this is the

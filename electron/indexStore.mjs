@@ -17,6 +17,14 @@ import path from 'path';
 
 export const INDEX_VERSION = 1;
 
+// Entries read before timed lyrics were understood say "no lyrics" for a song that has only timed
+// ones, or show the time codes. Those songs are read once more; bumping INDEX_VERSION instead would
+// lose every "date added".
+export const LYRICS_READ = 1;
+const lyricsOutdated = (path_, entry) => entry.lyricsRead !== LYRICS_READ
+  && /\.(mp3|flac|wav)$/i.test(path_)
+  && (entry.lyrics === null || /\[\d{1,3}:\d{2}/.test(entry.lyrics ?? ''));
+
 const INDEX_SAVE_DEBOUNCE_MS = 1000;
 const STATS_SAVE_DEBOUNCE_MS = 2000;
 
@@ -64,7 +72,7 @@ export function diffPaths(paths, statResults, indexed) {
     const st = statResults.get(p);
     if (!st) { missing.push(p); continue; }
     const entry = indexed.get(p);
-    if (!entry || entry.mtimeMs !== st.mtimeMs) toParse.push(p);
+    if (!entry || entry.mtimeMs !== st.mtimeMs || lyricsOutdated(p, entry)) toParse.push(p);
     else fresh.push(p);
   }
   return { missing, toParse, fresh };

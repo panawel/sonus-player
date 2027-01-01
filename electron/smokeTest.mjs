@@ -9,6 +9,8 @@ import os from 'os';
 import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { app, screen, Menu, dialog } from 'electron';
+import * as mm from 'music-metadata';
+import { readLyrics } from './lyrics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -3442,6 +3444,21 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(wtResult.trackNumber === '3' && wtResult.trackTotal === '9', `track n/of round-trips (${wtResult.trackNumber}/${wtResult.trackTotal})`);
     check(typeof wtResult.fullArt === 'string' && wtResult.fullArt.startsWith('data:image/'), 'readArtwork returns full-res data URL');
     check(wtResult.playCount === 1, `recordPlay over IPC (${wtResult.playCount})`);
+
+    // Timed lyrics: pasted with their codes, shown without them, and still timed after an edit.
+    const timed = await mainWindow.webContents.executeJavaScript(`
+      (async () => {
+        const p = ${JSON.stringify(tmpCopy)};
+        const read = async () => (await window.electronAPI.parseFiles([p]))[0]?.lyrics;
+        const a = await window.electronAPI.writeTag(p, { lyrics: '[00:01.00]first words\\n[00:02.00]second words' });
+        const pasted = await read();
+        const b = await window.electronAPI.writeTag(p, { lyrics: 'first words\\nsecond word' });
+        return { ok: !!(a?.success && b?.success), pasted, edited: await read() };
+      })()
+    `, true);
+    const lines = readLyrics(await mm.parseFile(tmpCopy)).lines;
+    check(timed.ok && timed.pasted === 'first words\nsecond words' && timed.edited === 'first words\nsecond word', `timed lyrics show their words only (${JSON.stringify(timed)})`);
+    check(JSON.stringify(lines) === '[{"time":1000,"text":"first words"},{"time":2000,"text":"second word"}]', `editing lyrics keeps their times (${JSON.stringify(lines)})`);
     await fs.rm(tmpCopy, { force: true });
   } catch (err) {
     failures.push(`writeTag round-trip error: ${err.stack || err}`);
