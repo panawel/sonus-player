@@ -18,7 +18,7 @@ import { readClipboardImage, writeClipboardImage } from './clipboardImage.mjs';
 import { expandToFiles } from './folderScan.mjs';
 import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
-import { fileMenuTemplate, controlsMenuTemplate, applyMenuState } from './appMenu.mjs';
+import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, applyMenuState } from './appMenu.mjs';
 import { modeBounds, stripBounds, stripDropBounds, stripBoundsAt, clampStripPosition, MINI_MIN_HEIGHT, STRIP_RESIZE_MIN_HEIGHT } from './windowModes.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,6 +43,8 @@ if (SMOKE) {
 // Measuring mode (scripts/measure-speed.mjs starts it, electron/perfTest.mjs measures): a throwaway
 // profile with a made-up library, and otherwise the app as users have it (throttling included).
 const PERF = process.argv.find((a) => a.startsWith('--perf='))?.slice('--perf='.length) ?? null;
+// --look=new: measure or smoke-test the new design (src/look.js), whatever the saved choice is.
+const LOOK = process.argv.find((a) => a.startsWith('--look='))?.slice('--look='.length);
 if (PERF) {
   const profile = process.argv.find((a) => a.startsWith('--perf-profile='))?.slice('--perf-profile='.length);
   if (!profile) { console.error('--perf needs --perf-profile=<a throwaway folder>'); process.exit(2); }
@@ -398,11 +400,14 @@ function createWindow() {
   });
 
   if (app.isPackaged || SMOKE || PERF) {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'), SMOKE || PERF ? { query: { test: '1' } } : undefined);
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'), SMOKE || PERF ? { query: { test: '1', ...(LOOK ? { look: LOOK } : {}) } } : undefined);
   } else {
     mainWindow.loadURL('http://localhost:5173');
   }
 
+  // A reload (View > Reload) is a new page that will ask for its library again: files opened meanwhile
+  // wait for that. (Its screens load after did-finish-load: a batch sent then reached nobody.)
+  mainWindow.webContents.on('did-navigate', () => { rendererReady = false; libraryLoadServed = false; });
   mainWindow.webContents.on('did-finish-load', () => {
     rendererReady = true;
     // A reload forgets everything: tell the page again whether the strip is up.
@@ -871,7 +876,7 @@ function buildAppMenu() {
     },
     {
       label: 'View',
-      role: 'viewMenu'
+      submenu: viewMenuTemplate({ send: sendMenuCommand })
     },
     {
       label: 'Controls',

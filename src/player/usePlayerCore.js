@@ -13,7 +13,8 @@
 //   revealTrack(path, force)      scroll the list to a song, if it is on screen
 //   onTracksRemoved(paths)
 //   onOpened()          songs opened from Finder start to play: show the song
-//   buildSession(), applySession(saved, tracks, { hasTrack })   its part of the session
+//   buildSession(), applySession(saved, tracks, { hasTrack })   its part of the session. A shell without
+//                       them leaves the other shell's part as it was
 //   menu                { command: handler } for menu items that belong to a screen
 //
 // The playing time is not here: it would re-render everything (playbackClock.js).
@@ -25,8 +26,11 @@ import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdde
 import { missingPathsOf, presentTracks, diffMissing, markMissing, lostMessage, backMessage } from '../missingTracks.js';
 import { removalStep, putBack, UNDO_STEPS } from '../undoRemove.js';
 
-export function usePlayerCore() {
+export function usePlayerCore({ look = 'classic' } = {}) {
   const shellRef = useRef({});
+  // The screens' part of the session as last known, for a look that has none of its own: it is saved
+  // again as it was, and given back when the look that wrote it returns (PlayerHost.jsx).
+  const keptSessionRef = useRef(null);
   const audioRef = useRef(null);
   const [library, setLibrary] = useState([]);
   // Songs opened from Finder that are not in the library: played, and never added to it unless
@@ -946,6 +950,7 @@ export function usePlayerCore() {
     const pickItem = (item) => (item ? { type: item.type, key: item.key, ...(item.label != null ? { label: item.label } : {}) } : null);
     const t = audioRef.current?.currentTime;
     return {
+      ...keptSessionRef.current,
       currentTrackPath: st.currentTrack?.filePath ?? null,
       currentTime: Number.isFinite(t) ? Math.round(t * 10) / 10 : 0,
       isShuffle: st.isShuffle,
@@ -987,6 +992,7 @@ export function usePlayerCore() {
     setIsShuffle(!!ss.isShuffle);
     isShuffleRef.current = !!ss.isShuffle; // (opened songs start playing before the next render)
     setRepeatMode(ss.repeatMode || 'off');
+    keptSessionRef.current = ss;
     if (openedFiles) return;
     const byPath = new Map(tracks.map(t => [t.filePath, t]));
     forcedNextQueueRef.current = (ss.playNext || []).filter(p => byPath.has(p));
@@ -1018,8 +1024,8 @@ export function usePlayerCore() {
   // mode, and whether Next/Previous/Go to Current Song have a track to act on.
   const hasCurrentTrack = !!currentTrack;
   React.useEffect(() => {
-    window.electronAPI?.setMenuState?.({ hasTrack: hasCurrentTrack, isPlaying, isShuffle, repeatMode });
-  }, [hasCurrentTrack, isPlaying, isShuffle, repeatMode]);
+    window.electronAPI?.setMenuState?.({ hasTrack: hasCurrentTrack, isPlaying, isShuffle, repeatMode, look });
+  }, [hasCurrentTrack, isPlaying, isShuffle, repeatMode, look]);
 
   // Strip mode: tell the strip window what is playing (the time is sent as the <audio> reports
   // it, a few times a second), and carry out what it asks for.
@@ -1097,6 +1103,6 @@ export function usePlayerCore() {
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
     playTrack, playTrackFresh, startList, playTracksNext, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
-    visitors, addToLibrary, addTracks, removeTracks, setFavourite, buildSession,
+    visitors, addToLibrary, addTracks, removeTracks, setFavourite, buildSession, keptSessionRef,
   };
 }

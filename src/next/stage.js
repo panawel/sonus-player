@@ -1,0 +1,225 @@
+// The new design's one picture: the song's cover, sharp in its place and melting into moving light
+// around it. WebGL2; everything else (words, buttons, the list) is ordinary page on top of it.
+//
+// When it draws, and when it doesn't (the speed rules, docs/ARCHITECTURE.md "The new design"):
+//   - a song change or a layout change: up to 60 frames a second, until it settles (about a second)
+//   - a song playing: 30 a second, for the slow flow of the light and its answer to the music
+//   - paused: the flow slows to a stop, then nothing at all is drawn
+//   - window hidden, or the strip showing: nothing at all
+// The timer, not requestAnimationFrame, sets the pace between frames: asking for an animation frame
+// keeps the whole page drawing at the display's rate (120 a second on a MacBook Pro).
+const AMBIENT_MS = 1000 / 30;
+const MOVING_MS = 1000 / 60;
+// Above this many pixels the picture is drawn smaller and scaled up: almost all of it is soft light.
+const MAX_PIXELS = 3.6e6;
+
+const VERT = `#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
+
+// W    window size (css px)          A      cover: centre x, y, half its side (css px)
+// T    the flow's own time           mixv   0 = cover a, 1 = cover b
+// focus 1 = the cover is an object   bell   0..1..0 through a song change: the cover lets go
+// quiet: from y, to y (0..1 of the height), amount; w = where the calm side starts (0..1 of the width)
+// la, lb: how many mip levels each cover has above or below a 1024px one
+const FRAG = `#version 300 es
+precision highp float;out vec4 O;
+uniform vec2 R,W;uniform float T,D,mixv,focus,en,bell,la,lb;uniform vec3 A,key;uniform vec4 quiet;uniform sampler2D a,b;
+float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}
+vec4 cub(float v){vec4 n=vec4(1,2,3,4)-v,s=n*n*n;float x=s.x,y=s.y-4.*s.x,z=s.z-4.*s.y+6.*s.x;return vec4(x,y,z,6.-x-y-z)/6.;}
+vec3 bic(sampler2D t,vec2 uv,float L){vec2 z=vec2(textureSize(t,int(L)));vec2 p=uv*z-.5,f=fract(p);p-=f;vec4 x=cub(f.x),y=cub(f.y),c=p.xxyy+vec2(-.5,1.5).xyxy,s=vec4(x.xz+x.yw,y.xz+y.yw),o=(c+vec4(x.yw,y.yw)/s)/z.xxyy;float k=s.x/(s.x+s.y),l=s.z/(s.z+s.w);
+return mix(mix(textureLod(t,o.yw,L).rgb,textureLod(t,o.xw,L).rgb,k),mix(textureLod(t,o.yz,L).rgb,textureLod(t,o.xz,L).rgb,k),l);}
+vec3 soft(sampler2D t,vec2 uv,float l){float k=floor(l);return mix(bic(t,uv,k),bic(t,uv,k+1.),l-k);}
+float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+vec3 sat(vec3 c,float s){return max(mix(vec3(lum(c)),c,s),0.);}
+vec3 melt(sampler2D t,vec2 q,float sd,vec2 fl,float lv){
+ float w=smoothstep(-.30,1.15,sd)*focus+(1.-focus);
+ vec2 uv=(q+fl*(w*w*.95+bell*.55))*.5+.5;
+ float l=max(mix(6.3,smoothstep(-.16,.55,sd)*6.1,focus),bell*6.);float k=clamp(l/.6,0.,1.);l=max(l+lv,0.);
+ if(k<=0.)return texture(t,uv,-.4).rgb;
+ vec3 s=soft(t,uv,l);return k<1.?mix(texture(t,uv,-.4).rgb,s,k):s;}
+void main(){vec2 p=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y)/D;
+ vec2 q=(p-A.xy)/A.z;vec2 o=abs(q)-1.;float sd=length(max(o,0.))+min(max(o.x,o.y),0.);
+ vec2 s=q*.62;float t=T*.10;vec2 f1=vec2(ns(s*1.5+vec2(t,3.)),ns(s*1.5+vec2(7.,-t)))-.5;vec2 f=vec2(ns(s*1.9+f1*2.4+t*.7),ns(s*1.9+f1*2.4+vec2(5.2,1.3)-t*.6))-.5;f*=1.5+.35*en;
+ vec3 c;if(mixv<=0.)c=melt(a,q,sd,f,la);else if(mixv>=1.)c=melt(b,q,sd,f,lb);
+ else{float n=ns(q*2.3+f*2.)*.55+.45*(1.-length(q)*.5);c=mix(melt(a,q,sd,f,la),melt(b,q,sd,f,lb),smoothstep(0.,1.,clamp(mixv*1.9-.9*(1.-n),0.,1.)));}
+ float far=mix(1.,smoothstep(-.05,1.1,sd),focus);
+ vec3 dp=c*pow(lum(c)+.02,.42)*(1.12+.16*en);vec3 kv=max(mix(vec3(lum(key)),key,1.75),.004);dp=mix(sat(dp,1.14),min(kv/max(lum(kv),.02),vec3(5.))*lum(dp),.24*far);c=mix(c,dp,far);
+ c*=mix(1.,exp(-.52*max(sd,0.)),focus);
+ float yy=p.y/W.y;c*=mix(1.,.62+.25*(1.-yy),1.-focus);
+ // Words stay readable: under them the picture dims its own light to a ceiling, whatever the cover.
+ // (White on .40 is 5.8:1, and darker still towards the buttons.)
+ float qz=smoothstep(quiet.x,quiet.y,yy)*quiet.z;float L=lum(c);float lim=mix(.40,.20,smoothstep(quiet.y,1.,yy));float k=mix(1.,lim*(1.-exp(-L/lim))/(L+.001),qz);
+ c*=k;c=mix(c,min(kv/max(lum(kv),.02),vec3(4.))*lum(c),.45*(1.-k)); // (a dimmed white takes the cover's colour, not mud)
+ float side=smoothstep(quiet.w,quiet.w+.22,p.x/W.x);L=lum(c);c*=mix(1.,.16*(1.-exp(-L/.16))/(L+.001),side);c=mix(c,sat(c,1.3),side);
+ O=vec4(c+(h1(gl_FragCoord.xy+fract(T)*61.)-.5)*.009,1);}`;
+
+const LAYOUT_KEYS = ['ax', 'ay', 'as', 'focus', 'q0', 'q1', 'q2', 'q3'];
+
+export function createStage(canvas, { level = () => 0, calm = false } = {}) {
+  let gl, prog, loc, lost = false;
+  const covers = { a: null, b: null }; // { tex, key, offset, color }
+  const springs = {};
+  let layout = null;
+  let mix = 1, pendingTex = null;
+  let playing = false, active = true, destroyed = false;
+  let time = 20, flow = 0, energy = 0, key = [0.16, 0.17, 0.2], keyTo = key;
+  let last = 0, timer = 0, raf = 0;
+  let pw = 0, ph = 0, scale = 1;
+
+  const init = () => {
+    gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false });
+    if (!gl) return false;
+    prog = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]]) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src); gl.compileShader(s);
+      gl.attachShader(prog, s);
+    }
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      if (!gl.isContextLost()) console.error('Sonus: the light could not be built:', gl.getProgramInfoLog(prog));
+      return false;
+    }
+    loc = {};
+    for (const n of ['R', 'W', 'T', 'D', 'mixv', 'focus', 'en', 'bell', 'la', 'lb', 'A', 'key', 'quiet', 'a', 'b']) loc[n] = gl.getUniformLocation(prog, n);
+    gl.bindVertexArray(gl.createVertexArray());
+    return true;
+  };
+
+  const texture = (source, size) => {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+    return { tex, offset: Math.log2(size / 1024) };
+  };
+  const drop = (c) => { if (c?.tex && gl) gl.deleteTexture(c.tex); };
+
+  const spring = (k, to, dt, speed) => {
+    const s = springs[k];
+    if (!s || calm || !dt) { springs[k] = { x: to, v: 0 }; return true; }
+    s.v += (speed * speed * (to - s.x) - 2 * speed * 0.92 * s.v) * dt;
+    s.x += s.v * dt;
+    const unit = k === 'ax' || k === 'ay' || k === 'as' ? 0.2 : 0.001;
+    if (Math.abs(to - s.x) < unit && Math.abs(s.v) < unit * 4) { s.x = to; s.v = 0; return true; }
+    return false;
+  };
+
+  // Draws one frame `dt` seconds after the last; returns whether anything is still on its way.
+  const draw = (dt) => {
+    if (!layout || lost || !gl || !pw) return false;
+    let settled = true;
+    for (const k of LAYOUT_KEYS) if (!spring(k, layout[k], dt, k[0] === 'a' ? 9 : 7)) settled = false;
+    if (mix < 1) {
+      mix = Math.min(1, mix + dt / (calm ? 0.35 : 1.15));
+      if (mix >= 1) { drop(covers.a); covers.a = null; } else settled = false;
+    }
+    const want = playing && !calm ? 1 : 0;
+    flow += (want - flow) * (1 - Math.exp(-dt * 3));
+    if (!want && flow < 0.02) flow = 0;
+    time += dt * flow;
+    const heard = want ? level() : 0;
+    energy += (heard - energy) * (1 - Math.exp(-dt * 9));
+    if (!want && energy < 0.01) energy = 0;
+    key = key.map((x, i) => { const d = keyTo[i] - x; return Math.abs(d) < 0.003 ? keyTo[i] : x + d * (1 - Math.exp(-dt * 4)); });
+    if (key.some((x, i) => x !== keyTo[i])) settled = false;
+
+    const s = (k) => springs[k].x;
+    gl.viewport(0, 0, pw, ph);
+    gl.useProgram(prog);
+    gl.uniform2f(loc.R, pw, ph);
+    gl.uniform2f(loc.W, pw / scale, ph / scale);
+    gl.uniform1f(loc.D, scale);
+    gl.uniform1f(loc.T, time);
+    gl.uniform1f(loc.mixv, covers.a && covers.b ? mix : covers.b ? 1 : 0);
+    gl.uniform1f(loc.focus, s('focus'));
+    gl.uniform1f(loc.en, energy);
+    gl.uniform1f(loc.bell, calm || !covers.a ? 0 : s('focus') * Math.sin(Math.PI * mix) * 0.8);
+    gl.uniform3f(loc.A, s('ax'), s('ay'), s('as') * (1 + 0.006 * energy));
+    gl.uniform4f(loc.quiet, s('q0'), s('q1'), s('q2'), s('q3'));
+    gl.uniform3f(loc.key, ...key);
+    gl.uniform1f(loc.la, (covers.a ?? covers.b)?.offset ?? 0);
+    gl.uniform1f(loc.lb, covers.b?.offset ?? 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, (covers.a ?? covers.b)?.tex ?? null);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, covers.b?.tex ?? null);
+    gl.uniform1i(loc.a, 0); gl.uniform1i(loc.b, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    canvas.dataset.frames = String(Number(canvas.dataset.frames || 0) + 1);
+    canvas.dataset.energy = energy.toFixed(2);
+    return !settled;
+  };
+
+  const awake = () => active && !destroyed && !lost && !document.hidden;
+  let moving = true;
+  const frame = (now) => {
+    raf = 0;
+    if (!awake()) { last = 0; return; }
+    // (a timer can come back a little early: wait for the display frame that is really due)
+    if (!moving && last && now - last < AMBIENT_MS - 2) { raf = requestAnimationFrame(frame); return; }
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+    last = now;
+    moving = draw(dt);
+    canvas.dataset.state = moving ? 'moving' : playing && !calm ? 'flowing' : flow > 0 || energy > 0 ? 'settling' : 'still';
+    if (canvas.dataset.state === 'still') { last = 0; return; }
+    const gap = (moving ? MOVING_MS : AMBIENT_MS) - 4; // (the rest is the wait for the next display frame)
+    timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(frame); }, Math.max(0, gap - (performance.now() - now)));
+  };
+  // Something changed: draw again at once (or carry on, if it is already drawing).
+  const wake = () => {
+    if (!awake() || raf) return;
+    clearTimeout(timer); timer = 0;
+    raf = requestAnimationFrame(frame);
+  };
+
+  const onVisible = () => { last = 0; wake(); };
+  const onLost = (e) => { e.preventDefault(); lost = true; };
+  const onRestored = () => {
+    lost = !init();
+    covers.a = null; covers.b = null; mix = 1;
+    if (!lost && pendingTex) { covers.b = { ...texture(pendingTex.source, pendingTex.size), key: pendingTex.key }; wake(); }
+  };
+  document.addEventListener('visibilitychange', onVisible);
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
+
+  const ok = init();
+  return {
+    ok,
+    // `source`: a square ImageBitmap or canvas. The same key again (the sharp cover after the
+    // thumbnail) is swapped in place; another key melts from the one to the other.
+    setCover({ key: id, source, size, color }) {
+      pendingTex?.source?.close?.();
+      pendingTex = { source, size, key: id }; // kept for a lost context
+      if (color) keyTo = color;
+      if (!gl || lost) return;
+      const next = { ...texture(source, size), key: id };
+      if (covers.b?.key === id) { drop(covers.b); covers.b = next; }
+      else if (covers.b) { drop(covers.a); covers.a = covers.b; covers.b = next; mix = 0; }
+      else { covers.b = next; key = keyTo; }
+      wake();
+    },
+    setLayout(next) { layout = next; wake(); },
+    resize(w, h, dpr) {
+      scale = Math.min(dpr || 1, Math.sqrt(MAX_PIXELS / Math.max(1, w * h)));
+      pw = Math.max(1, Math.round(w * scale)); ph = Math.max(1, Math.round(h * scale));
+      if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+      if (awake()) draw(0); // in the same frame: a resized canvas is empty until it is drawn
+      wake();
+    },
+    setPlaying(on) { if (playing !== on) { playing = on; wake(); } },
+    setActive(on) { if (active !== on) { active = on; last = 0; wake(); } },
+    destroy() {
+      destroyed = true;
+      clearTimeout(timer); cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisible);
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+      drop(covers.a); drop(covers.b);
+      pendingTex?.source?.close?.();
+    },
+  };
+}

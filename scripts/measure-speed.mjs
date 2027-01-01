@@ -2,6 +2,7 @@
 // Your own library is never read or changed, and nothing leaves the Mac.
 //
 //   node scripts/measure-speed.mjs [path/to/Sonus.app | electron] [--songs=20000] [--launches=5]
+//   node scripts/measure-speed.mjs [same] --new-design   the new design instead (View > New Design)
 //   node scripts/measure-speed.mjs [same] --why     what the GPU is busy with while a song plays
 //
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus
@@ -21,6 +22,7 @@ const option = (name, fallback) => Number(args.find((a) => a.startsWith(`--${nam
 const target = args.find((a) => !a.startsWith('--')) || 'electron';
 const songs = option('songs', 20000);
 const launches = option('launches', 5);
+const newDesign = args.includes('--new-design');
 const command = target === 'electron' ? [createRequire(import.meta.url)('electron'), root] : [path.join(path.resolve(target), 'Contents', 'MacOS', 'Sonus')];
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sonus-speed-'));
@@ -66,7 +68,7 @@ function launch(mode) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-started=${Date.now()}`, ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
+    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-started=${Date.now()}`, ...(newDesign ? ['--look=new'] : []), ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });

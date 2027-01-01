@@ -69,7 +69,7 @@ export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, get
   // frames: the page's own requestAnimationFrame, counted only when asked (asking keeps it awake)
   await js(`window.__sonusRenders = { app: 0 };
     window.__perf = {
-      drawn: () => [...document.querySelectorAll('.liquid-cover-canvas')].reduce((s, c) => s + Number(c.dataset.liquidFrames || 0), 0),
+      drawn: () => [...document.querySelectorAll('.liquid-cover-canvas, .nx-stage')].reduce((s, c) => s + Number(c.dataset.liquidFrames || c.dataset.frames || 0), 0),
       frames: (ms, each) => new Promise((res) => {
         const d = []; let last = 0, first = 0;
         const tick = (now) => { if (!first) first = now; else d.push(now - last); last = now; each?.();
@@ -111,9 +111,9 @@ export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, get
     const css = {
       noBackdropBlur: '* { backdrop-filter: none !important; }',
       noBlurFilters: '* { filter: none !important; }',
-      noColourBackground: '.liquid-cover-canvas { display: none !important; }',
+      noColourBackground: '.liquid-cover-canvas, .nx-stage { display: none !important; }',
       noCssAnimations: '*, *::before, *::after { animation: none !important; transition: none !important; }',
-      noneOfThose: '* { backdrop-filter: none !important; filter: none !important; } *, *::before, *::after { animation: none !important; transition: none !important; } .liquid-cover-canvas { display: none !important; }',
+      noneOfThose: '* { backdrop-filter: none !important; filter: none !important; } *, *::before, *::after { animation: none !important; transition: none !important; } .liquid-cover-canvas, .nx-stage { display: none !important; }',
     };
     const gpuNow = async () => {
       await sleep(1000);

@@ -1,0 +1,23 @@
+// Where the cover sits in the new Now Playing, and where its light stays calm for the words. Pure.
+
+// From this width the words or the song list stand beside the cover; below it, in front of it.
+export const SIDE_MIN_WIDTH = 861;
+// At this height or less there is only room for the song and its buttons.
+export const SHORT_MAX_HEIGHT = 420;
+
+export const layoutKind = (w, h) => (h <= SHORT_MAX_HEIGHT ? 'short' : w < SIDE_MIN_WIDTH ? 'column' : 'wide');
+
+// `textTop`: where the song's title starts (css px from the top). The light is fully calm there.
+export function stageLayout({ w, h, panel, textTop }) {
+  const kind = layoutKind(w, h);
+  const y = Math.min(0.98, Math.max(0.02, textTop / h));
+  const calm = { q0: y - (kind === 'short' ? 0.3 : 0.2), q1: y - 0.01, q2: 1, q3: 2 };
+  if (kind === 'short') return { ax: w / 2, ay: h * 0.46, as: Math.max(w, h) / 2, focus: 1, ...calm };
+  if (kind === 'column') {
+    const as = Math.max(w / 2, h * 0.42);
+    return { ax: w / 2, ay: as, as, focus: 1, ...calm, ...(panel ? { q0: -1, q1: -0.5 } : null) };
+  }
+  return panel
+    ? { ax: h / 2, ay: h / 2, as: h / 2, focus: 1, ...calm, q3: 0.38 }
+    : { ax: w / 2, ay: h / 2, as: h / 2, focus: 1, ...calm };
+}

@@ -1,0 +1,75 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { coverCache, coverKey } from '../coverCache.js';
+import { createStage } from './stage.js';
+import { createLevels } from './levels.js';
+import { coverFromName, coverFromUrl } from './coverImage.js';
+import { stageLayout } from './stageLayout.js';
+
+// How long the song before may stay up while the next one's full cover is read from its file.
+// After that its small picture stands in, and sharpens in place.
+const COVER_WAIT_MS = 180;
+
+// Keeps the picture behind Now Playing (stage.js) in step with the player. Returns whether this
+// Mac can draw it at all; without it the page shows the plain cover (NextShell.jsx).
+export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, size, getAudio }) {
+  const stageRef = useRef(null);
+  const levelsRef = useRef(null);
+  const [ok, setOk] = useState(true);
+
+  useLayoutEffect(() => {
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const stage = createStage(canvasRef.current, { calm, level: () => levelsRef.current?.read() ?? 0 });
+    stageRef.current = stage;
+    setOk(stage.ok);
+    return () => { stage.destroy(); stageRef.current = null; };
+  }, [canvasRef]);
+
+  // The place of the cover, and where the words begin.
+  const { w, h } = size;
+  const title = track?.title;
+  useLayoutEffect(() => {
+    const place = () => stageRef.current?.setLayout(stageLayout({ w, h, panel, textTop: textRef.current?.getBoundingClientRect().top ?? h * 0.6 }));
+    place();
+    stageRef.current?.resize(w, h, window.devicePixelRatio);
+    const watch = new ResizeObserver(place); // a longer title starts higher
+    if (textRef.current) watch.observe(textRef.current);
+    return () => watch.disconnect();
+  }, [w, h, panel, title, textRef]);
+
+  useEffect(() => { stageRef.current?.setPlaying(isPlaying); }, [isPlaying]);
+  useEffect(() => { stageRef.current?.setActive(active); }, [active]);
+
+  // The beat. The <audio> exists only while a song is loaded.
+  const hasTrack = !!track;
+  useEffect(() => {
+    const audio = hasTrack && active ? getAudio() : null;
+    if (!audio) return undefined;
+    const levels = createLevels(audio);
+    levelsRef.current = levels;
+    return () => { levels.close(); levelsRef.current = null; };
+  }, [hasTrack, active, getAudio]);
+
+  // The cover: the song's own full-size one, as soon as it is read and decoded.
+  const path = track?.filePath ?? null, thumb = track?.thumb ?? null, name = track ? `${track.title} ${track.artist}` : 'Sonus';
+  useEffect(() => {
+    let on = true, best = 0;
+    const id = path ? coverKey(path, thumb) : name;
+    const show = async (url, rank) => {
+      let cover;
+      try { cover = url ? await coverFromUrl(url) : coverFromName(name); } catch { if (rank < 2) return; cover = coverFromName(name); }
+      if (!on || rank <= best || !stageRef.current) { cover.source.close?.(); return; }
+      best = rank;
+      stageRef.current.setCover({ key: id, ...cover });
+    };
+    // (nothing loaded: a moment's wait, or every launch would melt from this into the restored song)
+    if (!path) { const t = setTimeout(() => show(null, 2), 700); return () => { on = false; clearTimeout(t); }; }
+    if (!thumb) { show(null, 2); return () => { on = false; }; }
+    const ready = coverCache.peek(id);
+    if (ready) { show(ready, 2); return () => { on = false; }; }
+    const timer = setTimeout(() => { if (!best) show(thumb, 1); }, COVER_WAIT_MS);
+    coverCache.get(id).then((url) => { if (on) { clearTimeout(timer); show(url || thumb, 2); } });
+    return () => { on = false; clearTimeout(timer); };
+  }, [path, thumb, name]);
+
+  return ok;
+}

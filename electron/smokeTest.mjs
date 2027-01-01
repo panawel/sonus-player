@@ -53,7 +53,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -4804,6 +4804,96 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(s.paused && s.cur === 2, `and Space pauses once (${JSON.stringify(s)})`);
   } catch (err) {
     failures.push(`shell error: ${err.stack || err}`);
+  }
+
+  // ── The new design (src/next): View > New Design and back, under a playing song ──────────
+  if (wants('next')) try {
+    const execN = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+    const files = [1, 2, 3].map(n => path.join(app.getPath('userData'), `smoke-next-${n}.mp3`));
+    for (const f of files) await fs.copyFile(path.join(__dirname, '..', 'test-fixture.mp3'), f);
+    const parsed = (await parseFilePaths(files)).map((t, i) => ({ ...t, title: `Next ${i + 1}`, lyrics: i === 1 ? 'first line\nsecond line\nthird line' : null }));
+    mainWindow.setContentSize(1200, 760);
+    await execN(`window.__sonusTest.closeDetail(); window.__sonusTest.setLibrary(${JSON.stringify(parsed)}); window.__sonusTest.setView('home'); 0`);
+    await sleep(300);
+    await execN(`window.__sonusTest.setView('library'); 0`);
+    await waitFor(`document.querySelectorAll('.track-list .track-row').length`, v => v === 3);
+    if (await execN(`window.__sonusTest.getSession().isShuffle`)) menuItem('controls-shuffle').click();
+    await execN(`document.querySelectorAll('.track-list .track-row')[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    const st = `(() => { const a = document.querySelector('audio'), c = document.querySelector('.nx-stage'), nx = document.querySelector('.nx'); return { cur: a ? Number((a.src.match(/smoke-next-(\\d)/) || [])[1]) : null, paused: !a || a.paused, t: a ? a.currentTime : 0, same: !!a && a === window.__nextAudio, stops: window.__nextStops,
+      isNew: !!nx, isOld: !!document.querySelector('.app-container'), rows: document.querySelectorAll('.nx .track-row').length, panel: nx?.dataset.panel, title: nx?.querySelector('h1')?.textContent, state: c?.dataset.state, frames: Number(c?.dataset.frames || 0), volume: a?.volume }; })()`;
+    await waitFor(st, v => v.cur === 1 && !v.paused && v.t > 0.3);
+    await execN(`(() => { const a = document.querySelector('audio'); window.__nextAudio = a; window.__nextStops = 0; for (const ev of ['pause', 'emptied', 'seeking']) a.addEventListener(ev, () => { window.__nextStops++; }); return 0; })()`);
+    const was = await execN(st);
+    await execN(`window.__sonusTest.setView('home'); 0`); // (not the page a fresh start would show)
+    await waitFor(`window.__sonusTest.getView()`, v => v === 'home');
+    menuItem('view-new-design').click();
+    let s = await waitFor(st, v => v.isNew && v.rows === 3 && v.t > was.t + 0.4);
+    check(s.isNew && !s.isOld && s.same && s.cur === 1 && !s.paused && s.stops === 0 && s.rows === 3, `View > New Design shows the new design, and the song plays on untouched (${JSON.stringify(s)})`);
+    check(s.title === 'Next 1', `with its title (${s.title})`);
+    check(menuItem('view-new-design').checked && !menuItem('file-chill').enabled, 'the menu item is ticked, and Chill Mode (not there yet) is off');
+    const webgl = await execN(`!document.querySelector('.nx-plain')`);
+    if (webgl) {
+      s = await waitFor(st, v => v.state === 'flowing', { timeout: 15000 });
+      mainWindow.setContentSize(480, 300); // (small, so that a slow graphics card could draw more than it should)
+      await sleep(1500);
+      const f0 = await execN(`({ f: Number(document.querySelector('.nx-stage').dataset.frames), t: performance.now() })`);
+      await sleep(2000);
+      const f1 = await execN(`({ f: Number(document.querySelector('.nx-stage').dataset.frames), t: performance.now() })`);
+      const fps = (f1.f - f0.f) / ((f1.t - f0.t) / 1000);
+      metrics.nextFlowFps = Math.round(fps * 10) / 10;
+      check(fps > 0 && fps <= 32, `while a song plays the light is drawn at most 30 times a second (${fps.toFixed(1)})`);
+      mainWindow.setContentSize(1200, 760);
+    }
+    const running = await execN(`document.getAnimations().filter(a => a.playState === 'running' && a.effect?.getComputedTiming().iterations === Infinity).map(a => a.animationName + ' ' + a.effect.target?.className)`);
+    check(running.length === 0, `and no endless CSS animation runs (${running.join(', ')})`);
+    menuItem('controls-next').click();
+    s = await waitFor(st, v => v.cur === 2 && v.title === 'Next 2');
+    await sleep(300);
+    s = await execN(st);
+    check(s.cur === 2 && s.title === 'Next 2', `Next moves one song (song ${s.cur}, "${s.title}")`);
+    await execN(`document.querySelector('.nx-b--lyrics').click(); 0`);
+    const lines = await waitFor(`document.querySelectorAll('.nx-lyrics .lyrics-spot-line').length`, v => v === 3);
+    check(lines === 3 && (await execN(st)).panel === 'lyrics', `its lyrics stand beside it (${lines} lines)`);
+    menuItem('controls-next').click();
+    s = await waitFor(st, v => v.cur === 3 && v.panel === 'none');
+    check(s.panel === 'none', `a song without lyrics shows its cover whole (${s.panel})`);
+    await execN(`document.querySelector('.nx-b--songs').click(); 0`);
+    await waitFor(st, v => v.rows === 3);
+    await execN(`window.__sonusTest.setQuery('next 1'); 0`);
+    s = await waitFor(st, v => v.rows === 1);
+    check(s.rows === 1, `the song list can be searched (${s.rows} row)`);
+    await execN(`window.__sonusTest.setQuery(''); 0`);
+    await waitFor(st, v => v.rows === 3);
+    for (const [w, h] of [[561, 700], [400, 640], [380, 180]]) {
+      mainWindow.setContentSize(w, h);
+      await waitFor(`innerWidth`, v => v === w, { timeout: 1500 });
+      await sleep(500);
+      const out = await execN(`[...document.querySelectorAll('.nx-now button, .nx-now input, .nx h1')].filter(e => e.offsetParent && getComputedStyle(e).display !== 'none').map(e => [e.className || e.tagName, e.getBoundingClientRect()]).filter(([, r]) => r.width && (r.left < 0 || r.right > innerWidth + 0.5 || r.top < 0 || r.bottom > innerHeight + 0.5)).map(([n]) => n)`);
+      check(out.length === 0, `at ${w}x${h} every control is inside the window (${out.join(', ')})`);
+    }
+    mainWindow.setContentSize(1200, 760);
+    await execN(`(() => { const i = document.querySelector('.nx-buttons-l input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '0.3'); i.dispatchEvent(new Event('input', { bubbles: true })); return 0; })()`);
+    s = await waitFor(st, v => Math.abs(v.volume - 0.3) < 0.01);
+    check(Math.abs(s.volume - 0.3) < 0.01, `the volume slider sets the sound (${s.volume})`);
+    await execN(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); 0`);
+    await waitFor(st, v => v.paused);
+    if (webgl) {
+      s = await waitFor(st, v => v.state === 'still', { timeout: 20000 });
+      const before = s.frames;
+      await sleep(1000);
+      s = await execN(st);
+      check(s.state === 'still' && s.frames === before, `paused, nothing is drawn (${s.state}, ${s.frames - before} frames in a second)`);
+    }
+    menuItem('view-new-design').click();
+    s = await waitFor(st, v => v.isOld && !v.isNew);
+    await sleep(300);
+    s = await execN(st);
+    const view = await execN(`window.__sonusTest.getSession().view`);
+    check(s.isOld && s.cur === 3 && s.paused && s.volume === 1, `and back: the old design, the same song, full sound (${JSON.stringify(s)})`);
+    check(view === 'home', `on the page it was left at (${view})`);
+  } catch (err) {
+    failures.push(`new design error: ${err.stack || err}`);
   }
 
   // ── The session: reopening comes back exactly as it was ─────────────────
