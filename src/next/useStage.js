@@ -55,11 +55,14 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
     let on = true, best = 0;
     const id = path ? coverKey(path, thumb) : name;
     const show = async (url, rank) => {
+      const make = async () => {
+        try { return url ? await coverFromUrl(url) : coverFromName(name); } catch (err) { if (rank < 2) throw err; return coverFromName(name); }
+      };
       let cover;
-      try { cover = url ? await coverFromUrl(url) : coverFromName(name); } catch { if (rank < 2) return; cover = coverFromName(name); }
+      try { cover = await make(); } catch { return; }
       if (!on || rank <= best || !stageRef.current) { cover.source.close?.(); return; }
       best = rank;
-      stageRef.current.setCover({ key: id, ...cover });
+      stageRef.current.setCover({ key: id, ...cover, again: make });
     };
     // (nothing loaded: a moment's wait, or every launch would melt from this into the restored song)
     if (!path) { const t = setTimeout(() => show(null, 2), 700); return () => { on = false; clearTimeout(t); }; }

@@ -61,7 +61,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   const covers = { a: null, b: null }; // { tex, key, offset, color }
   const springs = {};
   let layout = null;
-  let mix = 1, pendingTex = null;
+  let mix = 1, shown = null; // shown: { key, again } of the cover on screen
   let playing = false, active = true, destroyed = false;
   let time = 20, flow = 0, energy = 0, key = [0.16, 0.17, 0.2], keyTo = key;
   let last = 0, timer = 0, raf = 0;
@@ -180,7 +180,13 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   const onRestored = () => {
     lost = !init();
     covers.a = null; covers.b = null; mix = 1;
-    if (!lost && pendingTex) { covers.b = { ...texture(pendingTex.source, pendingTex.size), key: pendingTex.key }; wake(); }
+    const now = shown;
+    if (!lost && now) {
+      now.again().then(({ source, size }) => {
+        if (!destroyed && !lost && shown === now) { covers.b = { ...texture(source, size), key: now.key }; wake(); }
+        source.close?.();
+      }).catch(() => {});
+    }
   };
   document.addEventListener('visibilitychange', onVisible);
   canvas.addEventListener('webglcontextlost', onLost);
@@ -191,12 +197,14 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     ok,
     // `source`: a square ImageBitmap or canvas. The same key again (the sharp cover after the
     // thumbnail) is swapped in place; another key melts from the one to the other.
-    setCover({ key: id, source, size, color }) {
-      pendingTex?.source?.close?.();
-      pendingTex = { source, size, key: id }; // kept for a lost context
+    // `again` makes the picture once more, should the graphics card lose it: the picture itself is let
+    // go as soon as the card has it (10 MB each).
+    setCover({ key: id, source, size, color, again }) {
+      shown = { key: id, again };
       if (color) keyTo = color;
-      if (!gl || lost) return;
+      if (!gl || lost) { source.close?.(); return; }
       const next = { ...texture(source, size), key: id };
+      source.close?.();
       if (covers.b?.key === id) { drop(covers.b); covers.b = next; }
       else if (covers.b) { drop(covers.a); covers.a = covers.b; covers.b = next; mix = 0; }
       else { covers.b = next; key = keyTo; }
@@ -219,7 +227,6 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       drop(covers.a); drop(covers.b);
-      pendingTex?.source?.close?.();
     },
   };
 }

@@ -45,6 +45,19 @@ if (SMOKE) {
 const PERF = process.argv.find((a) => a.startsWith('--perf='))?.slice('--perf='.length) ?? null;
 // --look=new: measure or smoke-test the new design (src/look.js), whatever the saved choice is.
 const LOOK = process.argv.find((a) => a.startsWith('--look='))?.slice('--look='.length);
+// The glass behind the window. The new design covers all of it with its own picture, so there it is
+// taken away: unseen, macOS still blurred the desktop again for every frame drawn over it, which was
+// about half of the graphics use. The old design needs it, and gets it back when it returns.
+const NEW_LOOK_BACK = '#0b0c10'; // as .nx in src/next/next.css: shows at the edge while resizing
+let windowGlass = true;
+// Only for measuring (speed plan, step 6): a window that is not see-through at all.
+const PLAIN_WINDOW = !!PERF && process.argv.includes('--plain-window');
+function setWindowGlass(on) {
+  if (windowGlass === on || !mainWindow) return;
+  windowGlass = on;
+  mainWindow.setVibrancy(on ? 'under-window' : null);
+  mainWindow.setBackgroundColor(on ? '#00000000' : NEW_LOOK_BACK);
+}
 if (PERF) {
   const profile = process.argv.find((a) => a.startsWith('--perf-profile='))?.slice('--perf-profile='.length);
   if (!profile) { console.error('--perf needs --perf-profile=<a throwaway folder>'); process.exit(2); }
@@ -369,6 +382,7 @@ function createWindow() {
     defaultHeight: 700
   });
 
+  windowGlass = true;
   mainWindow = new BrowserWindow({
     x: mainWindowState.x,
     y: mainWindowState.y,
@@ -391,11 +405,11 @@ function createWindow() {
       webSecurity: false, // allow file:// access for audio tags
       backgroundThrottling: !SMOKE // see the SMOKE switches at the top
     },
-    vibrancy: 'under-window',
+    vibrancy: PLAIN_WINDOW ? undefined : 'under-window',
     visualEffectState: 'active',
     titleBarStyle: 'hiddenInset',
-    transparent: true,
-    backgroundColor: '#00000000',
+    transparent: !PLAIN_WINDOW,
+    backgroundColor: PLAIN_WINDOW ? NEW_LOOK_BACK : '#00000000',
     show: !reopenStrip,
   });
 
@@ -427,7 +441,7 @@ function createWindow() {
       perfStarted = true;
       const startedAt = Number(process.argv.find((a) => a.startsWith('--perf-started='))?.split('=')[1]) || Date.now();
       import('./perfTest.mjs')
-        .then(m => m.runPerf({ mode: PERF, mainWindow, startedAt, enterStripMode, getStripWindow: () => stripWindow }))
+        .then(m => m.runPerf({ mode: PERF, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow: () => stripWindow }))
         .catch(err => { console.log('PERF_RESULT:' + JSON.stringify({ error: String(err) })); app.exit(1); });
     }
     if (SMOKE && !smokeStarted) {
@@ -1500,6 +1514,7 @@ ipcMain.on('window:restore-from-mini', (event, size) => {
 // The renderer reports what the Controls menu needs to show (Play vs Pause,
 // shuffle tick, repeat mode, which items are usable); see applyMenuState.
 ipcMain.on('menu:set-state', (event, state) => {
+  if (state?.look && event.sender === mainWindow?.webContents) setWindowGlass(state.look !== 'new');
   if (state && typeof state === 'object') applyMenuState(Menu.getApplicationMenu(), state);
 });
 

@@ -4827,11 +4827,15 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const was = await execN(st);
     await execN(`window.__sonusTest.setView('home'); 0`); // (not the page a fresh start would show)
     await waitFor(`window.__sonusTest.getView()`, v => v === 'home');
+    // (Electron can't say which glass a window has: what it is told is noted instead)
+    const glass = [], setVibrancy = mainWindow.setVibrancy;
+    mainWindow.setVibrancy = (...a) => { glass.push(a[0]); return setVibrancy.apply(mainWindow, a); };
     menuItem('view-new-design').click();
     let s = await waitFor(st, v => v.isNew && v.rows === 3 && v.t > was.t + 0.4);
     check(s.isNew && !s.isOld && s.same && s.cur === 1 && !s.paused && s.stops === 0 && s.rows === 3, `View > New Design shows the new design, and the song plays on untouched (${JSON.stringify(s)})`);
     check(s.title === 'Next 1', `with its title (${s.title})`);
     check(menuItem('view-new-design').checked && !menuItem('file-chill').enabled, 'the menu item is ticked, and Chill Mode (not there yet) is off');
+    check(glass.length === 1 && glass[0] === null, `the glass behind the window, which it covers, is taken away (${JSON.stringify(glass)})`);
     const webgl = await execN(`!document.querySelector('.nx-plain')`);
     if (webgl) {
       s = await waitFor(st, v => v.state === 'flowing', { timeout: 15000 });
@@ -4884,6 +4888,13 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
       await sleep(1000);
       s = await execN(st);
       check(s.state === 'still' && s.frames === before, `paused, nothing is drawn (${s.state}, ${s.frames - before} frames in a second)`);
+      // The graphics card can lose everything (sleep, a driver's restart): the cover is read again.
+      const light = async () => { const b = (await mainWindow.webContents.capturePage({ x: 420, y: 60, width: 200, height: 200 })).toBitmap(); let n = 0; for (let i = 0; i < b.length; i += 4) n += b[i] + b[i + 1] + b[i + 2]; return n / (b.length / 4) / 3; };
+      const lit = await light();
+      await execN(`(() => { const x = document.querySelector('.nx-stage').getContext('webgl2').getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 300); return 0; })()`);
+      let again = 0;
+      for (let i = 0; i < 40 && Math.abs(again - lit) > 6; i++) { await sleep(150); again = i > 4 ? await light() : 0; }
+      check(lit > 12 && Math.abs(again - lit) <= 6, `after the graphics card loses it, the cover comes back (light ${lit.toFixed(0)}, then ${again.toFixed(0)})`);
     }
     menuItem('view-new-design').click();
     s = await waitFor(st, v => v.isOld && !v.isNew);
@@ -4892,6 +4903,8 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const view = await execN(`window.__sonusTest.getSession().view`);
     check(s.isOld && s.cur === 3 && s.paused && s.volume === 1, `and back: the old design, the same song, full sound (${JSON.stringify(s)})`);
     check(view === 'home', `on the page it was left at (${view})`);
+    check(glass.at(-1) === 'under-window', `with its glass (${JSON.stringify(glass)})`);
+    mainWindow.setVibrancy = setVibrancy;
   } catch (err) {
     failures.push(`new design error: ${err.stack || err}`);
   }
