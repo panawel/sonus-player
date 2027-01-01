@@ -73,7 +73,7 @@ export const toLrc = (lines) => buildLrc({ lines });
 function offerOf(record, song) {
   if (!record || typeof record !== 'object' || record.instrumental) return null;
   const title = likeName(song.title, record.trackName), artist = likeName(song.artist, record.artistName);
-  if (!title) return null;
+  if (!title || (!artist && title < 2)) return null;
   const diff = song.duration > 0 && record.duration > 0 ? Math.abs(song.duration - record.duration) : null;
   const about = { id: record.id, title: String(record.trackName ?? ''), artist: String(record.artistName ?? ''), album: String(record.albumName ?? ''), duration: record.duration ?? null, diff };
   const lines = diff !== null && diff <= NEAR_S ? readTimes(record.syncedLyrics, song.duration) : null;
@@ -154,7 +154,7 @@ export async function findLyrics(song, { other = null, version, signal, fetch = 
 
     // lyrics.ovh has words only.
     if (artist) {
-      const words = await get(`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`);
+      const words = await get(`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`).catch((err) => { if (err.result?.status === 'cancelled') throw err; }); // (LRCLIB did answer: it has none)
       if (fits(words?.lyrics)) return { status: 'found', offers: [{ kind: 'words', text: cleanText(words.lyrics).trim(), title, artist, album: '', duration: null, diff: null, check: null, selected: false }] };
     }
     return { status: 'none', offers: [] };

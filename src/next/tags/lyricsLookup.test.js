@@ -106,7 +106,7 @@ describe('asking LRCLIB', () => {
   });
   it('or by the title alone: an artist written in other letters is offered, not chosen', async () => {
     const he = { title: 'שיר', artist: 'Plony Almony', duration: 200 };
-    const s = site(none, answer(200, []), answer(200, [rec({ trackName: 'שִׁיר', artistName: 'פלוני אלמוני' }), rec({ trackName: 'שיר', artistName: 'אחר', duration: 300, plainLyrics: 'other words' })]));
+    const s = site(none, answer(200, []), answer(200, [rec({ trackName: 'שִׁיר', artistName: 'פלוני אלמוני' }), rec({ trackName: 'שיר', artistName: 'אחר', duration: 300, plainLyrics: 'other words' }), rec({ trackName: 'לב שיר', artistName: 'אחר', syncedLyrics: '[00:01.00]x\n[00:02.00]y' })]));
     const r = await s.find(he);
     expect(s.urls[2]).toBe('https://lrclib.net/api/search?track_name=שיר');
     expect(r.offers).toMatchObject([{ kind: 'timed', selected: false, check: 'artist' }]);
@@ -121,6 +121,9 @@ describe('asking LRCLIB', () => {
 });
 
 describe('when it goes wrong', () => {
+  it('has none when only lyrics.ovh could not be reached', async () => {
+    expect((await site(none, answer(200, []), answer(200, []), new TypeError('gone')).find()).status).toBe('none');
+  });
   it('tells no connection, busy and nonsense apart', async () => {
     expect((await site(new TypeError('Failed to fetch')).find()).status).toBe('offline');
     expect(await site(answer(429, '', { 'Retry-After': '30' })).find()).toEqual({ status: 'busy', retryAfter: 30, offers: [] });
