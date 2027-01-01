@@ -1,4 +1,4 @@
-// Speed measurements, started by scripts/measure-speed.mjs (`--perf=launch` or `--perf=full`, with
+// Speed measurements, started by scripts/measure-speed.mjs (`--perf=launch`, `full` or `why`, with
 // `--perf-profile=<throwaway folder>`). Runs inside the main process on that throwaway profile, prints
 // one PERF_RESULT:{...} line and exits. It measures and never judges: nothing here passes or fails on a
 // number. Unlike --smoke it leaves background throttling as users have it, because what the app does
@@ -87,7 +87,8 @@ export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, get
     const gpu = [];
     const end = Date.now() + SAMPLE_MS;
     while (Date.now() < end) { await sleep(1000); const g = await gpuPercent(); if (g !== null) gpu.push(g); }
-    const cpu = app.getAppMetrics().map((p) => [p.type, p.cpu.percentCPUUsage]);
+    // (Electron divides by the number of cores; measured on a 12-core Mac)
+    const cpu = app.getAppMetrics().map((p) => [p.type, p.cpu.percentCPUUsage * os.cpus().length]);
     const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, drawn: window.__perf.drawn() - window.__perf.from, playing: !(document.querySelector('audio')?.paused ?? true) })`);
     return {
       playing: page.playing,
@@ -103,6 +104,51 @@ export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, get
     await js(on ? `(async () => { const a = document.querySelector('audio'); a.muted = true; a.currentTime = 0; await a.play(); })()` : `document.querySelector('audio').pause()`);
     await sleep(1500);
   };
+
+  // What the GPU is busy with while a song plays: the same page with one thing taken away at a time.
+  // The plain page is measured first and last, so drift (heat, another app) shows.
+  if (mode === 'why') {
+    const css = {
+      noBackdropBlur: '* { backdrop-filter: none !important; }',
+      noBlurFilters: '* { filter: none !important; }',
+      noColourBackground: '.liquid-cover-canvas { display: none !important; }',
+      noCssAnimations: '*, *::before, *::after { animation: none !important; transition: none !important; }',
+      noneOfThose: '* { backdrop-filter: none !important; filter: none !important; } *, *::before, *::after { animation: none !important; transition: none !important; } .liquid-cover-canvas { display: none !important; }',
+    };
+    const gpuNow = async () => {
+      await sleep(1000);
+      const all = [];
+      for (let i = 0; i < 6; i++) { const g = await gpuPercent(); if (g !== null) all.push(g); await sleep(300); }
+      return all.length ? round(all.reduce((s, v) => s + v, 0) / all.length) : null;
+    };
+    const without = async (name) => {
+      const key = await mainWindow.webContents.insertCSS(css[name]);
+      const g = await gpuNow();
+      await mainWindow.webContents.removeInsertedCSS(key);
+      return g;
+    };
+    result.why = {};
+    app.focus({ steal: true });
+    for (const page of ['library', 'now_playing']) {
+      await view(page);
+      await play(true);
+      const out = { asIs: await gpuNow() };
+      for (const name of Object.keys(css)) out[name] = await without(name);
+      mainWindow.setHasShadow(false); out.noWindowShadow = await gpuNow();
+      mainWindow.setVibrancy(null); out.noShadowNoVibrancy = await gpuNow();
+      mainWindow.setHasShadow(true); mainWindow.setVibrancy('under-window');
+      out.asIsAgain = await gpuNow();
+      await play(false);
+      out.paused = await gpuNow();
+      result.why[page] = out;
+      // which CSS animations are running, by class and name (each one keeps the page drawing)
+      await play(true);
+      out.running = await js(`[...new Set(document.getAnimations().filter((a) => a.playState === 'running').map((a) => (a.effect?.target?.className || a.effect?.target?.tagName || '?') + ': ' + (a.animationName || a.transitionProperty || 'script')))].slice(0, 12)`);
+      await play(false);
+    }
+    print();
+    return;
+  }
 
   const states = {};
   app.focus({ steal: true });

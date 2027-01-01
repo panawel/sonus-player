@@ -2,6 +2,7 @@
 // Your own library is never read or changed, and nothing leaves the Mac.
 //
 //   node scripts/measure-speed.mjs [path/to/Sonus.app | electron] [--songs=20000] [--launches=5]
+//   node scripts/measure-speed.mjs [same] --why     what the GPU is busy with while a song plays
 //
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus
 // and leave the Mac alone while it runs (~2 min), on power: the GPU number includes every app. The
@@ -83,15 +84,19 @@ function launch(mode) {
 
 try {
   makeLibrary();
-  await launch('launch'); // the first one fills the caches: not counted
-  const times = [];
-  for (let i = 0; i < launches; i++) times.push((await launch('launch')).launchMs);
-  const result = { ...(await launch('full')), launches: times, launchMedianMs: [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)] };
-  delete result.launchMs;
-  const file = path.join(os.tmpdir(), `sonus-speed-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
-  fs.writeFileSync(file, JSON.stringify(result, null, 2));
-  console.log(JSON.stringify(result, null, 2));
-  console.log(`\nSaved to ${file}`);
+  if (args.includes('--why')) {
+    console.log(JSON.stringify((await launch('why')).why, null, 2));
+  } else {
+    await launch('launch'); // the first one fills the caches: not counted
+    const times = [];
+    for (let i = 0; i < launches; i++) times.push((await launch('launch')).launchMs);
+    const result = { ...(await launch('full')), launches: times, launchMedianMs: [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)] };
+    delete result.launchMs;
+    const file = path.join(os.tmpdir(), `sonus-speed-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+    fs.writeFileSync(file, JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result, null, 2));
+    console.log(`\nSaved to ${file}`);
+  }
 } catch (err) {
   console.error(String(err.message || err));
   process.exitCode = 1;
