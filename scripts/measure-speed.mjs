@@ -53,7 +53,7 @@ function makeLibrary() {
     tracks[file] = {
       mtimeMs, title: `${i % 7 === 0 ? 'שיר' : 'Song'} ${(i * 7919) % songs}`, artist, album: `Album ${album}`, albumArtist: artist,
       year: 1960 + (album % 65), duration: 20, genre: genres[album % genres.length], thumb: covers[album % covers.length],
-      lyrics: i % 3 === 0 ? lyrics : null, trackNumber: String((i % 12) + 1), trackTotal: '12', discNumber: '', discTotal: '',
+      lyrics: i % 3 === 0 ? lyrics : null, lyricsRead: 1, trackNumber: String((i % 12) + 1), trackTotal: '12', discNumber: '', discTotal: '',
       composer: '', comment: '', bpm: '', bitrate: 128, codecProfile: null, dateAdded: 1700000000000 + i * 1000,
     };
   }

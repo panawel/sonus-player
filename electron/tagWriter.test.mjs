@@ -3,12 +3,15 @@ import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import * as mm from 'music-metadata';
-import { readTagFields, writeTags } from './tagWriter.mjs';
+import NodeID3 from 'node-id3';
+import { createTagWriter, readTagFields } from './tagWriter.mjs';
+import { readLyrics } from './lyrics.mjs';
 import { pictureToDataUrl } from './artwork.mjs';
 
-let dir, mp3Audio, jpeg;
+let dir, mp3Audio, jpeg, writeTags;
 beforeAll(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sonus-tags-'));
+  ({ writeTags } = createTagWriter({ safetyDir: path.join(dir, 'safety') }));
   const fixture = await fs.readFile('test-fixture.mp3');
   mp3Audio = fixture.subarray(10 + fixture.subarray(6, 10).reduce((n, b) => n * 128 + b, 0));
   jpeg = await fs.readFile('scripts/fixture-cover.jpg');
@@ -63,8 +66,9 @@ const native = async (file) => Object.values((await parse(file)).native).flat();
 const ids = async (file) => (await native(file)).map((t) => t.id);
 // What the Tag Editor sends: every field of its form, and the cover.
 async function form(file, edits) {
-  const { common } = await parse(file);
-  const fields = readTagFields(common);
+  const metadata = await parse(file);
+  const { common } = metadata;
+  const fields = readTagFields(metadata);
   return { ...fields, lyrics: fields.lyrics ?? '', picture: common.picture ? pictureToDataUrl(common.picture[0]) : null, ...edits };
 }
 const save = async (file, edits) => writeTags(file, await form(file, edits));
@@ -123,8 +127,9 @@ describe.each([
   it('writes tags into a file that has none', async () => {
     const file = await make(ext, wrap(ext === '.wav' ? null : Buffer.alloc(0)));
     await save(file, { title: 'New', lyrics: 'a\nb', comment: 'note', picture: dataUrl(jpeg) });
-    const { common } = await parse(file);
-    expect(readTagFields(common)).toMatchObject({ title: 'New', lyrics: 'a\nb', comment: 'note' });
+    const metadata = await parse(file);
+    const { common } = metadata;
+    expect(readTagFields(metadata)).toMatchObject({ title: 'New', lyrics: 'a\nb', comment: 'note' });
     expect(Buffer.from(common.picture[0].data).equals(jpeg)).toBe(true);
   });
 });
@@ -206,6 +211,82 @@ describe('FLAC', () => {
     const { common } = await parse(file);
     expect([common.title, common.artist, common.album]).toEqual(['Only here', 'A', 'New']);
     expect((await fs.readFile(file)).toString('latin1', 0, 4)).toBe('fLaC');
+  });
+});
+
+describe('timed lyrics', () => {
+  const sylt = (entries, type = 1) => Buffer.concat([Buffer.from('\0eng'), Buffer.from([2, type]), Buffer.from('\0'),
+    ...entries.flatMap(([ms, words]) => [Buffer.from(`${words}\0`, 'latin1'), u32be(ms)])]);
+  const LINES = [[1000, 'one fine day'], [2000, 'two of us'], [3000, 'three more']];
+  const read = async (file) => readLyrics(await parse(file));
+  const times = ({ lines }) => lines?.map((l) => [l.time, l.text]) ?? null;
+  const LRC = '[ar:Someone]\n[00:01.00]one fine day\n\n[00:02.00]two of us\n[00:03.00]three more';
+
+  it.each([['.mp3', 3], ['.mp3', 4], ['.wav', 3]])('keeps the times in %s (v2.%i) when a word is corrected', async (ext, version) => {
+    const tag = id3([['TIT2', latin('T')], ['USLT', latin('eng\0one fine day\n\ntwo of us\nthree more')], ['SYLT', sylt([[7, 'Am']], 5)], ['SYLT', sylt(LINES)]], { version });
+    const file = await make(ext, ext === '.wav' ? wav(tag) : Buffer.concat([tag, mp3Audio]));
+    await save(file, { lyrics: 'one fine day\n\ntwo of מילה\nthree more' });
+    expect(times(await read(file))).toEqual([[1000, 'one fine day'], [2000, 'two of מילה'], [3000, 'three more']]);
+    expect((await read(file)).text).toBe('one fine day\n\ntwo of מילה\nthree more');
+    const frames = (await native(file)).filter((t) => t.id === 'SYLT');
+    expect(frames.map((t) => t.value.contentType)).toEqual([5, 1]); // the chords are still there
+  });
+
+  it('shows the words of a song that has only timed lyrics, and leaves them alone when something else is saved', async () => {
+    const file = await make('.mp3', Buffer.concat([id3([['SYLT', sylt(LINES)]]), mp3Audio]));
+    expect(readTagFields(await parse(file)).lyrics).toBe('one fine day\ntwo of us\nthree more');
+    await save(file, { title: 'New' });
+    expect(await ids(file)).toEqual(expect.arrayContaining(['SYLT', 'TIT2']));
+    expect(await ids(file)).not.toContain('USLT');
+    await save(file, { lyrics: 'one fine day\ntwo of them\nthree more' });
+    expect(times(await read(file))[1]).toEqual([2000, 'two of them']);
+    expect((await native(file)).find((t) => t.id === 'USLT').value.text).toBe('one fine day\ntwo of them\nthree more');
+  });
+
+  it('shows LRC text without its codes, and keeps it LRC', async () => {
+    const inMp3 = await make('.mp3', Buffer.concat([id3([['USLT', latin(`eng\0${LRC}`)]]), mp3Audio]));
+    const inFlac = await make('.flac', flac([`LYRICS=${LRC}`]));
+    for (const file of [inMp3, inFlac]) {
+      expect(readTagFields(await parse(file)).lyrics).toBe('one fine day\n\ntwo of us\nthree more');
+      await save(file, { lyrics: 'one fine day\n\ntwo of them\nthree more' });
+      expect((await fs.readFile(file)).includes(Buffer.from(LRC.replace('us', 'them'), file === inMp3 ? 'utf16le' : 'utf8'))).toBe(true);
+    }
+  });
+
+  it('updates FLAC words and times kept under two names', async () => {
+    const file = await make('.flac', flac(['UNSYNCEDLYRICS=one fine day\ntwo of us', 'SYNCEDLYRICS=[00:01.00]one fine day\n[00:02.00]two of us']));
+    await save(file, { lyrics: 'one fine day\ntwo of them' });
+    const bytes = (await fs.readFile(file)).toString('latin1');
+    expect(bytes).toContain('UNSYNCEDLYRICS=one fine day\ntwo of them');
+    expect(bytes).toContain('SYNCEDLYRICS=[00:01.00]one fine day\n[00:02.00]two of them');
+    await save(file, { lyrics: '' });
+    expect((await fs.readFile(file)).toString('latin1')).not.toMatch(/LYRICS=/);
+  });
+
+  it('takes times pasted as LRC', async () => {
+    const mp3 = await make('.mp3', Buffer.concat([id3([['TIT2', latin('T')]]), mp3Audio]));
+    const inFlac = await make('.flac', flac([]));
+    for (const file of [mp3, inFlac]) {
+      await save(file, { lyrics: LRC });
+      expect((await read(file)).text).toBe('one fine day\n\ntwo of us\nthree more');
+      expect(times(await read(file)).filter(([t]) => t !== null)).toEqual(LINES);
+    }
+  });
+
+  it('drops the old times when the lyrics are another song\'s, and clears everything but chords', async () => {
+    const file = await make('.mp3', Buffer.concat([id3([['SYLT', sylt([[7, 'Am']], 5)], ['SYLT', sylt(LINES)]]), mp3Audio]));
+    await save(file, { lyrics: 'Zzyx qwv\nKpl hjk' });
+    expect(await read(file)).toMatchObject({ text: 'Zzyx qwv\nKpl hjk', lines: null });
+    await save(file, { lyrics: '' });
+    expect((await native(file)).map((t) => [t.id, t.value.contentType])).toEqual([['SYLT', 5]]);
+  });
+
+  it('writes a SYLT frame another library reads the same', async () => {
+    const file = await make('.mp3', Buffer.concat([id3([['SYLT', sylt(LINES)]]), mp3Audio]));
+    await save(file, { lyrics: 'one fine day\ntwo של us\nthree more' });
+    const [frame] = NodeID3.read(file).synchronisedLyrics;
+    expect(frame).toMatchObject({ language: 'eng', timeStampFormat: 2, contentType: 1 });
+    expect(frame.synchronisedText.map((t) => [t.timeStamp, t.text])).toEqual([[1000, 'one fine day'], [2000, 'two של us'], [3000, 'three more']]);
   });
 });
 

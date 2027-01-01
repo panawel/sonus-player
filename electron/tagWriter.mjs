@@ -11,12 +11,15 @@ import path from 'path';
 import * as mm from 'music-metadata';
 import NodeID3 from 'node-id3';
 import { pictureToDataUrl } from './artwork.mjs';
+import { planLyrics, readLyrics } from './lyrics.mjs';
+import { createSafeSaver } from './safeSave.mjs';
 
 const text = (v) => (v == null ? '' : String(v).trim());
 
-// The editor's text fields as read from a file. The library index uses the same
+// The editor's text fields, from what music-metadata read in a file. The library index uses the same
 // mapping, so what the form was filled with compares equal to what is read here.
-export function readTagFields(common) {
+export function readTagFields(metadata) {
+  const { common } = metadata;
   const comment = common.comment?.[0];
   const num = (v) => (v != null ? String(v) : '');
   return {
@@ -33,7 +36,7 @@ export function readTagFields(common) {
     composer: common.composer?.[0] || '',
     comment: (typeof comment === 'string' ? comment : comment?.text) || '',
     bpm: common.bpm ? String(Math.round(common.bpm)) : '',
-    lyrics: common.lyrics?.[0]?.text || null,
+    lyrics: readLyrics(metadata).text,
   };
 }
 
@@ -45,8 +48,9 @@ function parsePicture(dataUrl) {
 
 // What the form changes in this file: { field: new value }, '' (or null for the
 // picture) meaning "remove". A field the form doesn't send is never touched.
-export function changedFields(common, tags) {
-  const current = readTagFields(common);
+export function changedFields(metadata, tags) {
+  const { common } = metadata;
+  const current = readTagFields(metadata);
   const out = {};
   const differs = (f) => f in tags && text(tags[f]) !== text(current[f]);
 
@@ -175,6 +179,8 @@ const frameText = (frame) => {
   return frame.body.subarray(1).toString(enc === 1 || enc === 2 ? 'utf16le' : 'latin1');
 };
 // The artist as a list: says the same as TPE1, so it goes stale with it.
+// Chords and events share the timed lyrics' frame, under another content type.
+const isLyrics = (f) => f.id === 'USLT' || (f.id === 'SYLT' && f.body[(f.flags[1] & 0x01 ? 4 : 0) + 5] <= 2);
 const isArtistsList = (f) => f.id === 'TXXX' && /^\uFEFF?artists\0/i.test(frameText(f));
 
 // Returns the buffer with `changes` applied to the ID3v2 tag at its start.
@@ -210,8 +216,14 @@ function updateId3(buf, changes) {
     replace((f) => f.id === 'COMM', 'COMM', changes.comment && { language: 'eng', text: changes.comment }, { keepOthers: true });
   }
   if ('lyrics' in changes) {
-    replace((f) => f.id === 'USLT' || f.id === 'SYLT', 'USLT',
-      changes.lyrics && { language: 'eng', text: changes.lyrics }, { keepOthers: !!changes.lyrics });
+    if (!changes.lyrics) replace(isLyrics, 'USLT', '');
+    else {
+      // Found first, changed after: taking one away would renumber the rest.
+      const edits = changes.lyrics.map((e) => [e, frames.filter((f) => f.id === e.id)[e.n]]);
+      for (const [{ id, text: words, sylt }, old] of edits) {
+        replace((f) => f === old, id, sylt ?? (words && { language: 'eng', text: words }));
+      }
+    }
   }
   if ('picture' in changes) {
     const pic = changes.picture;
@@ -295,15 +307,18 @@ function buildFlacPicture({ mime, data }) {
 // Each field's comment name, and the other names the same value is read from.
 const VORBIS_NAMES = {
   title: ['TITLE'], artist: ['ARTIST', 'ARTISTS'], album: ['ALBUM'], albumArtist: ['ALBUMARTIST', 'ALBUM ARTIST'],
-  year: ['DATE', 'YEAR'], genre: ['GENRE'], composer: ['COMPOSER'], comment: ['COMMENT'], bpm: ['BPM'], lyrics: ['LYRICS'],
+  year: ['DATE', 'YEAR'], genre: ['GENRE'], composer: ['COMPOSER'], comment: ['COMMENT'], bpm: ['BPM'],
   track: ['TRACKNUMBER', 'TRACKTOTAL', 'TOTALTRACKS'], disc: ['DISCNUMBER', 'DISCTOTAL', 'TOTALDISCS'],
 };
 
-function updateFlac(file, changes) {
+const LYRICS_NAMES = ['LYRICS', 'UNSYNCEDLYRICS', 'SYNCEDLYRICS'];
+
+// The metadata blocks, and where the audio starts.
+function readFlac(file) {
   const start = flacStart(file);
   if (file.toString('latin1', start, start + 4) !== 'fLaC') throw new Error('Not a FLAC file');
 
-  let blocks = [];
+  const blocks = [];
   let pos = start + 4;
   for (let last = false; !last;) {
     if (pos + 4 > file.length) throw new Error('Damaged FLAC file');
@@ -313,7 +328,12 @@ function updateFlac(file, changes) {
     blocks.push({ type: file[pos] & 0x7f, data: file.subarray(pos + 4, pos + 4 + len) });
     pos += 4 + len;
   }
-  const audio = file.subarray(pos);
+  return { blocks, audio: file.subarray(pos) };
+}
+
+function updateFlac(file, changes) {
+  const { audio, ...read } = readFlac(file);
+  let { blocks } = read;
 
   const old = blocks.find((b) => b.type === VORBIS_COMMENT);
   const comments = old ? readComments(old.data) : { vendor: Buffer.from('Sonus'), entries: [] };
@@ -326,6 +346,18 @@ function updateFlac(file, changes) {
     const rest = comments.entries.filter((e, i) => !matches(e) || (field === 'comment' && i !== at));
     rest.splice(at === -1 ? rest.length : at, 0, ...values.map((v) => Buffer.from(`${names[0]}=${v}`, 'utf8')));
     comments.entries = rest;
+  }
+
+  if ('lyrics' in changes) {
+    const named = (id) => comments.entries.filter((e) => commentName(e) === id);
+    if (!changes.lyrics) comments.entries = comments.entries.filter((e) => !LYRICS_NAMES.includes(commentName(e)));
+    else {
+      const edits = changes.lyrics.map((e) => [e, named(e.id)[e.n]]);
+      for (const [{ id, text: words }, old] of edits) {
+        const at = old ? comments.entries.indexOf(old) : comments.entries.length;
+        comments.entries.splice(at, old ? 1 : 0, ...(words ? [Buffer.from(`${id}=${words}`, 'utf8')] : []));
+      }
+    }
   }
 
   if ('picture' in changes) {
@@ -359,37 +391,93 @@ function updateFlac(file, changes) {
 
 // ── Saving ────────────────────────────────────────────────────────────────────
 
-const FORMATS = {
-  '.mp3': { mimeType: 'audio/mpeg', update: updateId3 },
-  '.wav': { mimeType: 'audio/wav', update: updateWav },
-  '.flac': { mimeType: 'audio/flac', update: updateFlac },
-};
-
-async function write(filePath, tags) {
-  const format = FORMATS[path.extname(filePath).toLowerCase()];
-  if (!format) return false;
-  const file = await fs.readFile(filePath);
-  // FLAC is compared without its ID3 prefix: that goes away, so a value found
-  // only there has to be written as a comment.
-  const source = format.update === updateFlac ? file.subarray(flacStart(file)) : file;
-  const { common } = await mm.parseBuffer(source, { mimeType: format.mimeType }, { duration: false });
-  const changes = changedFields(common, tags);
-  // In place, not temp + rename: that needs write permission on the folder,
-  // which macOS may refuse (Desktop, Documents).
-  if (Object.keys(changes).length) await fs.writeFile(filePath, format.update(file, changes));
-  return true;
+function wavAudio(file) {
+  for (let p = 12; p + 8 <= file.length;) {
+    const size = file.readUInt32LE(p + 4);
+    if (file.toString('latin1', p, p + 4) === 'data') return file.subarray(p + 8, p + 8 + size);
+    p += 8 + size + (size % 2);
+  }
+  throw new Error('No audio in the WAV file');
 }
 
-// One save at a time per file: a second one must not read a half-written file.
-const pending = new Map();
+// `lyrics`: where each format keeps words, and timed ones if that is another place.
+const ID3_LYRICS = { plain: 'USLT', timed: 'SYLT' };
+const FORMATS = {
+  '.mp3': { mimeType: 'audio/mpeg', update: updateId3, audio: (file) => file.subarray(readId3(file).end), lyrics: ID3_LYRICS },
+  '.wav': { mimeType: 'audio/wav', update: updateWav, audio: wavAudio, lyrics: ID3_LYRICS },
+  '.flac': { mimeType: 'audio/flac', update: updateFlac, audio: (file) => readFlac(file).audio, lyrics: { plain: 'LYRICS' } },
+};
+const formatOf = (filePath) => FORMATS[path.extname(filePath).toLowerCase()];
 
-// Resolves to false for a format that can't be written; throws if the save failed.
-export async function writeTags(filePath, tags) {
-  const run = (pending.get(filePath) ?? Promise.resolve()).catch(() => {}).then(() => write(filePath, tags));
-  pending.set(filePath, run);
+function sameAudio(filePath, a, b) {
   try {
-    return await run;
-  } finally {
-    if (pending.get(filePath) === run) pending.delete(filePath);
+    const { audio } = formatOf(filePath);
+    return audio(a).equals(audio(b));
+  } catch { return false; }
+}
+
+// FLAC is read without its ID3 prefix: that goes away on save, so a value found only there has
+// to be written as a comment.
+const parse = (format, file) => mm.parseBuffer(
+  format.update === updateFlac ? file.subarray(flacStart(file)) : file, { mimeType: format.mimeType }, { duration: false });
+
+// Which of the editor's fields each change may alter.
+const ALTERS = { track: ['trackNumber', 'trackTotal'], disc: ['discNumber', 'discTotal'] };
+
+// Before a byte is written: the new file must open, hold the same audio, and read the same in
+// every field that was not edited.
+async function checkResult(filePath, format, before, after, metadata, changes) {
+  const was = readTagFields(metadata);
+  const is = readTagFields(await parse(format, after));
+  const edited = new Set(Object.keys(changes).flatMap((c) => ALTERS[c] ?? [c]));
+  const lost = Object.keys(was).filter((f) => !edited.has(f) && text(was[f]) !== text(is[f]));
+  if (lost.length) throw new Error(`The save would also change: ${lost.join(', ')}`);
+  if (!sameAudio(filePath, before, after)) throw new Error('The save would change the audio');
+}
+
+// `safetyDir`: a folder of Sonus's own for the copies that guard a save (safeSave.mjs).
+export function createTagWriter({ safetyDir, io }) {
+  const saver = createSafeSaver({ dir: safetyDir, sameAudio, io });
+  let recovered = null;
+  const recover = () => (recovered ??= saver.recover());
+
+  async function write(filePath, tags) {
+    const format = formatOf(filePath);
+    if (!format) return false;
+    await recover();
+    await saver.settle(filePath);
+    const stat = await fs.stat(filePath);
+    const file = await fs.readFile(filePath);
+    const metadata = await parse(format, file);
+    const changes = changedFields(metadata, tags);
+    if (!Object.keys(changes).length) return true;
+    if (changes.lyrics) changes.lyrics = planLyrics(metadata, changes.lyrics, format.lyrics);
+    const updated = format.update(file, changes);
+    await checkResult(filePath, format, file, updated, metadata, changes);
+    await saver.save(filePath, file, updated, stat);
+    return true;
   }
+
+  // One save at a time per file: a second one must not read a half-written file.
+  const pending = new Map();
+
+  return {
+    // Once, at launch, before songs are read: puts right any save that was cut off.
+    recover,
+
+    // Resolves when no save is running (quitting waits for it).
+    async idle() { await Promise.allSettled(pending.values()); },
+
+    // Resolves to false for a format that can't be written; throws if the save failed, and then
+    // the song is as it was.
+    async writeTags(filePath, tags) {
+      const run = (pending.get(filePath) ?? Promise.resolve()).catch(() => {}).then(() => write(filePath, tags));
+      pending.set(filePath, run);
+      try {
+        return await run;
+      } finally {
+        if (pending.get(filePath) === run) pending.delete(filePath);
+      }
+    },
+  };
 }

@@ -41,6 +41,7 @@ export default function TagEditorWindow() {
   // (it's a fresh object sent over IPC) — guard by filePath so re-renders
   // don't look like "switched to editing a different track".
   const loadedPathRef = useRef(null);
+  const savedLyricsRef = useRef(''); // the lyrics as loaded, or as last saved
   const fileInputRef = useRef(null);
   const scrollableRef = useRef(null);
   // Set once per genuine track load (batched with the editTags update below),
@@ -72,6 +73,7 @@ export default function TagEditorWindow() {
   React.useEffect(() => {
     if (track && loadedPathRef.current !== track.filePath) {
       loadedPathRef.current = track.filePath;
+      savedLyricsRef.current = track.lyrics || '';
       setEditTags({
         title:       track.title       || '',
         artist:      track.artist      || '',
@@ -225,8 +227,12 @@ export default function TagEditorWindow() {
 
   const saveTags = async () => {
     if (!track || !window.electronAPI) return;
-    const result = await window.electronAPI.writeTag(track.filePath, editTags);
+    // Lyrics the user did not touch are not sent: what the form was filled with may be an older
+    // reading of the file, and sending it back would look like an edit.
+    const { lyrics, ...others } = editTags;
+    const result = await window.electronAPI.writeTag(track.filePath, lyrics === savedLyricsRef.current ? others : editTags);
     const success = result === true || result?.success === true;
+    if (success) savedLyricsRef.current = lyrics;
     if (!success) console.error('Failed to save tags');
     setSaveStatus(success ? 'saved' : 'error');
     setTimeout(() => setSaveStatus('idle'), 2000);

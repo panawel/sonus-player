@@ -38,6 +38,13 @@ describe('diffPaths', () => {
     expect(fresh).toEqual(['/a.mp3']);
   });
 
+  it('reads once more the songs whose timed lyrics an older version missed', () => {
+    const songs = { '/none.mp3': { lyrics: null }, '/codes.flac': { lyrics: '[00:01.00]la' }, '/words.mp3': { lyrics: 'la' }, '/other.m4a': { lyrics: null }, '/read.mp3': { lyrics: null, lyricsRead: 1 } };
+    const paths = Object.keys(songs);
+    const { toParse } = diffPaths(paths, new Map(paths.map((p) => [p, { mtimeMs: 1 }])), new Map(paths.map((p) => [p, { mtimeMs: 1, ...songs[p] }])));
+    expect(toParse).toEqual(['/none.mp3', '/codes.flac']);
+  });
+
   it('handles empty inputs', () => {
     expect(diffPaths([], new Map(), new Map())).toEqual({ missing: [], toParse: [], fresh: [] });
   });
