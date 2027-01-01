@@ -14,7 +14,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const ALLOWED = ['dist/', 'electron/', 'node_modules/', 'package.json', 'test-fixture.mp3'];
+const ALLOWED = ['dist/', 'electron/', 'node_modules/', 'package.json', 'test-fixture.mp3', 'scripts/fixture-cover.jpg'];
 const HOME_PATH = /\/(?:Users|home)\/[A-Za-z0-9._-]+\//;
 
 function readAsar(file) {

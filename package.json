@@ -65,6 +65,7 @@
       "dist/**/*",
       "electron/**/*",
       "test-fixture.mp3",
+      "scripts/fixture-cover.jpg",
       "package.json"
     ],
     "afterPack": "scripts/check-package-contents.cjs",
