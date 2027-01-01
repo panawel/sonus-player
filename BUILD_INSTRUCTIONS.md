@@ -7,8 +7,8 @@ Builds a native, **universal** `.app` — one bundle that runs on both Apple Sil
 | Artifact | Size | Notes |
 | --- | --- | --- |
 | `release/mac-universal/Sonus.app` | ~494MB | The bundle itself |
-| `release/Sonus-0.0.0-universal.dmg` | ~224MB | For transferring to another Mac |
-| `release/Sonus-0.0.0-universal-mac.zip` | ~224MB | Same, as a zip |
+| `release/Sonus-0.0.0-universal.dmg` | ~220MB | For transferring to another Mac |
+| `release/Sonus-0.0.0-universal-mac.zip` | ~220MB | Same, as a zip |
 
 The size roughly doubles versus a single-architecture build because both slices of the Electron framework (262MB each) ship in one bundle. Everything else in the app is architecture-independent — there are no native Node modules, which is what makes the merge trivial.
 
@@ -23,7 +23,7 @@ Read [The macOS support floor](CLAUDE.md#the-macos-support-floor-and-why-electro
 ## 1. Stop the dev server
 
 ```bash
-pkill -f "mp3Player/node_modules"
+pkill -f "$PWD/node_modules"
 ```
 
 Scope the pattern to this project — a bare `pkill -f Electron` also kills VS Code and any other Electron app.
@@ -50,7 +50,7 @@ You will see `skipped macOS application code signing` — expected, see [Distrib
 
 24 checks, exits 0/1. The important one is the first: **every Mach-O binary must carry both architectures.** A partial merge leaves, say, `Sonus Helper (Renderer)` as arm64-only — the app then launches perfectly on Intel and dies the moment it spawns that process. It is invisible on the machine that built it.
 
-Also asserts `LSMinimumSystemVersion`, all six file associations, both Finder Service bundles, a single merged `app.asar` (dual `app-x64.asar`/`app-arm64.asar` means the merge silently fell back), and that the smoke fixture is present.
+Also asserts `LSMinimumSystemVersion`, all six file associations, all three Finder Service bundles, a single merged `app.asar` (dual `app-x64.asar`/`app-arm64.asar` means the merge silently fell back), and that the smoke fixture is present.
 
 To check a single-architecture build instead:
 
