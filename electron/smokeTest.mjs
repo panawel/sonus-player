@@ -53,7 +53,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -1178,7 +1178,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
       check(np && np.lyricsOpen && np.lit === 'lyrics' && np.thumbOp === 1 && Math.abs(np.thumbOff) <= 1,
         `Lyrics shows the lyrics beside the song, and the lit thumb sits behind it (${JSON.stringify(np)})`);
       await realClick('[data-np-tool="lyrics"]');
-      np = await settledPill(v => v.on === 'none' && !v.lyricsOpen);
+      np = await settledPill(v => v.on === 'none' && !v.lyricsOpen && v.thumbOp === 0); // (two samples can land before a slow machine's fade starts)
       check(np && np.layer === 'open' && !np.lyricsOpen && np.lit === null && np.thumbOp === 0, `pressing the lit Lyrics again hides them, leaving the song alone, and the thumb goes (${JSON.stringify(np)})`);
       await exec(`window.__sonusTest.setCurrentLyrics(null)`);
       np = await settledPill(v => v.tools === 'chill');
@@ -4733,6 +4733,41 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     await execM(`(() => { const a = document.querySelector('audio'); if (a) a.pause(); return 0; })()`);
   } catch (err) {
     failures.push(`missing songs error: ${err.stack || err}`);
+  }
+
+  // The player lives above the screens (src/player): throwing every screen away and mounting new
+  // ones, which is what changing the look will do, must not touch the music or double a command.
+  if (wants('shell')) try {
+    const execS = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const menuClick = (id) => Menu.getApplicationMenu().getMenuItemById(id).click();
+    const files = [1, 2, 3, 4].map(n => path.join(app.getPath('userData'), `smoke-shell-${n}.mp3`));
+    for (const f of files) await fs.copyFile(path.join(__dirname, '..', 'test-fixture.mp3'), f);
+    const parsed = (await parseFilePaths(files)).map((t, i) => ({ ...t, title: `Shell ${i + 1}` }));
+    mainWindow.setContentSize(1000, 700);
+    await execS(`window.__sonusTest.closeDetail(); window.__sonusTest.setLibrary(${JSON.stringify(parsed)}); window.__sonusTest.setView('library'); 0`);
+    await waitFor(`document.querySelectorAll('.track-list .track-row').length`, v => v === 4);
+    if (await execS(`window.__sonusTest.getSession().isShuffle`)) menuClick('controls-shuffle');
+    await execS(`document.querySelectorAll('.track-list .track-row')[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    const st = `(() => { const a = document.querySelector('audio'); return { cur: a ? Number((a.src.match(/smoke-shell-(\\d)/) || [])[1]) : null, paused: !a || a.paused, t: a ? a.currentTime : 0,
+      same: !!a && a === window.__shellAudio, newPage: !!document.querySelector('.app-container') && document.querySelector('.app-container') !== window.__shellPage, rows: document.querySelectorAll('.track-list .track-row').length, stops: window.__shellStops }; })()`;
+    await waitFor(st, v => v.cur === 1 && !v.paused && v.t > 0.3);
+    await execS(`(() => { const a = document.querySelector('audio'); window.__shellAudio = a; window.__shellPage = document.querySelector('.app-container'); window.__shellStops = 0;
+      for (const ev of ['pause', 'emptied', 'seeking']) a.addEventListener(ev, () => { window.__shellStops++; }); return 0; })()`);
+    const was = await execS(st);
+    await execS(`window.__sonusTest.remountShell(); 0`);
+    const now = await waitFor(st, v => v.newPage && v.rows === 4 && v.t > was.t + 0.5);
+    check(now.newPage && now.rows === 4 && now.same && now.cur === 1 && !now.paused && now.stops === 0 && now.t > was.t, `with every screen replaced, the song plays on untouched (${JSON.stringify(now)}, was at ${was.t.toFixed(2)}s)`);
+    menuClick('controls-next');
+    await waitFor(st, v => v.cur !== 1);
+    await sleep(300); // (long enough for a doubled command to have shown)
+    let s = await execS(st);
+    check(s.cur === 2, `and Next still moves one song, not two (song ${s.cur})`);
+    await waitFor(st, v => !v.paused && v.t > 0);
+    await execS(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); 0`);
+    s = await waitFor(st, v => v.paused);
+    check(s.paused && s.cur === 2, `and Space pauses once (${JSON.stringify(s)})`);
+  } catch (err) {
+    failures.push(`shell error: ${err.stack || err}`);
   }
 
   // ── The session: reopening comes back exactly as it was ─────────────────
