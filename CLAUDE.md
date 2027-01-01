@@ -123,6 +123,7 @@ Each looks fine in `npm run dev` (or by eye) and breaks somewhere you won't noti
 | Put a window beside the Dock by resizing a titled window | macOS keeps titled windows out of the Dock's band; only a frameless one with `enableLargerThanScreen` (Strip mode's own window). |
 | Hide the traffic lights without a structural restore | Only via `setWindowButtons` in main, which restores them whenever Chill tracking stops. |
 | Test a button that opens a menu with a scripted `.click()` alone | Menus close on any document click. Click with `sendInputEvent`, then move the pointer away. |
+| Remove the `-webkit-app-region: initial` reset in `index.css`, or write `none` there | Drag areas are inherited since Electron 44: one glow spreading out of a `no-drag` box made the title strip undraggable. `none` means `no-drag`. |
 | Mark a layer that covers the title strip `no-drag` | The window becomes immovable. Only content below the strip is `no-drag`; smoke resolves the region across the strip. |
 | Change a large or blurred surface's colour with a CSS transition, or show the thumbnail before the sharp cover | Repaints every frame (patchwork). Crossfade fixed-colour layers by opacity (`useCrossfadeStack`); keep the old cover until the new one is decoded (`coverCache.js`). |
 | Make a flash by mixing toward white or adding a white overlay | It's an exposure gain on the picture's own colours (and the DOM overlays); verify with measured luminance ratios. |
@@ -161,7 +162,7 @@ Since Electron 45 the app is **Apple Silicon only, macOS 13 or newer** (the user
 
 `package.json` pins **`electron` exactly, with no caret**: a routine `npm update` could otherwise raise the macOS floor or remove an API silently. Each Electron version is supported for only a few months (45 until 27 April 2027, tentative), so plan an update at least twice a year. For each one:
 
-1. Read [the breaking changes](https://www.electronjs.org/docs/latest/breaking-changes) for **every** major version you skip, and grep the app for what they name. 41 to 45 cost three: the clipboard became asynchronous and lost `readImage()` / `writeImage()` (`electron/clipboardImage.mjs`), dialogs stopped remembering their folder, and npm no longer downloads Electron on install (it does on the first run, or with `npx install-electron`).
+1. Read [the breaking changes](https://www.electronjs.org/docs/latest/breaking-changes) for **every** major version you skip, and grep the app for what they name. 41 to 45 cost four: drag areas became inherited (not in that list; the smoke suite found it), the clipboard became asynchronous and lost `readImage()` / `writeImage()` (`electron/clipboardImage.mjs`), dialogs stopped remembering their folder, and npm no longer downloads Electron on install (it does on the first run, or with `npx install-electron`).
 2. Check the floor; `scripts/verify-bundle.sh` fails when it is not the expected `13.0`:
 
 ```bash
