@@ -3878,12 +3878,25 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
         const t0 = a.currentTime;
         await sleep(600);
         const advanced = a.currentTime - t0;
+        // The time passing must not re-render the app (src/playbackClock.js), while the bar's clock
+        // still moves. Other things settle after a song opens (its colours, its cover): up to six
+        // windows, and one quiet one is enough. With the time in App state none ever is.
+        const clock = { renders: null, moved: 0 };
+        for (let i = 0; i < 6 && !(clock.renders === 0 && clock.moved > 0.5); i++) {
+          const bar = () => Number(document.querySelector('.player-pill .chill-seek-row input')?.value ?? NaN);
+          const from = bar();
+          window.__sonusRenders = { app: 0 };
+          await sleep(1500);
+          clock.renders = window.__sonusRenders.app;
+          clock.moved = bar() - from;
+        }
+        delete window.__sonusRenders;
         window.__saveDiag = { error: 0, pause: 0, emptied: 0, loadedmetadata: 0, errCode: null };
         a.addEventListener('error', () => { window.__saveDiag.error++; window.__saveDiag.errCode = a.error?.code ?? null; });
         a.addEventListener('pause', () => window.__saveDiag.pause++);
         a.addEventListener('emptied', () => window.__saveDiag.emptied++);
         a.addEventListener('loadedmetadata', () => window.__saveDiag.loadedmetadata++);
-        const snap = { paused: a.paused, currentTime: a.currentTime, advanced, playErr,
+        const snap = { paused: a.paused, currentTime: a.currentTime, advanced, playErr, clock,
           activeTitle: document.querySelector('.track-row.active')?.textContent ?? null };
         const res = await window.electronAPI.writeTag(${JSON.stringify(copy)}, { title: 'Saved While Playing', picture: ${JSON.stringify(coverB64)} });
         return { ...snap, writeOk: !!res?.success };
@@ -3904,6 +3917,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
       (s) => s && s.titleUpdated && s.paused === false && s.currentTime >= 4,
       { timeout: 5000 },
     );
+    check(before.clock?.renders === 0 && before.clock?.moved > 0.5, `while a song plays its clock moves and the app does not re-render (${JSON.stringify(before.clock)})`);
     check(before.writeOk, 'save-while-playing: writeTag succeeded');
     check(!before.noAudio && before.playErr === null && before.paused === false && before.advanced > 0.3,
       `save-while-playing: track was genuinely playing before the save (paused ${before.paused}, advanced ${before.advanced?.toFixed(2)}s, playErr ${before.playErr})`);

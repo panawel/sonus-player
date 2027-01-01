@@ -11,6 +11,7 @@ import {
   transitionReducer, initialTransition, isTransitionLoading,
   CHILL_FADE_MS, CHILL_FADE_REDUCED_MS, CHILL_LOAD_TIMEOUT_MS,
 } from './chillTransition.js';
+import { usePlaybackTime } from './playbackClock.js';
 
 // Chill mode — full-width Now Playing as a scene: a photo fills the WHOLE WINDOW
 // (a fixed full-bleed layer like the mini player's, so it covers the title strip
@@ -81,7 +82,7 @@ function SceneLayer({ sceneId, seq, role, box, shared, onReady }) {
 
 export default function ChillScene({
   scene, currentTrack, artSrc, isPlaying, artworkRgb,
-  currentTime, duration, isSeeking, seekValue,
+  duration,
   onSeekChange, onSeekMouseDown, onSeekMouseUp,
   formatTime, renderTransport, marqueeFadeMask,
   onTogglePlay, onExit, exitOnEscape, chromeVisible, onOpenMenu, onLoadingChange,
@@ -161,7 +162,7 @@ export default function ChillScene({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [exitOnEscape, onExit]);
 
-  const shown = isSeeking ? seekValue : currentTime;
+  const { shown } = usePlaybackTime();
   const progressPct = duration ? (shown / duration) * 100 : 0;
   const remaining = Math.max(0, (duration || 0) - shown);
   const labelRgb = artworkRgb ? `rgb(${artworkRgb.r}, ${artworkRgb.g}, ${artworkRgb.b})` : '#5b6470';

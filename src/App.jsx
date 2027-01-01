@@ -15,7 +15,7 @@ import PlayerPill, { PLAYER_PILL_TOTAL_HEIGHT, PLAYER_PILL_BOTTOM_MARGIN } from 
 import MiniPlayer from './MiniPlayer.jsx';
 import { useWindowWidth } from './useWindowWidth.js';
 import { splitFits, splitColumnFit, SPLIT_SHEET_TOP, SPLIT_SHEET_MID, SPLIT_SHEET_EDGE, SPLIT_SHEET_RADIUS } from './splitView.js';
-import StripPlayer from './StripPlayer.jsx';
+import { StripPreview } from './StripPlayer.jsx';
 import AddTracksDialog from './AddTracksDialog';
 import { searchWords, trackMatchesWords } from './librarySearch.js';
 import LiquidCover from './LiquidCover.jsx';
@@ -25,6 +25,8 @@ import useChillChrome from './useChillChrome.js';
 import { CHILL_SCENES, getChillScene, loadChillSceneId, saveChillSceneId } from './chillScenes.js';
 import Bubble from './Bubble.jsx';
 import ArtCrossfade from './ArtCrossfade.jsx';
+import NowPlayingSeek from './NowPlayingSeek.jsx';
+import { playbackClock } from './playbackClock.js';
 import NowPlayingPill from './NowPlayingPill.jsx';
 import LyricsSpotlight from './LyricsSpotlight.jsx';
 import ColourLayers from './ColourLayers.jsx';
@@ -112,7 +114,6 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const [isShuffle, setIsShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState('off'); // 'off', 'all', 'one'
-  const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [artworkRgb, setArtworkRgb] = useState(null);
   // The players' glow (seek lines, the play disc) takes the artwork's colour: --art-rgb, see glowColor.js.
@@ -126,10 +127,6 @@ export default function App() {
   // playback returns below 25% (track restart / repeat-one loop), so replays
   // count again but scrubbing around the middle never double-counts.
   const playRecordedRef = useRef(false);
-  const [isSeeking, setIsSeeking] = useState(false);
-  const [seekValue, setSeekValue] = useState(0);
-  const [isSeekHovered, setIsSeekHovered] = useState(false);
-  const [hoverTime, setHoverTime] = useState(null);
   const [pendingNewTracks, setPendingNewTracks] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   // Whether the Library's search field (in its column header, TrackListHeader.jsx) is open.
@@ -1021,7 +1018,7 @@ export default function App() {
       const delta = e.key === 'ArrowRight' ? 5 : -5;
       const newTime = Math.min(Math.max(audio.currentTime + delta, 0), audio.duration || Infinity);
       audio.currentTime = newTime;
-      setCurrentTime(newTime);
+      playbackClock.jump(newTime);
     };
     window.addEventListener('keydown', handleSeekKeyDown);
     return () => window.removeEventListener('keydown', handleSeekKeyDown);
@@ -1356,9 +1353,7 @@ export default function App() {
   const handleTimeUpdate = () => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (!isSeeking) {
-      setCurrentTime(audio.currentTime);
-    }
+    playbackClock.report(audio.currentTime);
     // Play counting: one count per listen-through, at the 50% mark. Re-arms
     // below 25% so repeat-one loops and deliberate restarts count again.
     if (currentTrack && audio.duration > 0) {
@@ -1383,28 +1378,27 @@ export default function App() {
       setDuration(audioRef.current.duration);
       if (pendingResumeTimeRef.current > 0) {
         audioRef.current.currentTime = pendingResumeTimeRef.current;
-        setCurrentTime(pendingResumeTimeRef.current);
+        playbackClock.jump(pendingResumeTimeRef.current);
         pendingResumeTimeRef.current = 0;
       }
     }
   };
 
-  const handleSeekChange = (e) => {
-    setSeekValue(Number(e.target.value));
-  };
+  const handleSeekChange = (e) => playbackClock.dragTo(Number(e.target.value));
 
-  const handleSeekMouseDown = () => {
-    setIsSeeking(true);
-    setSeekValue(currentTime);
-  };
+  const handleSeekMouseDown = () => playbackClock.startSeek();
 
   const handleSeekMouseUp = (e) => {
     const time = Number(e.target.value);
-    setIsSeeking(false);
-    setCurrentTime(time);
+    playbackClock.endSeek(time);
     if (audioRef.current) {
       audioRef.current.currentTime = time;
     }
+  };
+
+  const seekTo = (time) => {
+    playbackClock.jump(time);
+    if (audioRef.current) audioRef.current.currentTime = time;
   };
 
   const formatTime = (timeInSeconds) => {
@@ -2012,11 +2006,13 @@ export default function App() {
   // it, a few times a second), and carry out what it asks for.
   React.useEffect(() => {
     if (!isStripMode) return;
-    window.electronAPI?.sendStripState?.({
+    const send = () => window.electronAPI?.sendStripState?.({
       track: currentTrack ? { title: currentTrack.title, artist: currentTrack.artist, thumb: currentTrack.thumb, filePath: currentTrack.filePath } : null,
-      isPlaying, currentTime, duration, artworkRgb, isShuffle, repeatMode,
+      isPlaying, currentTime: playbackClock.get().time, duration, artworkRgb, isShuffle, repeatMode,
     });
-  }, [isStripMode, currentTrack, isPlaying, currentTime, duration, artworkRgb, isShuffle, repeatMode]);
+    send();
+    return playbackClock.subscribe(send);
+  }, [isStripMode, currentTrack, isPlaying, duration, artworkRgb, isShuffle, repeatMode]);
   const stripCommandsRef = useRef({});
   stripCommandsRef.current = {
     play: () => togglePlay(),
@@ -2028,7 +2024,7 @@ export default function App() {
       const a = audioRef.current;
       if (!a || !Number.isFinite(t)) return;
       a.currentTime = t;
-      setCurrentTime(t);
+      playbackClock.jump(t);
     },
   };
   React.useEffect(() => window.electronAPI?.onStripCommand?.(({ cmd, value }) => stripCommandsRef.current[cmd]?.(value)), []);
@@ -2097,10 +2093,7 @@ export default function App() {
           artSrc={(npCover && npCover.key === coverKey(currentTrack.filePath, currentTrack.thumb) && npCover.sharp ? npCover.src : currentTrack.thumb) || null}
           isPlaying={isPlaying}
           artworkRgb={artworkRgb}
-          currentTime={currentTime}
           duration={duration}
-          isSeeking={isSeeking}
-          seekValue={seekValue}
           onSeekChange={handleSeekChange}
           onSeekMouseDown={handleSeekMouseDown}
           onSeekMouseUp={handleSeekMouseUp}
@@ -2516,23 +2509,8 @@ export default function App() {
                         bar; no dedicated skip +/-10s buttons since Sonus has no
                         such control today (only the global ArrowLeft/Right ±5s
                         shortcut, which keeps working unchanged). */}
-                    <div style={{ flexShrink: 0, marginBottom: 8 }}>
-                      <input
-                        type="range" min="0" max={duration || 100}
-                        value={isSeeking ? seekValue : currentTime}
-                        onChange={handleSeekChange}
-                        onMouseDown={handleSeekMouseDown}
-                        onMouseUp={handleSeekMouseUp}
-                        onTouchStart={handleSeekMouseDown}
-                        onTouchEnd={handleSeekMouseUp}
-                        className="clickable top-progress-bar top-progress-bar--hovered top-progress-bar--narrow wow-slider"
-                        style={{ '--progress': `${duration ? ((isSeeking ? seekValue : currentTime) / duration) * 100 : 0}%` }}
-                      />
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--chrome-text-dim)', fontVariantNumeric: 'tabular-nums', marginTop: 2 }}>
-                        <span>{formatTime(isSeeking ? seekValue : currentTime)}</span>
-                        <span>{formatTime(duration)}</span>
-                      </div>
-                    </div>
+                    <NowPlayingSeek narrow duration={duration} formatTime={formatTime}
+                      onSeekChange={handleSeekChange} onSeekMouseDown={handleSeekMouseDown} onSeekMouseUp={handleSeekMouseUp} />
 
                     {/* Transport — reuses the same handlers/state as the desktop
                         player panel via renderTransportControls (see above). */}
@@ -2662,9 +2640,8 @@ export default function App() {
                     {/* Full-width Now Playing's own built-in controls — title/
                         artist, seek bar, transport row — matching narrow's Song
                         tab, just bigger and reusing full-width's own
-                        mouse-hover seek interaction (isSeekHovered/hoverTime,
-                        already shared App.jsx state — the same one the pill
-                        used before it hides here) instead of narrow's
+                        mouse-hover seek interaction (NowPlayingSeek.jsx, like the
+                        pill's own before it hides here) instead of narrow's
                         always-on touch styling. flexShrink: 0 and anchored at
                         the bottom of the column (the artwork area above takes
                         all the flexible space, so this just naturally sits at
@@ -2696,53 +2673,8 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div
-                        style={{ position: 'relative', height: 20, marginBottom: 26 }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!duration) return;
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                          const time = pct * duration;
-                          setCurrentTime(time);
-                          if (audioRef.current) audioRef.current.currentTime = time;
-                        }}
-                        onMouseMove={(e) => {
-                          if (!duration) return;
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                          setHoverTime(pct * duration);
-                        }}
-                        onMouseEnter={() => setIsSeekHovered(true)}
-                        onMouseLeave={() => { setIsSeekHovered(false); setHoverTime(null); }}
-                      >
-                        <input
-                          type="range" min="0" max={duration || 100}
-                          value={isSeeking ? seekValue : currentTime}
-                          onChange={handleSeekChange}
-                          onMouseDown={handleSeekMouseDown}
-                          onMouseUp={handleSeekMouseUp}
-                          onTouchStart={handleSeekMouseDown}
-                          onTouchEnd={handleSeekMouseUp}
-                          onClick={(e) => e.stopPropagation()}
-                          className={cx('clickable top-progress-bar wow-slider', { 'top-progress-bar--hovered': isSeekHovered || isSeeking })}
-                          style={{ position: 'absolute', top: 9, left: 0, right: 0, '--progress': `${duration ? ((isSeeking ? seekValue : currentTime) / duration) * 100 : 0}%` }}
-                        />
-                        {(isSeeking || (isSeekHovered && hoverTime !== null)) && duration > 0 && (
-                          <div style={{
-                            position: 'absolute', bottom: '100%', marginBottom: 6,
-                            left: `${(isSeeking ? seekValue : hoverTime) / (duration || 1) * 100}%`, transform: 'translateX(-50%)',
-                            background: 'rgba(0,0,0,0.75)', color: '#fff', fontSize: 11, fontWeight: 500,
-                            padding: '2px 6px', borderRadius: 4, pointerEvents: 'none', whiteSpace: 'nowrap',
-                          }}>
-                            {formatTime(isSeeking ? seekValue : hoverTime)}
-                          </div>
-                        )}
-                        <div style={{ position: 'absolute', top: 15, left: 0, right: 0, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--chrome-text-dim)', fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
-                          <span>{formatTime(isSeeking ? seekValue : currentTime)}</span>
-                          <span>{formatTime(duration)}</span>
-                        </div>
-                      </div>
+                      <NowPlayingSeek duration={duration} formatTime={formatTime} onSeekBarClick={seekTo}
+                        onSeekChange={handleSeekChange} onSeekMouseDown={handleSeekMouseDown} onSeekMouseUp={handleSeekMouseUp} />
 
                       {renderTransportControls({ playSize: 72, playIconSize: 30, playMargin: 40, controlSize: 36, secondarySize: 28, withMenu: true })}
                     </div>
@@ -2916,12 +2848,7 @@ export default function App() {
         <PlayerPill
           currentTrack={currentTrack}
           isNowPlayingOpen={isNowPlayingOpen}
-          currentTime={currentTime}
           duration={duration}
-          isSeeking={isSeeking}
-          seekValue={seekValue}
-          isSeekHovered={isSeekHovered}
-          hoverTime={hoverTime}
           playerArtistTokens={playerArtistTokens}
           playerTitleWrapRef={playerTitleWrapRef}
           playerSubtitleWrapRef={playerSubtitleWrapRef}
@@ -2935,10 +2862,7 @@ export default function App() {
           onSeekChange={handleSeekChange}
           onSeekMouseDown={handleSeekMouseDown}
           onSeekMouseUp={handleSeekMouseUp}
-          onSeekMouseEnter={() => setIsSeekHovered(true)}
-          onSeekMouseLeave={() => { setIsSeekHovered(false); setHoverTime(null); }}
-          onSeekBarClick={(time) => { setCurrentTime(time); if (audioRef.current) audioRef.current.currentTime = time; }}
-          onSeekHoverMove={(time) => setHoverTime(time)}
+          onSeekBarClick={seekTo}
           formatTime={formatTime}
           onExpandCollapseNP={isNowPlayingOpen ? collapseNowPlaying : openFromFloatingPlayer}
           artworkRgb={artworkRgb}
@@ -2981,11 +2905,9 @@ export default function App() {
 
       {isMiniLayout && isStripPreview && (
         <div className="strip-preview" aria-hidden="true">
-          <StripPlayer
-            preview
+          <StripPreview
             currentTrack={currentTrack}
             isPlaying={isPlaying}
-            currentTime={currentTime}
             duration={duration}
             artworkRgb={artworkRgb}
             marqueeFadeMask={marqueeFadeMask}
@@ -3001,10 +2923,7 @@ export default function App() {
           isPlaying={isPlaying}
           artworkRgb={artworkRgb}
           chromeVisible={miniChromeVisible}
-          currentTime={currentTime}
           duration={duration}
-          isSeeking={isSeeking}
-          seekValue={seekValue}
           onSeekChange={handleSeekChange}
           onSeekMouseDown={handleSeekMouseDown}
           onSeekMouseUp={handleSeekMouseUp}

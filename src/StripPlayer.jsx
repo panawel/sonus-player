@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Maximize2, Music } from 'lucide-react';
 import { MarqueeLine } from './MiniPlayer.jsx';
 import ColourLayers from './ColourLayers.jsx';
+import { usePlaybackTime } from './playbackClock.js';
 
 // Strip mode (File > Strip Mode): one slim glass capsule, at home beside the macOS Dock. It fills
 // its own small frameless window (main.js opens it, StripApp.jsx feeds it the main window's
@@ -21,6 +22,13 @@ import ColourLayers from './ColourLayers.jsx';
 export const SEEK_STEP = 5;
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+
+// The strip as the main window previews it while being shrunk into one: fed by that window's own clock
+// (the real strip is another window and gets its time by message, StripApp.jsx).
+export function StripPreview(props) {
+  const { time } = usePlaybackTime();
+  return <StripPlayer preview currentTime={time} {...props} />;
+}
 
 export default function StripPlayer({
   currentTrack, isPlaying, currentTime, duration, artworkRgb, marqueeFadeMask, isShuffle, repeatMode, preview = false,

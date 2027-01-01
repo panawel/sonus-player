@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import cx from 'classnames';
 import { Music, Maximize2, MoreVertical } from 'lucide-react';
 import LiquidCover from './LiquidCover.jsx';
+import { usePlaybackTime } from './playbackClock.js';
 
 const marqueeDuration = (d) => `${Math.min(14, Math.max(4, 3 + d / 30))}s`;
 
@@ -64,7 +65,7 @@ export function MarqueeLine({ text, fadeMask, style }) {
 // round or clip either, so there is deliberately no border-radius here.
 export default function MiniPlayer({
   currentTrack, isPlaying, artworkRgb,
-  currentTime, duration, isSeeking, seekValue,
+  duration,
   onSeekChange, onSeekMouseDown, onSeekMouseUp,
   formatTime, renderTransport, marqueeFadeMask,
   chromeVisible, onRestore, restoreOnEscape, onOpenMenu,
@@ -77,7 +78,7 @@ export default function MiniPlayer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onRestore, restoreOnEscape]);
 
-  const shown = isSeeking ? seekValue : currentTime;
+  const { shown } = usePlaybackTime();
   const progressPct = duration ? (shown / duration) * 100 : 0;
   const remaining = Math.max(0, (duration || 0) - shown);
   // Both come from CSS custom properties so index.css can change them for the very shortest windows (see

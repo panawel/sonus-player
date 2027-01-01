@@ -1,8 +1,9 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import ColourLayers from './ColourLayers.jsx';
 import { MoreVertical } from 'lucide-react';
 import cx from 'classnames';
 import usePillPhase from './usePillPhase';
+import { usePlaybackTime } from './playbackClock.js';
 
 // The floating player on Home, the Library and detail pages is Chill mode's bar, made the same
 // way (ChillScene.jsx's `.chill-bar`): the same width (min(640px, 100% - 48px)), place (22px from
@@ -54,20 +55,24 @@ function tintAlphaForLuminance(r, g, b) {
 // (usePillPhase) and the .player-pill/.player-pill-wrapper CSS instead.
 export default function PlayerPill({
   currentTrack, isNowPlayingOpen,
-  currentTime, duration, isSeeking, seekValue, isSeekHovered, hoverTime,
+  duration,
   playerArtistTokens,
   playerTitleWrapRef, playerSubtitleWrapRef,
   playerTitleDist, playerSubtitleDist, playerTitleDuration, playerSubtitleDuration,
   marqueeFadeMask,
   onNavigateMeta,
   onOpenMenu,
-  onSeekChange, onSeekMouseDown, onSeekMouseUp, onSeekMouseEnter, onSeekMouseLeave,
-  onSeekBarClick, onSeekHoverMove,
+  onSeekChange, onSeekMouseDown, onSeekMouseUp,
+  onSeekBarClick,
   formatTime,
   onExpandCollapseNP,
   artworkRgb,
   renderTransport,
 }) {
+  // (before the early return below: hooks)
+  const { shown, seeking } = usePlaybackTime();
+  const [isSeekHovered, setIsSeekHovered] = useState(false);
+  const [hoverTime, setHoverTime] = useState(null);
   const wrapperRef = useRef(null);
   const seekTrackRef = useRef(null);
 
@@ -82,11 +87,10 @@ export default function PlayerPill({
 
   if (phase === 'hidden') return null;
 
-  const shown = isSeeking ? seekValue : currentTime;
   const progressPct = duration ? (shown / duration) * 100 : 0;
   const remaining = Math.max(0, (duration || 0) - shown);
-  const tooltipTime = isSeeking ? seekValue : hoverTime;
-  const showTooltip = (isSeeking || (isSeekHovered && hoverTime !== null)) && duration > 0;
+  const tooltipTime = seeking ? shown : hoverTime;
+  const showTooltip = (seeking || (isSeekHovered && hoverTime !== null)) && duration > 0;
   const track = displayTrack;
   const tintAlpha = artworkRgb ? tintAlphaForLuminance(artworkRgb.r, artworkRgb.g, artworkRgb.b) : 0;
 
@@ -207,9 +211,9 @@ export default function PlayerPill({
             ref={seekTrackRef}
             style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}
             onClick={(e) => { e.stopPropagation(); seekFromPointer(e, onSeekBarClick); }}
-            onMouseMove={(e) => seekFromPointer(e, onSeekHoverMove)}
-            onMouseEnter={onSeekMouseEnter}
-            onMouseLeave={onSeekMouseLeave}
+            onMouseMove={(e) => seekFromPointer(e, setHoverTime)}
+            onMouseEnter={() => setIsSeekHovered(true)}
+            onMouseLeave={() => { setIsSeekHovered(false); setHoverTime(null); }}
           >
             <input
               type="range"
