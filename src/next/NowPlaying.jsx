@@ -2,11 +2,12 @@ import { IconButton, Button } from './ui/Button.jsx';
 import { SongSeek, Volume } from './ui/Lines.jsx';
 import { Transport } from './PlayerBar.jsx';
 import LyricsSpotlight from '../LyricsSpotlight.jsx';
+import TimedLyrics from './TimedLyrics.jsx';
 import { isRTL } from '../audioUtils.js';
 
 // The song itself: its name on its own picture (useStage.js draws that), the controls under it, and
-// its lyrics beside it. `welcome`: there is no music yet.
-export default function NowPlaying({ song, duration, transport, volume, panel, hasLyrics, welcome, textRef, on }) {
+// its lyrics beside it (`timed`: useTimedLyrics.js's). `welcome`: there is no music yet.
+export default function NowPlaying({ song, duration, transport, volume, panel, hasLyrics, timed, active, welcome, textRef, on }) {
   const title = song?.title || (welcome ? 'Your music goes here' : 'Nothing playing');
   const artist = song ? song.artist || 'Unknown artist' : welcome ? 'Drop songs or folders on this window' : 'Pick a song, or press play';
   // Long titles are set smaller, so they stay whole in two or three lines.
@@ -37,7 +38,8 @@ export default function NowPlaying({ song, duration, transport, volume, panel, h
     </section>
     {panel === 'lyrics' && (
       <section className="nx-lyrics nx-panel-in" aria-label="Lyrics" key={path}>
-        <LyricsSpotlight text={song.lyrics} rtl={isRTL(song.lyrics)} scrollClassName="scrollable" />
+        {timed.lines ? <TimedLyrics lines={timed.lines} rtl={isRTL(timed.lines.map((l) => l.text).join(' '))} isPlaying={transport.isPlaying} active={active} onSeek={on.seekTo} />
+          : !timed.waiting && <LyricsSpotlight text={song.lyrics} rtl={isRTL(song.lyrics)} scrollClassName="scrollable" />}
       </section>
     )}
   </>;

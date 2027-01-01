@@ -13,6 +13,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import NodeID3 from 'node-id3';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 
@@ -34,6 +35,9 @@ function makeLibrary() {
   fs.mkdirSync(music);
   const source = path.join(profile, 'source.mp3');
   fs.copyFileSync(path.join(root, 'test-fixture.mp3'), source);
+  // A line every two and a half seconds: the new design's lyrics light and glide while it measures.
+  const timed = Array.from({ length: 40 }, (_, i) => `[${String(Math.floor(i * 2.5 / 60)).padStart(2, '0')}:${((i * 2.5) % 60).toFixed(2).padStart(5, '0')}]Line ${i + 1} of a made-up song for measuring`).join('\n');
+  NodeID3.update({ unsynchronisedLyrics: { language: 'eng', text: timed } }, source);
   const { mtimeMs } = fs.statSync(source);
   const genres = ['Rock', 'Jazz', 'Pop', 'Electronic', 'Classical', 'Soul', 'Folk', 'Metal'];
   const lyrics = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a made-up song for measuring`).join('\n');
