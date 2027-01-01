@@ -1,0 +1,4 @@
+#!/bin/sh
+# See scripts/check-private-info.cjs.
+command -v node >/dev/null || { echo "Commit stopped: node was not found, so the private-details check could not run." >&2; exit 1; }
+exec node scripts/check-private-info.cjs --commit

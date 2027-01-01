@@ -3,8 +3,7 @@
 
 Two things happen here beyond resizing.
 
-1. Redaction. The Tag Editor's File field showed a real absolute path containing
-   the developer's macOS username and personal folder structure. macOS captured
+1. Redaction. The Tag Editor's File field shows a real absolute path. macOS captured
    that field as fully transparent (alpha 0) with all-zero RGB underneath, so the
    text is already unrecoverable — but flattened for the web it renders as an
    ugly black bar. It is repainted with the field's own background colour and a

@@ -17,9 +17,10 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
-    "build": "vite build && electron-builder",
+    "build": "node scripts/check-private-info.cjs && vite build && electron-builder",
     "lint": "eslint .",
     "preview": "vite preview",
+    "prepare": "git config core.hooksPath .githooks || exit 0",
     "test": "vitest run"
   },
   "dependencies": {
