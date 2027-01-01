@@ -194,7 +194,7 @@ xattr -dr com.apple.quarantine /Applications/Sonus.app
 Every release lists **SHA-256 checksums** so you can check your download is exactly what was built:
 
 ```bash
-shasum -a 256 ~/Downloads/Sonus-1.10.0-universal.dmg
+shasum -a 256 ~/Downloads/Sonus-1.10.1-universal.dmg
 ```
 
 > Prefer not to run unsigned apps? [Build it yourself](#building-from-source). It's four commands.
