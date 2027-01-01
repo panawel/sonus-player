@@ -1,10 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.jsx'
 import PlayerHost from './player/PlayerHost.jsx'
 import TagEditorWindow from './TagEditorWindow.jsx'
 import StripApp from './StripApp.jsx'
+import { loadShell, readLook } from './look.js'
 
 // The Tag Editor opens as its own BrowserWindow (electron/main.js) loading
 // this same bundle with ?editor=1 — same pattern as the ?test=1 smoke-test gate.
@@ -20,8 +20,12 @@ const isStripWindow = params.has('strip');
 document.addEventListener('keydown', (e) => { if (e.key === 'Tab') document.documentElement.dataset.kbdNav = '1'; }, true);
 document.addEventListener('pointerdown', () => { delete document.documentElement.dataset.kbdNav; }, true);
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    {isTagEditorWindow ? <TagEditorWindow /> : isStripWindow ? <StripApp /> : <PlayerHost><App /></PlayerHost>}
-  </StrictMode>,
-)
+const render = (page) => createRoot(document.getElementById('root')).render(<StrictMode>{page}</StrictMode>);
+
+if (isTagEditorWindow) render(<TagEditorWindow />);
+else if (isStripWindow) render(<StripApp />);
+else {
+  // The screens are loaded before anything renders: the library's restore counts on them being there.
+  const look = readLook();
+  loadShell(look).then((Screens) => render(<PlayerHost first={Screens} look={look} />));
+}

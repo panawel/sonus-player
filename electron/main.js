@@ -18,7 +18,7 @@ import { readClipboardImage, writeClipboardImage } from './clipboardImage.mjs';
 import { expandToFiles } from './folderScan.mjs';
 import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
-import { fileMenuTemplate, controlsMenuTemplate, applyMenuState } from './appMenu.mjs';
+import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, applyMenuState } from './appMenu.mjs';
 import { modeBounds, stripBounds, stripDropBounds, stripBoundsAt, clampStripPosition, MINI_MIN_HEIGHT, STRIP_RESIZE_MIN_HEIGHT } from './windowModes.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,6 +43,31 @@ if (SMOKE) {
 // Measuring mode (scripts/measure-speed.mjs starts it, electron/perfTest.mjs measures): a throwaway
 // profile with a made-up library, and otherwise the app as users have it (throttling included).
 const PERF = process.argv.find((a) => a.startsWith('--perf='))?.slice('--perf='.length) ?? null;
+// --look=new: measure or smoke-test the new design (src/look.js), whatever the saved choice is.
+const LOOK = process.argv.find((a) => a.startsWith('--look='))?.slice('--look='.length);
+// The window behind the page. The old design is see-through glass. The new one covers all of it with
+// its own picture, so it gets a plain, solid window: under a see-through one macOS works out the
+// shadow and the blur again for every frame, which was half of the graphics use (25% against 14% on
+// an M3 Pro). Only a new window can be made solid, so the look is kept in a file of its own for the
+// next launch (the page's own copy, src/look.js, can't be read this early). Switching looks while
+// running takes the glass away or gives it back, which is right to look at and costs a little more.
+const NEW_LOOK_BACK = '#0b0c10'; // as .nx in src/next/next.css: shows at the edge while resizing
+const lookPath = () => path.join(app.getPath('userData'), 'look.txt');
+const savedLook = () => { if (LOOK) return LOOK; try { return fsSync.readFileSync(lookPath(), 'utf8').trim(); } catch { return 'classic'; } };
+let windowGlass = true;
+function setWindowGlass(on) {
+  if (windowGlass === on || !mainWindow) return;
+  windowGlass = on;
+  mainWindow.setVibrancy(on ? 'under-window' : null);
+  mainWindow.setBackgroundColor(on ? '#00000000' : NEW_LOOK_BACK);
+}
+let lookNow = null;
+function windowLook(look) { // what the page is wearing (menu:set-state)
+  setWindowGlass(look !== 'new');
+  if (look === lookNow) return;
+  lookNow = look;
+  fs.writeFile(lookPath(), look).catch(() => {});
+}
 if (PERF) {
   const profile = process.argv.find((a) => a.startsWith('--perf-profile='))?.slice('--perf-profile='.length);
   if (!profile) { console.error('--perf needs --perf-profile=<a throwaway folder>'); process.exit(2); }
@@ -367,6 +392,7 @@ function createWindow() {
     defaultHeight: 700
   });
 
+  windowGlass = savedLook() !== 'new';
   mainWindow = new BrowserWindow({
     x: mainWindowState.x,
     y: mainWindowState.y,
@@ -389,20 +415,23 @@ function createWindow() {
       webSecurity: false, // allow file:// access for audio tags
       backgroundThrottling: !SMOKE // see the SMOKE switches at the top
     },
-    vibrancy: 'under-window',
+    vibrancy: windowGlass ? 'under-window' : undefined,
     visualEffectState: 'active',
     titleBarStyle: 'hiddenInset',
-    transparent: true,
-    backgroundColor: '#00000000',
+    transparent: windowGlass,
+    backgroundColor: windowGlass ? '#00000000' : NEW_LOOK_BACK,
     show: !reopenStrip,
   });
 
   if (app.isPackaged || SMOKE || PERF) {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'), SMOKE || PERF ? { query: { test: '1' } } : undefined);
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'), SMOKE || PERF ? { query: { test: '1', ...(LOOK ? { look: LOOK } : {}) } } : undefined);
   } else {
     mainWindow.loadURL('http://localhost:5173');
   }
 
+  // A reload (View > Reload) is a new page that will ask for its library again: files opened meanwhile
+  // wait for that. (Its screens load after did-finish-load: a batch sent then reached nobody.)
+  mainWindow.webContents.on('did-navigate', () => { rendererReady = false; libraryLoadServed = false; });
   mainWindow.webContents.on('did-finish-load', () => {
     rendererReady = true;
     // A reload forgets everything: tell the page again whether the strip is up.
@@ -422,7 +451,7 @@ function createWindow() {
       perfStarted = true;
       const startedAt = Number(process.argv.find((a) => a.startsWith('--perf-started='))?.split('=')[1]) || Date.now();
       import('./perfTest.mjs')
-        .then(m => m.runPerf({ mode: PERF, mainWindow, startedAt, enterStripMode, getStripWindow: () => stripWindow }))
+        .then(m => m.runPerf({ mode: PERF, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow: () => stripWindow }))
         .catch(err => { console.log('PERF_RESULT:' + JSON.stringify({ error: String(err) })); app.exit(1); });
     }
     if (SMOKE && !smokeStarted) {
@@ -871,7 +900,7 @@ function buildAppMenu() {
     },
     {
       label: 'View',
-      role: 'viewMenu'
+      submenu: viewMenuTemplate({ send: sendMenuCommand })
     },
     {
       label: 'Controls',
@@ -1495,6 +1524,7 @@ ipcMain.on('window:restore-from-mini', (event, size) => {
 // The renderer reports what the Controls menu needs to show (Play vs Pause,
 // shuffle tick, repeat mode, which items are usable); see applyMenuState.
 ipcMain.on('menu:set-state', (event, state) => {
+  if (['classic', 'new'].includes(state?.look) && event.sender === mainWindow?.webContents) windowLook(state.look);
   if (state && typeof state === 'object') applyMenuState(Menu.getApplicationMenu(), state);
 });
 

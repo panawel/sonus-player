@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fileMenuTemplate, controlsMenuTemplate, applyMenuState, MENU_COMMANDS } from './appMenu.mjs';
+import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, applyMenuState, MENU_COMMANDS } from './appMenu.mjs';
 
 // A stand-in for Electron's Menu: items by id, mutable like real MenuItems.
 const fakeMenu = (template) => {
@@ -63,7 +63,7 @@ describe('controlsMenuTemplate', () => {
   it('every click sends a command the renderer knows', () => {
     const send = vi.fn();
     for (const it of controlsMenuTemplate({ send })) it.click?.();
-    expect(send.mock.calls.map((c) => c[0]).sort()).toEqual([...MENU_COMMANDS].filter((c) => c !== 'undo' && c !== 'add-music' && c !== 'enter-chill' && c !== 'exit-chill').sort());
+    expect(send.mock.calls.map((c) => c[0]).sort()).toEqual([...MENU_COMMANDS].filter((c) => c !== 'undo' && c !== 'toggle-new-design' && c !== 'add-music' && c !== 'enter-chill' && c !== 'exit-chill').sort());
   });
 
   it('keeps Space and the text-editing arrows free: Play/Pause has no accelerator, Next/Prev use Alt+Cmd', () => {
@@ -76,6 +76,27 @@ describe('controlsMenuTemplate', () => {
   it('does not take Shift+Cmd+R (View > Force Reload) for Repeat', () => {
     const repeat = controlsMenuTemplate({ send: () => {} }).find((t) => t.id === 'controls-repeat');
     expect(repeat.accelerator).not.toBe('Shift+CommandOrControl+R');
+  });
+});
+
+describe('viewMenuTemplate', () => {
+  it('New Design asks the page to switch, and shows which look is on', () => {
+    const send = vi.fn();
+    const tpl = viewMenuTemplate({ send });
+    tpl.find((t) => t.id === 'view-new-design').click();
+    expect(send).toHaveBeenCalledWith('toggle-new-design');
+    const m = fakeMenu(tpl);
+    applyMenuState(m, { hasTrack: true, look: 'new' });
+    expect(m.items.get('view-new-design').checked).toBe(true);
+    applyMenuState(m, { hasTrack: true, look: 'classic' });
+    expect(m.items.get('view-new-design').checked).toBe(false);
+  });
+  it('Chill Mode is off in the new design, which has none yet', () => {
+    const m = fakeMenu(fileMenuTemplate({ send: () => {}, setWindowMode: () => {}, enterChill: () => {} }));
+    applyMenuState(m, { hasTrack: true, look: 'new' });
+    expect(m.items.get('file-chill').enabled).toBe(false);
+    applyMenuState(m, { hasTrack: true, look: 'classic' });
+    expect(m.items.get('file-chill').enabled).toBe(true);
   });
 });
 

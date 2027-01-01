@@ -32,18 +32,21 @@ async function memoryMb() {
   if (process.platform !== 'darwin') return { footprint: null, workingSet };
   const unit = { B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 };
   let footprint = 0;
+  const byProcess = {}; // which part of the app holds it: the page (Tab), the GPU process, the main one
   for (const p of procs) {
     try {
       const { stdout } = await run('/usr/bin/top', ['-l', '1', '-pid', String(p.pid), '-stats', 'mem']);
       const m = stdout.trim().split('\n').pop().match(/([\d.]+)([BKMG])/);
       if (!m) return { footprint: null, workingSet };
-      footprint += Number(m[1]) * unit[m[2]];
+      const mb = Number(m[1]) * unit[m[2]];
+      footprint += mb;
+      byProcess[p.type] = round((byProcess[p.type] ?? 0) + mb, 0);
     } catch { return { footprint: null, workingSet }; }
   }
-  return { footprint: round(footprint, 0), workingSet };
+  return { footprint: round(footprint, 0), workingSet, byProcess };
 }
 
-export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, getStripWindow }) {
+export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow }) {
   const result = { mode, app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, arch: process.arch,
     platform: process.platform, os: process.getSystemVersion(), cpu: os.cpus()[0]?.model, displayHz: screen.getPrimaryDisplay().displayFrequency };
   const js = (code) => mainWindow.webContents.executeJavaScript(code, true);
@@ -69,7 +72,7 @@ export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, get
   // frames: the page's own requestAnimationFrame, counted only when asked (asking keeps it awake)
   await js(`window.__sonusRenders = { app: 0 };
     window.__perf = {
-      drawn: () => [...document.querySelectorAll('.liquid-cover-canvas')].reduce((s, c) => s + Number(c.dataset.liquidFrames || 0), 0),
+      drawn: () => [...document.querySelectorAll('.liquid-cover-canvas, .nx-stage')].reduce((s, c) => s + Number(c.dataset.liquidFrames || c.dataset.frames || 0), 0),
       frames: (ms, each) => new Promise((res) => {
         const d = []; let last = 0, first = 0;
         const tick = (now) => { if (!first) first = now; else d.push(now - last); last = now; each?.();
@@ -111,9 +114,9 @@ export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, get
     const css = {
       noBackdropBlur: '* { backdrop-filter: none !important; }',
       noBlurFilters: '* { filter: none !important; }',
-      noColourBackground: '.liquid-cover-canvas { display: none !important; }',
+      noColourBackground: '.liquid-cover-canvas, .nx-stage { display: none !important; }',
       noCssAnimations: '*, *::before, *::after { animation: none !important; transition: none !important; }',
-      noneOfThose: '* { backdrop-filter: none !important; filter: none !important; } *, *::before, *::after { animation: none !important; transition: none !important; } .liquid-cover-canvas { display: none !important; }',
+      noneOfThose: '* { backdrop-filter: none !important; filter: none !important; } *, *::before, *::after { animation: none !important; transition: none !important; } .liquid-cover-canvas, .nx-stage { display: none !important; }',
     };
     const gpuNow = async () => {
       await sleep(1000);
@@ -135,8 +138,11 @@ export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, get
       const out = { asIs: await gpuNow() };
       for (const name of Object.keys(css)) out[name] = await without(name);
       mainWindow.setHasShadow(false); out.noWindowShadow = await gpuNow();
-      mainWindow.setVibrancy(null); out.noShadowNoVibrancy = await gpuNow();
-      mainWindow.setHasShadow(true); mainWindow.setVibrancy('under-window');
+      const newLook = await js(`!!document.querySelector('.nx')`); // (it has no window glass of its own)
+      setWindowGlass(false); out.noShadowNoGlass = await gpuNow();
+      mainWindow.setHasShadow(true); out.noWindowGlass = await gpuNow();
+      setWindowGlass(true); out.withWindowGlass = await gpuNow();
+      setWindowGlass(!newLook);
       out.asIsAgain = await gpuNow();
       await play(false);
       out.paused = await gpuNow();
@@ -165,7 +171,11 @@ export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, get
   await view('now_playing');
   states.nowPlayingPlaying = await watch();
   result.nowPlayingFrames = await js('window.__perf.frames(3000)');
-  result.memoryMb = await memoryMb();
+  result.memoryMb = {
+    ...(await memoryMb()),
+    pageHeap: round(await js('performance.memory.usedJSHeapSize') / 1048576, 0),
+    mainHeap: round(process.memoryUsage().heapUsed / 1048576, 0),
+  };
   await play(false);
   states.nowPlayingPaused = await watch();
   await play(true);

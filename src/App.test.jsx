@@ -5,6 +5,6 @@ import PlayerHost from './player/PlayerHost';
 
 describe('App', () => {
   it('mounts without throwing', () => {
-    expect(() => render(<PlayerHost><App /></PlayerHost>)).not.toThrow();
+    expect(() => render(<PlayerHost first={App} look="classic" />)).not.toThrow();
   });
 });

@@ -25,6 +25,7 @@ export const MENU_COMMANDS = [
   'go-to-current',
   'enter-chill',
   'exit-chill',
+  'toggle-new-design', // View > New Design: the other look (src/player/PlayerHost.jsx)
   'undo', // Edit > Undo (main.js): the songs removed last, or the text being typed
 ];
 
@@ -54,6 +55,23 @@ export function fileMenuTemplate({ send, setWindowMode, enterChill }) {
   ];
 }
 
+// The View menu: macOS's own items, and the switch between the two looks while the new one is built.
+export function viewMenuTemplate({ send }) {
+  return [
+    { id: 'view-new-design', label: 'New Design', type: 'checkbox', checked: false, click: () => send('toggle-new-design') },
+    { type: 'separator' },
+    { role: 'reload' },
+    { role: 'forceReload' },
+    { role: 'toggleDevTools' },
+    { type: 'separator' },
+    { role: 'resetZoom' },
+    { role: 'zoomIn' },
+    { role: 'zoomOut' },
+    { type: 'separator' },
+    { role: 'togglefullscreen' },
+  ];
+}
+
 export function controlsMenuTemplate({ send }) {
   return [
     // No accelerator: Space is handled by the renderer so it still types a space in a text field.
@@ -70,7 +88,7 @@ export function controlsMenuTemplate({ send }) {
 
 const REPEAT_LABEL = { off: 'Off', all: 'All', one: 'One' };
 
-// state: { hasTrack, isPlaying, isShuffle, repeatMode } as reported by the renderer.
+// state: { hasTrack, isPlaying, isShuffle, repeatMode, look } as reported by the renderer.
 export function applyMenuState(menu, state) {
   if (!menu) return;
   const item = (id) => menu.getMenuItemById(id);
@@ -83,7 +101,9 @@ export function applyMenuState(menu, state) {
   set('controls-next', { enabled: hasTrack });
   set('controls-previous', { enabled: hasTrack });
   set('controls-go-to-current', { enabled: hasTrack });
-  set('file-chill', { enabled: hasTrack });
+  set('view-new-design', { checked: state.look === 'new' });
+  // (the new design has no Chill mode yet)
+  set('file-chill', { enabled: hasTrack && state.look !== 'new' });
   set('controls-shuffle', { checked: !!state.isShuffle });
   set('controls-repeat', { label: `Repeat: ${REPEAT_LABEL[state.repeatMode] ?? 'Off'}` });
 }
