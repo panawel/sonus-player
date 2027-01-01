@@ -8,6 +8,18 @@ At or below `NARROW_LAYOUT_BREAKPOINT` (560px, `App.jsx`; `useIsNarrow` tests `i
 
 Library's tracklist has extra sortable columns (Album/Year/Genre) beyond Title/lyrics/Duration, which appear and disappear one at a time as the window narrows — a separate mechanism from the narrow-layout breakpoint above. Home's detail pages (artist/album/year/quality/…) get the same columns through the same `extended` row mode, each suppressing whichever column is redundant for that page (`detailExtraColumns` in `trackUtils.js`). The width thresholds live in `trackUtils.js`, shared by `App.jsx` and `HomeDetailView.jsx` so they can never drift apart; none may drop below 780px (a hardcoded 700px smoke-test check depends on it). See [Tracklist engine → Library's extra columns](#tracklist-engine-tracklistjsx--trackrowjsx--tracklistheaderjsx--hooks).
 
+## The player and its shell
+
+The main window is two layers: **the player** (`src/player/`), which has no look, and **the shell**, the screens (`App.jsx`). The player sits above, so the whole look can be swapped while the music plays.
+
+- `PlayerHost.jsx` is mounted once (`main.jsx`) and renders the `<audio>` element as a **sibling** of the screens. `usePlayerCore.js` is its logic; the screens read it with `usePlayer()` (`playerContext.js`).
+- **The player is the only owner** of: the library, the song playing and its queue, `<audio>`, media keys, Space and ←/→, the Controls menu, Finder opens and Services, missing files, tag-save reloads, the strip's feed and commands, toasts, and saving the library and session. A shell must not listen for any of these too: one press would act twice.
+- **The shell gives back** what only screens know, through `shellRef.current`, rewritten on every render: the Library as it shows (sorted, searched), the highlighted rows, scrolling to a song, its part of the session, and its own menu items. The list is at the top of `usePlayerCore.js`. All of it is optional.
+- The session file is written whole from both parts. A shell that leaves out the other shell's fields drops them from the file, so a second look needs to keep its state in a file of its own and pass the rest through.
+- The playing time is in neither: `playbackClock.js`.
+
+Smoke section `shell` replaces every screen mid-song (`__sonusTest.remountShell`) and checks the same `<audio>` element plays on and a command still acts once. Where other sections of this document place playback state, `playTrack` or `<audio>` in `App.jsx`, read `usePlayerCore.js`.
+
 ## Contents
 
 - [Overview: one window, many layouts](#overview-one-window-many-layouts)
@@ -888,7 +900,7 @@ The list a song was started from is what plays, in the player's Shuffle and Repe
 
 Now Playing shows `Playing from "X"` above the artwork whenever the current queue came from a named multi-track source (an artist/album Play All or Shuffle, a Home card, a Mix) — clicking the quoted name jumps back to that source's own detail page. Plain single-track picks and unlabeled grab-bags (Quick Picks) show nothing.
 
-**State: `queueSource` (`App.jsx`)** — `null`, or `{ label, item }` where `item` reuses the exact shape `homeDetailItem` already uses (`{ type, key }`, including `type: 'mix'`). Saved with the session. It labels the list that is playing ([What's playing](#whats-playing-the-list-and-its-order-playqueuejs)); the list itself is `playQueueRef`.
+**State: `queueSource` (`usePlayerCore.js`)** — `null`, or `{ label, item }` where `item` reuses the exact shape `homeDetailItem` already uses (`{ type, key }`, including `type: 'mix'`). Saved with the session. It labels the list that is playing ([What's playing](#whats-playing-the-list-and-its-order-playqueuejs)); the list itself is `playQueueRef`.
 
 **Set only through `playTrack`'s third parameter**, which has three meaningful states, not two:
 - **omitted (`undefined`)** — a plain queue *continuation* (skip next/prev, natural end-of-track advance, the forced-queue drain after Play All) — leaves `queueSource` untouched, since playback is still inside the same list.
@@ -909,7 +921,7 @@ Both breadcrumb variants render `Playing from "` + (a `.player-meta-link` span, 
 
 **A missing file is never removed from the library**: an unplugged drive is not a deleted song. The song gets `missing: true` (`src/missingTracks.js`), its row turns grey (`.track-row--missing`), playback steps over it, and the mark goes by itself when the file is back. Only a person removes a song. The index keeps its entry too (`dateAdded` exists nowhere else). Home shows only the songs that are there.
 
-One function looks for files and marks them, `checkMissing` in `App.jsx` (all songs, or the ones given), called from:
+One function looks for files and marks them, `checkMissing` in `usePlayerCore.js` (all songs, or the ones given), called from:
 
 1. **Cold launch** — `library:load` serves cached index entries without touching the files; the background verification then stats every path and pushes the missing ones via `library:updated`.
 2. **Window focus**, 500ms after it, and **every 30s while any song is missing** (only those songs: a drive plugged in with Sonus in front brings no focus event).
