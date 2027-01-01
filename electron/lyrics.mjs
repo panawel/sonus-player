@@ -265,7 +265,7 @@ export function readLyrics({ common, native }) {
   return { text: shown?.text ?? (common.lyrics?.[0]?.text || null), lines, shown, timed };
 }
 
-function withOffset({ lines, offset }) {
+export function withOffset({ lines, offset }) {
   if (!offset) return lines;
   const at = (t) => (t === null ? null : Math.max(0, t - offset));
   return lines.map((l) => ({ ...l, time: at(l.time), ...(l.parts ? { parts: l.parts.map((p) => ({ ...p, time: at(p.time) })) } : {}) }));
