@@ -1,22 +1,18 @@
 # Packaging Sonus for macOS
 
-Builds a native, **universal** `.app` — one bundle that runs on both Apple Silicon and Intel Macs — plus a `.dmg` and `.zip` for moving it to another machine.
+Builds an **Apple Silicon only** `.app`, plus a `.dmg` and `.zip` for moving it to another Mac. 1.10.1 was the last universal version, and the last for Intel Macs.
 
 ## What the build produces
 
-| Artifact | Size | Notes |
-| --- | --- | --- |
-| `release/mac-universal/Sonus.app` | ~494MB | The bundle itself |
-| `release/Sonus-0.0.0-universal.dmg` | ~224MB | For transferring to another Mac |
-| `release/Sonus-0.0.0-universal-mac.zip` | ~224MB | Same, as a zip |
-
-The size roughly doubles versus a single-architecture build because both slices of the Electron framework (262MB each) ship in one bundle. Everything else in the app is architecture-independent — there are no native Node modules, which is what makes the merge trivial.
+| Artifact | Notes |
+| --- | --- |
+| `release/mac-arm64/Sonus.app` | The bundle itself |
+| `release/Sonus-<version>-arm64.dmg` | For transferring to another Mac |
+| `release/Sonus-<version>-arm64-mac.zip` | Same, as a zip |
 
 ## Supported macOS versions
 
-**macOS 12.0 (Monterey) or newer**, set by Electron itself rather than by us. The oldest machine this is built for is an **iMac 27" 5K 2017 on Ventura 13.7.8**.
-
-Read [The macOS support floor](CLAUDE.md#the-macos-support-floor-and-why-electron-is-pinned) in `CLAUDE.md` before upgrading Electron — that machine tops out at Ventura, so an Electron release requiring macOS 14 would exclude it permanently. This is why `electron` is pinned to an exact version.
+**macOS 13 (Ventura) or newer**, set by Electron itself rather than by us. Read [The macOS support floor](CLAUDE.md#the-macos-support-floor-and-why-electron-is-pinned) in `CLAUDE.md` before upgrading Electron, which is pinned to an exact version for this reason.
 
 ---
 
@@ -34,9 +30,7 @@ Scope the pattern to this project — a bare `pkill -f Electron` also kills VS C
 npm run build
 ```
 
-Takes ~40 seconds. electron-builder packages the app once per architecture into `release/mac-universal-{x64,arm64}-temp/`, then merges them with `@electron/universal` into `release/mac-universal/`. The temp directories are scratch and can be deleted.
-
-**The first universal build needs network access** — it downloads the x64 Electron dist (~100MB) that this machine has never needed before. It is cached in `~/Library/Caches/electron` afterwards.
+**The first build after an Electron update needs network access** to download it. It is cached in `~/Library/Caches/electron` afterwards.
 
 Only `dist/`, `electron/`, `test-fixture.mp3`, `scripts/fixture-cover.jpg` (both for `--smoke`), `package.json` and the production dependencies go into the app (`build.files` in `package.json`). `scripts/check-package-contents.cjs` runs during the build and stops it, before any `.dmg` or `.zip` exists, if it finds another file, a local file that is not in git, or a home-folder path.
 
@@ -48,44 +42,17 @@ You will see `skipped macOS application code signing` — expected, see [Distrib
 ./scripts/verify-bundle.sh
 ```
 
-24 checks, exits 0/1. The important one is the first: **every Mach-O binary must carry both architectures.** A partial merge leaves, say, `Sonus Helper (Renderer)` as arm64-only — the app then launches perfectly on Intel and dies the moment it spawns that process. It is invisible on the machine that built it.
-
-Also asserts `LSMinimumSystemVersion`, all six file associations, both Finder Service bundles, a single merged `app.asar` (dual `app-x64.asar`/`app-arm64.asar` means the merge silently fell back), and that the smoke fixture is present.
-
-To check a single-architecture build instead:
-
-```bash
-./scripts/verify-bundle.sh release/mac-arm64/Sonus.app --expect-arch arm64
-```
+Exits 0/1. It asserts that every Mach-O binary is arm64, `LSMinimumSystemVersion`, all six file associations, the Finder Service bundles, a single `app.asar`, and that the smoke fixture is present.
 
 ## 4. Verify the app works (functional)
 
 The packaged app can run the full smoke suite against itself — the fixture MP3 and `smokeTest.mjs` ship inside `app.asar`:
 
 ```bash
-# Native slice
-release/mac-universal/Sonus.app/Contents/MacOS/Sonus --smoke
-
-# Intel slice, translated — only possible on Apple Silicon
-arch -x86_64 release/mac-universal/Sonus.app/Contents/MacOS/Sonus --smoke
+release/mac-arm64/Sonus.app/Contents/MacOS/Sonus --smoke
 ```
 
-Each prints one `SMOKE_RESULT:{...}` line and exits 0/1. Check `"ok":true`, and confirm `"arch"` is the slice you meant to test — a universal binary can run as either, so the field is the only proof.
-
-**What the Rosetta run does and does not prove.** It exercises the genuine Intel binary and every code path in it. It does **not** validate the target OS's APIs or its GPU: Rosetta translates CPU instructions only, so the graphics work is still being done by the host Mac's GPU. Testing on the actual machine is not optional.
-
-Useful confirmation that both slices are really present:
-
-```bash
-lipo -archs release/mac-universal/Sonus.app/Contents/MacOS/Sonus
-# → x86_64 arm64
-
-ELECTRON_RUN_AS_NODE=1 arch -x86_64 \
-  release/mac-universal/Sonus.app/Contents/MacOS/Sonus -p "process.arch"
-# → x64
-```
-
-On an arm64-only build the second command fails with `Bad CPU type in executable` — precisely what an Intel Mac would report.
+It prints one `SMOKE_RESULT:{...}` line and exits 0/1. Check `"ok":true`.
 
 ## 5. Installing on another Mac
 
@@ -97,7 +64,7 @@ Copy the `.dmg` (or `.zip`) over — AirDrop, USB, network share — and drag `S
 
 The build is unsigned and un-notarized, so a transferred copy is quarantined:
 
-- **macOS 12–14:** right-click the app → **Open** → confirm. Once per machine.
+- **macOS 13 and 14:** right-click the app → **Open** → confirm. Once per machine.
 - **macOS 15 Sequoia and newer:** that bypass was removed. Use System Settings → Privacy & Security → **Open Anyway**.
 - Or clear the flag directly:
   ```bash
@@ -129,26 +96,11 @@ Launch it once from `/Applications` before expecting the Finder integration to w
 
 ---
 
-## Building for a single architecture
-
-The universal target is set in `package.json` under `build.mac.target`. For smaller, per-architecture artifacts:
-
-```json
-"target": [
-  { "target": "dmg", "arch": ["arm64", "x64"] },
-  { "target": "zip", "arch": ["arm64", "x64"] }
-]
-```
-
-That produces two ~125MB DMGs instead of one ~224MB universal DMG, at the cost of having to hand the right file to each machine.
-
 ## Troubleshooting
 
 | Symptom | Cause |
 | --- | --- |
-| `Bad CPU type in executable` | Running an arm64-only build on Intel, or under `arch -x86_64`. Rebuild universal. |
-| Verify reports dual `app-x64.asar`/`app-arm64.asar` | `@electron/universal` could not merge the two builds. Usually an install-time script producing arch-specific files in a production dependency. |
-| Verify reports a helper as not universal | Partial merge — rebuild from clean (`rm -rf release/mac-universal*`). |
+| `Bad CPU type in executable` | The build is for Apple Silicon. On an Intel Mac, use 1.10.1. |
 | `codesign --verify` fails | Expected for unsigned ad-hoc output; matches the known-good baseline. Not a blocker. |
-| Build fails downloading Electron | The first universal build needs network for the x64 dist. |
+| Build fails downloading Electron | The first build after an Electron update needs network. |
 | No Services menu entries | App not in `/Applications`, or not yet launched once from there. |

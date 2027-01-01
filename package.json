@@ -46,7 +46,7 @@
     "classnames": "^2.5.1",
     "concurrently": "^9.2.1",
     "cross-env": "^10.1.0",
-    "electron": "41.7.1",
+    "electron": "45.8.3",
     "electron-builder": "^26.15.3",
     "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -85,13 +85,13 @@
         {
           "target": "dmg",
           "arch": [
-            "universal"
+            "arm64"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "universal"
+            "arm64"
           ]
         }
       ],

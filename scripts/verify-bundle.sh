@@ -1,28 +1,25 @@
 #!/bin/bash
-# Structural verification for a packaged Sonus.app.
+# Structural verification for a packaged Sonus.app (Apple Silicon only).
 #
-# Written to catch the ways a *universal* (x86_64 + arm64) build silently goes
-# wrong. The dangerous failures here are not build errors — they are builds that
-# succeed, launch fine on the machine that made them, and then break on Intel:
+# It catches builds that succeed and launch on the machine that made them, but
+# are wrong:
 #
-#   - a partial lipo merge leaving one helper arm64-only (app launches, then the
-#     renderer/GPU process dies on Intel)
-#   - @electron/universal falling back to dual app-x64/app-arm64.asar
-#   - file associations or the Finder Service bundles lost in the merge
-#   - an Electron upgrade silently raising LSMinimumSystemVersion past the
-#     oldest supported Mac (iMac 2017 tops out at macOS 13 — it can never go
-#     higher, so a floor of 14 permanently excludes it)
+#   - a binary for another processor, or a missing helper
+#   - file associations or the Finder Service bundles lost in packaging
+#   - an Electron upgrade silently raising LSMinimumSystemVersion
 #
-# Usage: scripts/verify-bundle.sh [path/to/Sonus.app] [--expect-universal|--expect-arch <arch>]
+# --expect-universal still checks an old Intel + Apple Silicon build.
+#
+# Usage: scripts/verify-bundle.sh [path/to/Sonus.app] [--expect-arch <arch>|--expect-universal]
 # Exits 0 if every check passes, 1 otherwise.
 
 set -uo pipefail
 
-APP="${1:-release/mac-universal/Sonus.app}"
-EXPECT="${2:---expect-universal}"
-EXPECT_ARCH="${3:-}"
+APP="${1:-release/mac-arm64/Sonus.app}"
+EXPECT="${2:---expect-arch}"
+EXPECT_ARCH="${3:-arm64}"
 
-MIN_MACOS_EXPECTED="12.0"
+MIN_MACOS_EXPECTED="13.0"
 REQUIRED_EXTS="mp3 flac wav ogg aac m4a"
 
 pass=0; fail=0
@@ -89,11 +86,11 @@ done
 head_ "2. Minimum macOS version"
 MIN=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist" 2>/dev/null)
 if [ "$MIN" = "$MIN_MACOS_EXPECTED" ]; then
-  ok "LSMinimumSystemVersion = $MIN (iMac 2017 on 13.7.8 clears this)"
+  ok "LSMinimumSystemVersion = $MIN"
 else
   bad "LSMinimumSystemVersion = ${MIN:-unset}, expected $MIN_MACOS_EXPECTED"
-  echo "     ⚠ If Electron raised its floor: anything above 13.x permanently"
-  echo "       excludes the iMac 2017, which cannot install macOS 14."
+  echo "     ⚠ If an Electron update raised it, say so in the README and the release"
+  echo "       notes: people on older macOS can no longer open the app."
 fi
 
 # ── 3. File associations survived the merge ──────────────────────────────────

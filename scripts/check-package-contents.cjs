@@ -7,7 +7,7 @@
 //
 // Runs by itself as electron-builder's "afterPack" hook, so `npm run build`
 // fails before a .dmg or .zip exists. By hand, on any packaged app:
-//   node scripts/check-package-contents.cjs release/mac-universal/Sonus.app
+//   node scripts/check-package-contents.cjs release/mac-arm64/Sonus.app
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -84,7 +84,7 @@ exports.default = async function afterPack({ appOutDir, packager, electronPlatfo
 
 if (require.main === module) {
   try {
-    check(path.join(process.argv[2] || 'release/mac-universal/Sonus.app', 'Contents', 'Resources', 'app.asar'));
+    check(path.join(process.argv[2] || 'release/mac-arm64/Sonus.app', 'Contents', 'Resources', 'app.asar'));
   } catch (err) {
     console.error(err.message);
     process.exit(1);
