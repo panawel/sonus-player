@@ -11,7 +11,7 @@ const COVER_WAIT_MS = 180;
 
 // Keeps the picture behind Now Playing (stage.js) in step with the player. Returns whether this
 // Mac can draw it at all; without it the page shows the plain cover (NextShell.jsx).
-export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, size, getAudio }) {
+export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, page, size, getAudio }) {
   const stageRef = useRef(null);
   const levelsRef = useRef(null);
   const [ok, setOk] = useState(true);
@@ -28,13 +28,13 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
   const { w, h } = size;
   const title = track?.title;
   useLayoutEffect(() => {
-    const place = () => stageRef.current?.setLayout(stageLayout({ w, h, panel, textTop: textRef.current?.getBoundingClientRect().top ?? h * 0.6 }));
+    const place = () => stageRef.current?.setLayout(stageLayout({ w, h, panel, page, textTop: textRef.current?.getBoundingClientRect().top }));
     place();
     stageRef.current?.resize(w, h, window.devicePixelRatio);
     const watch = new ResizeObserver(place); // a longer title starts higher
     if (textRef.current) watch.observe(textRef.current);
     return () => watch.disconnect();
-  }, [w, h, panel, title, textRef]);
+  }, [w, h, panel, page, title, textRef]);
 
   useEffect(() => { stageRef.current?.setPlaying(isPlaying); }, [isPlaying]);
   useEffect(() => { stageRef.current?.setActive(active); }, [active]);

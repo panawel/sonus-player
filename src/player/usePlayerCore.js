@@ -26,8 +26,12 @@ import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdde
 import { missingPathsOf, presentTracks, diffMissing, markMissing, lostMessage, backMessage } from '../missingTracks.js';
 import { removalStep, putBack, UNDO_STEPS } from '../undoRemove.js';
 
+const readVolume = () => { try { const v = parseFloat(localStorage.getItem('sonus.volume')); return v >= 0 && v <= 1 ? v : 1; } catch { return 1; } };
+
 export function usePlayerCore({ look = 'classic' } = {}) {
   const shellRef = useRef({});
+  const lookRef = useRef(look);
+  lookRef.current = look;
   // The screens' part of the session as last known, for a look that has none of its own: it is saved
   // again as it was, and given back when the look that wrote it returns (PlayerHost.jsx).
   const keptSessionRef = useRef(null);
@@ -44,6 +48,14 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   const [repeatMode, setRepeatMode] = useState('off'); // 'off', 'all', 'one'
   const [duration, setDuration] = useState(0);
   const [artworkRgb, setArtworkRgb] = useState(null);
+  // The volume (0..1). Only the new design has a control for it, so the old one always plays at full.
+  const [volume, setVolume] = useState(readVolume);
+  const loudRef = useRef(volume || 1);
+  if (volume > 0) loudRef.current = volume;
+  const toggleMute = React.useCallback(() => setVolume(v => (v > 0 ? 0 : loudRef.current)), []);
+  const hasSong = !!currentTrack; // (<audio> exists only with one)
+  React.useEffect(() => { if (audioRef.current) audioRef.current.volume = look === 'new' ? volume : 1; }, [volume, look, hasSong]);
+  React.useEffect(() => { try { localStorage.setItem('sonus.volume', String(volume)); } catch { /* not remembered */ } }, [volume]);
   // The players' glow (seek lines, the play disc) takes the artwork's colour: --art-rgb, see glowColor.js.
   React.useEffect(() => { document.documentElement.style.setProperty('--art-rgb', glowRgb(artworkRgb)); }, [artworkRgb]);
 
@@ -225,11 +237,14 @@ export function usePlayerCore({ look = 'classic' } = {}) {
 
   // `ms` longer than usual = something the user must get to read: until then no other toast takes its place.
   const toastHoldRef = useRef(0);
-  const showToast = React.useCallback((msg, ms = 3500) => {
+  // `actions`: buttons for a look that shows them ({ label, onPick }), with words of their own for it
+  // (`text`) and time to reach them.
+  const showToast = React.useCallback((msg, ms = 3500, { text = msg, actions = [] } = {}) => {
     const id = Date.now();
     if (id < toastHoldRef.current) return;
     if (ms > 3500) toastHoldRef.current = id + ms;
-    setToast({ msg, id });
+    if (actions.length && lookRef.current === 'new') ms = Math.max(ms, 7000);
+    setToast({ msg, id, text, actions });
     setTimeout(() => setToast(t => t?.id === id ? null : t), ms);
   }, []);
 
@@ -426,12 +441,13 @@ export function usePlayerCore({ look = 'classic' } = {}) {
 
   // Edit > Undo (⌘Z): puts back the songs removed last, where they were (undoRemove.js).
   const removedRef = useRef([]);
-  const undoRemove = React.useCallback(() => {
-    const step = removedRef.current.pop();
-    if (!step) return;
+  const undoStep = React.useCallback((step) => {
+    if (!removedRef.current.includes(step)) return; // (undone already)
+    removedRef.current = removedRef.current.filter(s => s !== step);
     setLibrary(lib => putBack(lib, step));
     showToastRef.current?.(step.length === 1 ? `"${step[0].track.title}" is back in your library` : `${step.length.toLocaleString('en-US')} songs are back in your library`);
   }, []);
+  const undoRemove = React.useCallback(() => { const step = removedRef.current.at(-1); if (step) undoStep(step); }, [undoStep]);
 
   const removeTracks = React.useCallback((tracksToRemovePaths) => {
     if (!tracksToRemovePaths || tracksToRemovePaths.length === 0) return;
@@ -440,7 +456,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     const step = removalStep(libraryRef.current, removing);
     if (step.length > 0) {
       removedRef.current = [...removedRef.current, step].slice(-UNDO_STEPS);
-      showToastRef.current?.(`Removed ${step.length === 1 ? `"${step[0].track.title}"` : `${step.length.toLocaleString('en-US')} songs`}. Press ⌘Z to undo.`);
+      const what = `Removed ${step.length === 1 ? `"${step[0].track.title}"` : `${step.length.toLocaleString('en-US')} songs`}`;
+      showToastRef.current?.(`${what}. Press ⌘Z to undo.`, undefined, { text: what, actions: [{ label: 'Undo', onPick: () => undoStep(step) }] });
     }
     setLibrary(prevLib => prevLib.filter(t => !removing.has(t.filePath)));
     setVisitors(v => (v.some(t => removing.has(t.filePath)) ? v.filter(t => !removing.has(t.filePath)) : v));
@@ -464,7 +481,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
          }
        }
     }
-  }, [currentTrack, library, playTrack, isPlaying]);
+  }, [currentTrack, library, playTrack, isPlaying, undoStep]);
 
   // Finder Services ("Add to Queue in Sonus" / "Play Next in Sonus"). Unlike a
   // double-click, these add the songs to the library and never change what's
@@ -1102,7 +1119,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     library, setLibrary, presentLibrary, currentTrack, setCurrentTrack, isPlaying, duration, artworkRgb, toast, isStripMode,
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
     playTrack, playTrackFresh, startList, playTracksNext, playNext, playPrev, togglePlay,
-    handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
+    handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo, volume, setVolume, toggleMute,
     visitors, addToLibrary, addTracks, removeTracks, setFavourite, buildSession, keptSessionRef,
   };
 }

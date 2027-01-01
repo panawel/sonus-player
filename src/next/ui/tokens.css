@@ -1,0 +1,37 @@
+/* The new design's measures: every new screen and every small window takes its colours, type, spacing,
+   corners and motion from here. They belong to the `.nx-ui` element, the root of anything new. */
+.nx-ui {
+  --nx-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Hebrew", "Segoe UI", sans-serif;
+  /* words, on the calmed light */
+  --nx-text: #fff;
+  --nx-text-2: rgba(255, 255, 255, .88);
+  --nx-text-3: rgba(255, 255, 255, .7);
+  --nx-ink: #101014;          /* on white */
+  --nx-love: #ff5b6e;
+  --nx-danger: #ff8a8a;
+  /* white laid over the light: at rest, pointed at, on */
+  --nx-fill: rgba(255, 255, 255, .11);
+  --nx-fill-hover: rgba(255, 255, 255, .17);
+  --nx-fill-on: rgba(255, 255, 255, .15);
+  --nx-fill-chosen: rgba(255, 255, 255, .25);
+  --nx-hover: rgba(255, 255, 255, .08);
+  --nx-line: rgba(255, 255, 255, .14);
+  /* type */
+  --nx-size-page: 34px;
+  --nx-size-body: 15px;
+  --nx-size-small: 13px;
+  /* corners */
+  --nx-round-panel: 22px;
+  --nx-round-row: 13px;
+  --nx-round-field: 12px;
+  --nx-round-cover: 9px;
+  /* the frame: the window's edge, the sidebar, the player bar, the right panel */
+  --nx-gap: 12px;
+  --nx-side: 214px;
+  --nx-bar: 84px;
+  --nx-right: 288px;
+  /* motion: a button's answer, a panel or a page arriving */
+  --nx-ease: cubic-bezier(.2, .8, .2, 1);
+  --nx-quick: .2s;
+  --nx-slow: .42s;
+}

@@ -52,11 +52,14 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   const js = (code) => mainWindow.webContents.executeJavaScript(code, true);
   const print = () => { console.log(`PERF_RESULT:${JSON.stringify(result)}`); app.exit(0); };
 
-  // Launch: from the process starting to the first song row painted.
+  // Launch: from the process starting to the first song row painted. The new design opens on Now Playing, which
+  // has no rows: it is sent to the songs as soon as it is there.
   const rowAt = await js(`new Promise((res) => {
     const end = Date.now() + 30000;
+    let sent = false;
     const look = () => {
-      if (document.querySelector('.track-row')) requestAnimationFrame(() => setTimeout(() => res(Date.now()), 0));
+      if (!sent && window.__sonusTest && document.querySelector('.nx')) { sent = true; window.__sonusTest.setView('library'); }
+      if (document.querySelector('.track-row, .nx-row')) requestAnimationFrame(() => setTimeout(() => res(Date.now()), 0));
       else if (Date.now() > end) res(null);
       else setTimeout(look, 5);
     };
@@ -165,9 +168,9 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   states.libraryPaused = await watch();
   await play(true);
   states.libraryPlaying = await watch();
-  const scroll = `(() => { const el = document.querySelector('.scrollable'); let dir = 1; el.scrollTop = 0;
+  const scroll = `(() => { const el = (document.querySelector('.nx-list') || document.querySelector('.scrollable')); let dir = 1; el.scrollTop = 0;
     return window.__perf.frames(5000, () => { el.scrollTop += 60 * dir; }); })()`;
-  result.scroll = { ...(await js(scroll)), movedPx: await js(`document.querySelector('.scrollable').scrollTop`) };
+  result.scroll = { ...(await js(scroll)), movedPx: await js(`(document.querySelector('.nx-list') || document.querySelector('.scrollable')).scrollTop`) };
   await view('now_playing');
   states.nowPlayingPlaying = await watch();
   result.nowPlayingFrames = await js('window.__perf.frames(3000)');

@@ -55,7 +55,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'library', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -4838,7 +4838,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     if (await execN(`window.__sonusTest.getSession().isShuffle`)) menuItem('controls-shuffle').click();
     await execN(`document.querySelectorAll('.track-list .track-row')[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
     const st = `(() => { const a = document.querySelector('audio'), c = document.querySelector('.nx-stage'), nx = document.querySelector('.nx'); return { cur: a ? Number((a.src.match(/smoke-next-(\\d)/) || [])[1]) : null, paused: !a || a.paused, t: a ? a.currentTime : 0, same: !!a && a === window.__nextAudio, stops: window.__nextStops,
-      isNew: !!nx, isOld: !!document.querySelector('.app-container'), rows: document.querySelectorAll('.nx .track-row').length, panel: nx?.dataset.panel, title: nx?.querySelector('h1')?.textContent, state: c?.dataset.state, frames: Number(c?.dataset.frames || 0), volume: a?.volume }; })()`;
+      isNew: !!nx, isOld: !!document.querySelector('.app-container'), page: nx?.dataset.page, panel: nx?.dataset.panel, title: nx?.querySelector('h1')?.textContent, state: c?.dataset.state, frames: Number(c?.dataset.frames || 0), volume: a?.volume }; })()`;
     await waitFor(st, v => v.cur === 1 && !v.paused && v.t > 0.3);
     await execN(`(() => { const a = document.querySelector('audio'); window.__nextAudio = a; window.__nextStops = 0; for (const ev of ['pause', 'emptied', 'seeking']) a.addEventListener(ev, () => { window.__nextStops++; }); return 0; })()`);
     const was = await execN(st);
@@ -4848,9 +4848,10 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const glass = [], setVibrancy = mainWindow.setVibrancy;
     mainWindow.setVibrancy = (...a) => { glass.push(a[0]); return setVibrancy.apply(mainWindow, a); };
     menuItem('view-new-design').click();
-    let s = await waitFor(st, v => v.isNew && v.rows === 3 && v.t > was.t + 0.4);
-    check(s.isNew && !s.isOld && s.same && s.cur === 1 && !s.paused && s.stops === 0 && s.rows === 3, `View > New Design shows the new design, and the song plays on untouched (${JSON.stringify(s)})`);
+    let s = await waitFor(st, v => v.isNew && v.title === 'Next 1' && v.t > was.t + 0.4);
+    check(s.isNew && !s.isOld && s.same && s.cur === 1 && !s.paused && s.stops === 0, `View > New Design shows the new design, and the song plays on untouched (${JSON.stringify(s)})`);
     check(s.title === 'Next 1', `with its title (${s.title})`);
+    for (let i = 0; i < 60 && !(menuItem('view-new-design').checked && glass.length); i++) await sleep(50);
     check(menuItem('view-new-design').checked && !menuItem('file-chill').enabled, 'the menu item is ticked, and Chill Mode (not there yet) is off');
     check(glass.length === 1 && glass[0] === null, `the glass behind the window, which it covers, is taken away (${JSON.stringify(glass)})`);
     const lookSaved = () => fs.readFile(path.join(app.getPath('userData'), 'look.txt'), 'utf8').catch(() => null);
@@ -4876,19 +4877,11 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     await sleep(300);
     s = await execN(st);
     check(s.cur === 2 && s.title === 'Next 2', `Next moves one song (song ${s.cur}, "${s.title}")`);
-    await execN(`document.querySelector('.nx-b--lyrics').click(); 0`);
     const lines = await waitFor(`document.querySelectorAll('.nx-lyrics .lyrics-spot-line').length`, v => v === 3);
-    check(lines === 3 && (await execN(st)).panel === 'lyrics', `its lyrics stand beside it (${lines} lines)`);
+    check(lines === 3 && (await execN(st)).panel === 'lyrics', `a song's lyrics stand beside it (${lines} lines)`);
     menuItem('controls-next').click();
     s = await waitFor(st, v => v.cur === 3 && v.panel === 'none');
     check(s.panel === 'none', `a song without lyrics shows its cover whole (${s.panel})`);
-    await execN(`document.querySelector('.nx-b--songs').click(); 0`);
-    await waitFor(st, v => v.rows === 3);
-    await execN(`window.__sonusTest.setQuery('next 1'); 0`);
-    s = await waitFor(st, v => v.rows === 1);
-    check(s.rows === 1, `the song list can be searched (${s.rows} row)`);
-    await execN(`window.__sonusTest.setQuery(''); 0`);
-    await waitFor(st, v => v.rows === 3);
     for (const [w, h] of [[561, 700], [400, 640], [380, 180]]) {
       mainWindow.setContentSize(w, h);
       await waitFor(`innerWidth`, v => v === w, { timeout: 1500 });
@@ -4928,6 +4921,143 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     mainWindow.setVibrancy = setVibrancy;
   } catch (err) {
     failures.push(`new design error: ${err.stack || err}`);
+  }
+
+  // ── The new design's Library: the sidebar, the list, the player bar ──────────────────────
+  if (wants('library')) try {
+    const execL = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+    const N = 40;
+    const files = Array.from({ length: N }, (_, n) => path.join(app.getPath('userData'), `smoke-lib-${String(n).padStart(2, '0')}.mp3`));
+    for (const f of files) await fs.copyFile(path.join(__dirname, '..', 'test-fixture.mp3'), f);
+    const one = (await parseFilePaths(files.slice(0, 1)))[0];
+    // (titles run backwards, so that My order and Title differ)
+    const parsed = files.map((filePath, n) => ({ ...one, filePath, title: `Song ${String(N - n).padStart(2, '0')}`, artist: n % 2 ? 'Odd' : 'Even', album: `Album ${n % 5}`, favourite: false }));
+    mainWindow.setContentSize(1200, 760);
+    if (await execL(`window.__sonusTest.getSession().isShuffle`)) menuItem('controls-shuffle').click();
+    for (let i = 0; i < 3 && (await execL(`window.__sonusTest.getSession().repeatMode`)) !== 'off'; i++) { menuItem('controls-repeat').click(); await sleep(100); }
+    await execL(`localStorage.removeItem('sonus.next'); localStorage.removeItem('sonus.librarySort'); 0`);
+    if (!await execL(`!!document.querySelector('.nx')`)) menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v === 'new');
+    await execL(`window.__sonusTest.setLibrary(${JSON.stringify(parsed)}); window.__sonusTest.setView('library'); 0`);
+    const st = `(() => { const a = document.querySelector('audio'), nx = document.querySelector('.nx'), list = document.querySelector('.nx-list'), rows = [...document.querySelectorAll('.nx-row')];
+      return { page: nx?.dataset.page, cur: a ? Number((a.src.match(/smoke-lib-(\\d\\d)/) || [])[1]) : null, paused: !a || a.paused, rows: rows.length, top: Math.round(list?.scrollTop ?? -1), names: rows.slice(0, 5).map(r => r.querySelector('b').textContent.replace('Song ', '')).join(' '),
+        chosen: document.querySelectorAll('.nx-row[aria-selected=true]').length, bar: !!document.querySelector('.nx-chosen'), who: document.querySelector('.nx-who b')?.textContent, query: document.querySelector('.nx-page .nx-field input')?.value, menu: !!document.querySelector('.nx-menu'), size: window.__sonusTest.getLibrary().length, toast: document.querySelector('.nx-toast')?.textContent ?? null }; })()`;
+    const key = async (keyCode, modifiers = []) => { for (const type of ['keyDown', ...(keyCode.length === 1 && !modifiers.length ? ['char'] : []), 'keyUp']) mainWindow.webContents.sendInputEvent({ type, keyCode, modifiers }); await sleep(80); };
+    const box = (sel) => execL(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: Math.round(r.left + Math.min(200, r.width / 2)), y: Math.round(r.top + r.height / 2) }; })()`);
+    const mouse = (type, p, more) => mainWindow.webContents.sendInputEvent({ type, x: p.x, y: p.y, button: 'left', clickCount: 1, ...more });
+    const click = async (sel, more) => { const p = await box(sel); mouse('mouseMove', p, more); mouse('mouseDown', p, more); mouse('mouseUp', p, more); await sleep(80); };
+    const row = (n) => `.nx-row[aria-posinset="${n}"]`;
+    let s = await waitFor(st, v => v.page === 'songs' && v.rows > 5);
+    check(s.page === 'songs' && s.names.startsWith('40 39 38') && s.rows < N, `the Songs page shows the library in its own order, and only the rows in sight exist (${JSON.stringify(s)})`);
+
+    // playing: the list that plays is the one shown when Play was pressed
+    await sleep(500); // (the page has arrived: rows stand still)
+    await execL(`document.querySelector('${row(2)}').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    s = await waitFor(st, v => v.cur === 1 && !v.paused);
+    check(s.cur === 1 && s.who === 'Song 39', `a double-click plays it, and the player bar names it (song ${s.cur}, "${s.who}")`);
+    await execL(`document.querySelector('audio').loop = true; 0`);
+    await click('[data-sort=title]');
+    s = await waitFor(st, v => v.names.startsWith('01 02'));
+    check(s.names.startsWith('01 02 03'), `a click on a heading sorts by it (${s.names})`);
+    menuItem('controls-next').click();
+    s = await waitFor(st, v => v.cur !== 1);
+    check(s.cur === 2, `and what plays next is still the list it was started from (song ${s.cur})`);
+    await execL(`document.querySelector('audio').loop = true; 0`);
+    await click('[data-sort=title]'); s = await waitFor(st, v => v.names.startsWith('40'));
+    await click('[data-sort=title]');
+    const sorted = await execL(`document.querySelector('[data-sort=title]').hasAttribute('data-on')`);
+    check(s.names.startsWith('40 39') && !sorted, `again turns it round, and once more is My order (${s.names}, still sorted: ${sorted})`);
+
+    // finding
+    await execL(`document.querySelector('.nx-list').focus(); 0`);
+    for (const c of '07') await key(c);
+    s = await waitFor(st, v => v.rows === 1);
+    check(s.query === '07' && s.rows === 1 && s.names === '07', `typing on the page searches it, first letter included ("${s.query}", ${s.rows} row)`);
+    await key('Escape'); s = await waitFor(st, v => v.query === '');
+    check(s.query === '' && s.rows > 5 && s.page === 'songs', `Escape empties the search (${s.query})`);
+
+    // choosing many
+    await click(row(3)); await click(row(6), { modifiers: ['shift'] });
+    s = await waitFor(st, v => v.chosen === 4 && v.bar);
+    check(s.chosen === 4 && s.bar, `⇧-click chooses a run, and the bar for many songs appears (${s.chosen})`);
+    await execL(`[...document.querySelectorAll('.nx-chosen button')].find(b => b.textContent === 'Favourite').click(); 0`);
+    const loved = await waitFor(`window.__sonusTest.getLibrary().filter(t => t.favourite).length`, v => v === 4);
+    check(loved === 4, `its Favourite marks them all (${loved})`);
+
+    // carrying them: between two rows, and to the sidebar
+    const carry = async (from, to) => { const a = await box(from), b = typeof to === 'string' ? await box(to) : to; mouse('mouseMove', a); mouse('mouseDown', a); for (const k of [0.1, 0.3, 0.6, 0.9, 1, 1]) { mouse('mouseMove', { x: Math.round(a.x + (b.x - a.x) * k), y: Math.round(a.y + (b.y - a.y) * k) }, { modifiers: ['leftButtonDown'] }); await sleep(60); } const held = await execL(`document.querySelector('.nx-carried')?.textContent ?? null`); mouse('mouseUp', b); await sleep(200); return held; };
+    const first = await box(row(1));
+    const held = await carry(row(4), { x: first.x, y: first.y - 26 });
+    s = await waitFor(st, v => v.names.startsWith('38'));
+    check(held === '4 songs' && s.names === '38 37 36 35 40', `songs chosen together are carried together, and dropped before the first ("${held}", ${s.names})`);
+    await key('Escape'); await waitFor(st, v => v.chosen === 0);
+    await carry(row(5), '[data-place=favourites]');
+    const loved5 = await waitFor(`window.__sonusTest.getLibrary().filter(t => t.favourite).length`, v => v === 5);
+    check(loved5 === 5 && (await execL(st)).names === '38 37 36 35 40', `a song dropped on Favourites is one, and stays where it was (${loved5})`);
+
+    // removing, and Undo on the message
+    await click(row(5)); await key('Delete');
+    s = await waitFor(st, v => v.size === N - 1 && !!v.toast);
+    check(s.size === N - 1 && /Undo/.test(s.toast), `Delete removes the song, and the message has Undo (${s.size}, "${s.toast}")`);
+    await execL(`document.querySelector('.nx-toast button').click(); 0`);
+    s = await waitFor(st, v => v.size === N);
+    check(s.size === N && s.names === '38 37 36 35 40', `which puts it back where it was (${s.names})`);
+
+    // the menu, then Escape one thing at a time
+    await click(row(2)); await click(row(3), { modifiers: ['shift'] });
+    const at = await box(row(2));
+    mouse('mouseDown', at, { button: 'right' }); mouse('mouseUp', at, { button: 'right' });
+    await execL(`document.querySelector('${row(2)}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 500, clientY: 200 })); 0`);
+    s = await waitFor(st, v => v.menu);
+    const items = await execL(`[...document.querySelectorAll('.nx-menu button')].map(b => b.textContent)`);
+    check(items.includes('Play 2 songs next'), `a right-click opens the menu for all the songs chosen (${items.join(', ')})`);
+    await key('Escape'); s = await waitFor(st, v => !v.menu);
+    check(!s.menu && s.chosen === 2, `Escape closes the menu only (${s.chosen} still chosen)`);
+    await key('Escape'); s = await waitFor(st, v => v.chosen === 0);
+    check(s.chosen === 0 && s.page === 'songs', `then the selection (${s.chosen})`);
+
+    // places: back to the same spot, now and after a relaunch
+    await execL(`document.querySelector('.nx-list').scrollTop = 900; 0`);
+    await sleep(400);
+    await click('[data-place=favourites]');
+    s = await waitFor(st, v => v.page === 'favourites' && v.rows === 5);
+    check(s.rows === 5, `Favourites shows them (${s.rows})`);
+    await sleep(500);
+    await key('[', ['meta']);
+    s = await waitFor(st, v => v.page === 'songs' && v.top === 900);
+    check(s.page === 'songs' && s.top === 900, `⌘[ goes back, to the same spot (${s.page}, ${s.top})`);
+    await execL(`window.__sonusTest.setView('now_playing'); 0`);
+    await waitFor(st, v => v.page === 'now');
+    await sleep(300);
+    menuItem('controls-go-to-current').click();
+    const inSight = await waitFor(`(() => { const r = document.querySelector('.nx-row[aria-current]')?.getBoundingClientRect(), l = document.querySelector('.nx-list')?.getBoundingClientRect(); return !!r && r.top >= l.top && r.bottom <= l.bottom; })()`, v => v === true);
+    check(inSight, 'Go to Current Song opens the list on it');
+
+    // nothing runs off the window, or onto something else, as it gets narrower
+    for (const [w, h] of [[1000, 640], [861, 640], [860, 640], [561, 640], [380, 640]]) {
+      mainWindow.setContentSize(w, h);
+      await waitFor(`innerWidth`, v => v === w, { timeout: 1500 });
+      await sleep(400);
+      const bad = await execL(`(() => { const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: false }); const all = [...document.querySelectorAll('.nx-bar button, .nx-bar input, .nx-page > header button, .nx-page > header input, .nx-cols button, .nx-side button')].filter(seen).map(e => [e.className || e.getAttribute('aria-label') || e.textContent, e.getBoundingClientRect()]).filter(([, r]) => r.width);
+        const out = all.filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5).map(([n]) => n);
+        for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) { const a = all[i][1], b = all[k][1]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 8 && !/field|Search|^nx-who/.test(all[i][0] + all[k][0])) out.push(all[i][0] + ' on ' + all[k][0]); } return out; })()`);
+      check(bad.length === 0, `at ${w}x${h} every control is inside the window and off the others (${bad.join(', ')})`);
+    }
+    await execL(`document.querySelector('h1 .nx-drop').click(); 0`);
+    const places = await waitFor(`[...document.querySelectorAll('.nx-menu button')].map(b => b.textContent).join(', ')`, v => !!v);
+    check(places === 'Songs, Favourites, Add music…', `in a narrow window the page's name is the menu of places (${places})`);
+    await key('Escape');
+    mainWindow.setContentSize(1200, 760);
+    await sleep(300);
+    const running = await execL(`document.getAnimations().filter(a => a.playState === 'running' && a.effect?.getComputedTiming().iterations === Infinity).length`);
+    check(running === 0, `and no endless CSS animation runs (${running})`);
+    await execL(`document.querySelector('audio')?.pause(); window.__sonusTest.setLibrary([]); 0`);
+    menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v !== 'new');
+    for (const f of files) await fs.rm(f, { force: true });
+  } catch (err) {
+    failures.push(`new library error: ${err.stack || err}`);
   }
 
   // ── The session: reopening comes back exactly as it was ─────────────────

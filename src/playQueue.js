@@ -134,13 +134,16 @@ export const QUEUE_SAVE_MAX = 5000;
 export function queueToSaved(q) {
   if (!q) return null;
   let order = null;
+  // A very long list keeps the part around where it is (mostly what is still to come), never just
+  // its beginning: a song picked far down would otherwise come back without its list.
+  const from = q.kind === 'list' ? Math.max(0, Math.min(q.paths.indexOf(q.at) - 500, q.paths.length - QUEUE_SAVE_MAX)) : 0;
   if (q.order) {
     const i = Math.max(0, q.order.indexOf(q.at));
     order = q.order.slice(i, i + QUEUE_SAVE_MAX);
   }
   return {
     kind: q.kind,
-    paths: q.kind === 'list' ? q.paths.slice(0, QUEUE_SAVE_MAX) : null,
+    paths: q.kind === 'list' ? q.paths.slice(from, from + QUEUE_SAVE_MAX) : null,
     order,
     at: q.at ?? null,
   };

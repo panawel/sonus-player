@@ -22,6 +22,12 @@ describe('the new Now Playing layout', () => {
   it('narrow with a panel: calm everywhere', () => {
     expect(stageLayout({ w: 500, h: 900, panel: 'songs', textTop: 700 }).q1).toBeLessThan(0);
   });
+  it('behind a page of text: no cover in focus, and calm from edge to edge', () => {
+    const l = stageLayout({ w: 1400, h: 900, page: true });
+    expect(l.focus).toBe(0);
+    expect(l.q1).toBeLessThan(0);
+    expect(l.q3 + 0.22).toBeLessThan(0); // (the calm side is complete before the left edge)
+  });
   it('the cover always covers the width of a small window', () => {
     for (const [w, h] of [[380, 180], [1200, 300], [560, 700]]) {
       const l = stageLayout({ w, h, panel: null, textTop: h * 0.6 });

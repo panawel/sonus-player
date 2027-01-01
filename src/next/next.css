@@ -3,23 +3,17 @@
    No endless animations here, however small: each keeps the whole window drawing at the display's
    full rate. Anything that moves for long belongs to the stage's own clock (stage.js). */
 .nx {
-  --nx-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Hebrew", "Segoe UI", sans-serif;
-  --nx-ease: cubic-bezier(.2, .8, .2, 1);
   --nx-edge: 56px;
   --nx-col: min(46vw, 600px);
-  /* the shared rows, on a picture */
+  --nx-pad: 26px;
+  position: fixed; inset: 0; overflow: hidden; background: #0b0c10;
+  /* (the shared dialog's words) */
   --text-primary: #fff;
   --text-secondary: rgba(255, 255, 255, .7);
-  position: fixed; inset: 0; overflow: hidden; background: #0b0c10; color: #fff;
-  font-family: var(--nx-font); -webkit-font-smoothing: antialiased;
 }
-.nx button, .nx input { font: inherit; color: inherit; }
-.nx button { background: none; border: 0; padding: 0; cursor: default; }
 .nx-stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .nx-plain { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(.4); }
-.nx-icon { display: block; width: 22px; height: 22px; fill: currentColor; stroke: none; }
-.nx-icon .nx-line { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-.nx-flip { transform: scaleX(-1); }
+.nx[data-page]:not([data-page=now]) .nx-plain { filter: brightness(.16); }
 
 /* ── the song ─────────────────────────────────────────────────────────────── */
 .nx-now { position: absolute; left: var(--nx-edge); bottom: 40px; width: var(--nx-col); container-type: inline-size; }
@@ -34,33 +28,15 @@
 .nx-words h1[data-long=l] { font-size: clamp(32px, 4vw, 58px); letter-spacing: -.035em; }
 .nx-words h1[data-long=xl] { font-size: clamp(28px, 3vw, 44px); letter-spacing: -.03em; line-height: 1.06; }
 .nx-words p { font-size: 22px; font-weight: 600; color: rgba(255, 255, 255, .9); margin-top: 6px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nx-add { margin-top: 20px; height: 44px; padding: 0 22px !important; border-radius: 22px; background: #fff !important; color: #111 !important; font-weight: 700 !important; font-size: 15px !important; }
-.nx-add:hover { background: rgba(255, 255, 255, .88) !important; }
+.nx-words .nx-button { margin-top: 20px; height: 44px; border-radius: 22px; padding: 0 22px; }
 
 /* ── the controls ─────────────────────────────────────────────────────────── */
-.nx-seek { display: flex; align-items: center; gap: 12px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .88); }
-.nx input[type=range] { appearance: none; background: none; height: 24px; flex: 1; width: 100%; min-width: 0; margin: 0; --v: 0%; outline-offset: 2px; border-radius: 8px; }
-.nx input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 6px; background: linear-gradient(90deg, #fff var(--v), rgba(255, 255, 255, .28) var(--v)); transition: height .25s var(--nx-ease); box-shadow: none; filter: none; }
-.nx input[type=range]:hover:not(:disabled)::-webkit-slider-runnable-track { height: 10px; }
-.nx input[type=range]::-webkit-slider-thumb { appearance: none; width: 10px; height: 6px; opacity: 0; }
 .nx-buttons { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin-top: 10px; }
 .nx-buttons > div { display: flex; align-items: center; }
-.nx-buttons-l { gap: 4px; margin-left: -11px; }
+.nx-buttons-l { margin-left: -11px; }
 .nx-buttons-l input { flex: 0 0 76px !important; }
 .nx-buttons-r { justify-content: flex-end; margin-right: -9px; }
-.nx-b { flex: none; width: 42px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: rgba(255, 255, 255, .92) !important; transition: transform .25s var(--nx-ease), background .2s; position: relative; }
-.nx-b:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
-.nx-b:active:not(:disabled) { transform: scale(.86); }
-.nx-b:disabled { opacity: .35; }
-.nx-b[aria-pressed=false] { color: rgba(255, 255, 255, .7) !important; }
-.nx-b[data-play] { width: 60px; height: 60px; }
-.nx-b[data-play] .nx-icon { width: 38px; height: 38px; }
-.nx-b--previous .nx-icon, .nx-b--next .nx-icon { width: 31px; height: 31px; }
 .nx-buttons-r .nx-b { width: 38px; }
-/* lit = a dot under it, so it never depends on brightness alone */
-:is(.nx-b--shuffle, .nx-b--repeat, .nx-b--lyrics, .nx-b--songs)[aria-pressed=true]::after { content: ""; position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 4px; background: #fff; }
-.nx-b--repeat[data-repeat=one]::before { content: "1"; position: absolute; top: 5px; right: 4px; min-width: 14px; height: 14px; border-radius: 7px; background: #fff; color: #111; font-size: 10px; font-weight: 800; line-height: 14px; text-align: center; }
-.nx-b--heart[aria-pressed=true] { color: #ff5b6e !important; }
 /* too little width for the volume's slider: every button stays, the slider goes */
 @container (max-width: 520px) {
   .nx-buttons { grid-template-columns: auto 1fr; }
@@ -76,8 +52,7 @@
 }
 
 /* ── the words ────────────────────────────────────────────────────────────── */
-.nx-lyrics, .nx-songs { position: absolute; top: 44px; bottom: 0; left: max(56%, calc(var(--nx-edge) + var(--nx-col) + 40px)); right: 0; animation: nx-panel .5s .08s var(--nx-ease) both; }
-@keyframes nx-panel { from { opacity: 0; transform: translateX(28px); } }
+.nx-lyrics { position: absolute; top: 44px; bottom: 0; left: max(56%, calc(var(--nx-edge) + var(--nx-col) + 40px)); right: 0; }
 .nx-lyrics .lyrics-spot-scroll { padding: 22cqh 56px 46cqh 12px; mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 72%, transparent 96%); scrollbar-width: none; }
 .nx-lyrics .lyrics-spot-scroll::-webkit-scrollbar { display: none; }
 .nx-lyrics .lyrics-spot-head { display: none; }
@@ -88,27 +63,127 @@
 .nx-lyrics .lyrics-spot-line[data-spot=near] { opacity: .68; }
 .nx-lyrics .lyrics-spot-line[data-spot=lit] { opacity: 1; transform: none; }
 
-/* ── the songs ────────────────────────────────────────────────────────────── */
-.nx-songs { display: flex; flex-direction: column; }
-.nx-songs header { display: flex; align-items: center; gap: 6px; padding: 6px 28px 10px 12px; }
-.nx-find { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 12px; background: rgba(255, 255, 255, .1); -webkit-app-region: no-drag; }
-.nx-find:focus-within { background: rgba(255, 255, 255, .17); }
-.nx-find .nx-icon { width: 15px; height: 15px; flex: none; opacity: .8; }
-.nx-find input { flex: 1; min-width: 0; background: none; border: 0; outline: 0 !important; box-shadow: none !important; font-size: 15px; font-weight: 500; }
-.nx-find input::placeholder { color: rgba(255, 255, 255, .7); }
-.nx-find button { width: 24px; height: 24px; display: grid; place-items: center; }
-.nx-text { height: 40px; padding: 0 12px !important; border-radius: 12px; font-size: 14px !important; font-weight: 600 !important; white-space: nowrap; color: rgba(255, 255, 255, .88) !important; }
-.nx-text:hover { background: rgba(255, 255, 255, .1) !important; }
-.nx-songs .nx-b { width: 40px; height: 40px; border-radius: 12px; }
-.nx-songs-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 22px 0 6px; scrollbar-gutter: stable; mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 48px), transparent); }
-.nx-songs .track-row { border-radius: 12px !important; transition: none; }
-.nx-songs .track-row img, .nx-songs .track-row > div:nth-child(2) { border-radius: 7px !important; }
-.nx-songs .track-list .track-row.active { background: rgba(255, 255, 255, .16); }
-/* the playing song's bars stand still: the picture already moves with the music */
-.nx-songs .row-eq i { animation: none !important; }
-.nx-songs .track-rows-appear { animation: none; }
-.nx-songs .track-list-footer { color: rgba(255, 255, 255, .7); }
-.nx-none { padding: 40px 12px; font-size: 15px; font-weight: 500; color: rgba(255, 255, 255, .8); }
+/* ── the Library: the sidebar, the page, the player bar ───────────────────── */
+.nx-side { position: absolute; left: var(--nx-gap); top: var(--nx-gap); bottom: var(--nx-gap); width: var(--nx-side); padding: 52px 12px 12px; display: flex; flex-direction: column; gap: 2px; }
+.nx-side .nx-places { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px; }
+.nx-side h2 { font-size: 13px; font-weight: 600; color: var(--nx-text-3); padding: 20px 12px 8px; }
+.nx-place { display: flex; align-items: center; gap: 11px; flex: none; width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; font-weight: 600; color: rgba(255, 255, 255, .8); text-align: left; }
+.nx-place img { width: 30px; height: 30px; border-radius: 7px; margin-left: -4px; object-fit: cover; }
+.nx-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-place:hover { background: var(--nx-hover); }
+.nx-place[aria-current] { background: var(--nx-fill-on); color: #fff; }
+.nx-place[data-over] { background: rgba(255, 255, 255, .3); color: #fff; }
+.nx-side .nx-button { width: 100%; height: 40px; border-radius: 12px; font-size: 14px; }
+
+.nx-page { --nx-list-left: calc(var(--nx-gap) * 2 + var(--nx-side)); position: absolute; left: var(--nx-list-left); right: var(--nx-right-used, 0px); top: 0; bottom: calc(var(--nx-bar) + var(--nx-gap)); display: flex; flex-direction: column; }
+.nx-page > header { position: relative; display: flex; align-items: center; gap: 14px; min-height: 74px; padding: 22px var(--nx-pad) 12px; }
+.nx-page h1 { font-size: var(--nx-size-page); font-weight: 800; letter-spacing: -.03em; line-height: 1.2; white-space: nowrap; }
+.nx-count { flex: 1; min-width: 0; padding-top: 11px; font-size: 14px; font-weight: 600; color: var(--nx-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-page .nx-field { width: 240px; flex: 0 1 240px; }
+.nx-drop { height: 36px; padding: 0 12px; border-radius: 11px; font-size: 14px; font-weight: 600; white-space: nowrap; color: rgba(255, 255, 255, .9); flex: none; }
+.nx-drop:hover { background: rgba(255, 255, 255, .12); }
+.nx-drop::after { content: ""; display: inline-block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; margin: 0 2px 3px 9px; opacity: .75; }
+h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 800; letter-spacing: -.02em; line-height: 34px; }
+
+/* (a message stands above the player bar) */
+.nx[data-page]:not([data-page=now]) { --nx-toast-bottom: calc(var(--nx-bar) + var(--nx-gap) * 2); }
+
+/* the songs */
+.nx-cols, .nx-row { display: grid; grid-template-columns: var(--nx-cols); column-gap: 14px; align-items: center; }
+.nx-cols { padding: 0 var(--nx-pad) 4px; font-size: 12.5px; font-weight: 600; color: var(--nx-text-3); }
+.nx-cols > span { display: flex; gap: 16px; }
+.nx-cols button { height: 26px; text-align: left; white-space: nowrap; }
+.nx-cols button:is(:hover, [data-on]) { color: #fff; }
+.nx-cols > button:last-child { text-align: right; }
+.nx-cols i { font-style: normal; margin-left: 5px; }
+.nx-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px calc(var(--nx-pad) - 12px) 0; outline: 0; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 10px, #000 calc(100% - 40px), transparent); }
+.nx-list::-webkit-scrollbar { display: none; }
+:root[data-kbd-nav] .nx-page:has(.nx-list:focus-visible)::after { content: ""; position: absolute; inset: 66px 8px 8px; border: 2px solid rgba(255, 255, 255, .55); border-radius: 18px; pointer-events: none; }
+.nx-rows { position: relative; }
+.nx-row { position: absolute; left: 0; right: 0; top: 0; height: 60px; padding: 0 12px; border-radius: var(--nx-round-row); }
+.nx-row:hover { background: var(--nx-hover); }
+.nx-row[aria-current] { background: rgba(255, 255, 255, .14); }
+.nx-row[aria-selected=true] { background: var(--nx-fill-chosen); }
+/* (songs chosen side by side are one block) */
+.nx-row[data-above][aria-selected=true] { border-top-left-radius: 0; border-top-right-radius: 0; }
+.nx-row[data-below][aria-selected=true] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.nx-row[data-missing] > * { opacity: .42; }
+.nx-row[data-dragged] { opacity: .45; }
+.nx-thumb { position: relative; width: 44px; height: 44px; border-radius: var(--nx-round-cover); overflow: hidden; display: grid; place-items: center; background: rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .55); }
+.nx-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nx-thumb > .nx-icon { width: 18px; height: 18px; }
+.nx-thumb > button { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .46); color: #fff; opacity: 0; }
+.nx-row:hover .nx-thumb > button { opacity: 1; }
+.nx-thumb > button .nx-icon { width: 20px; height: 20px; }
+.nx-playing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3px; background: rgba(0, 0, 0, .42); }
+.nx-playing i { width: 3.5px; height: 10px; border-radius: 2px; background: #fff; }
+.nx-playing i:nth-child(2) { height: 17px; }
+.nx-playing i:nth-child(3) { height: 13px; }
+.nx-number { text-align: right; font-size: 14px; color: var(--nx-text-3); font-variant-numeric: tabular-nums; }
+.nx-name { min-width: 0; text-align: left; }
+.nx-name > *, .nx-cell { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.nx-name b { font-weight: 600; line-height: 1.35; }
+.nx-name span { font-size: var(--nx-size-small); line-height: 1.35; color: var(--nx-text-3); }
+.nx-cell { font-size: 14px; color: var(--nx-text-3); font-variant-numeric: tabular-nums; }
+.nx-row mark { background: rgba(255, 255, 255, .24); color: #fff; border-radius: 3px; }
+.nx-row .nx-b--heart { width: 30px; height: 30px; opacity: 0; }
+.nx-row .nx-b--heart .nx-icon { width: 17px; height: 17px; }
+.nx-row:hover .nx-b--heart { opacity: .8; }
+.nx-row .nx-b--heart[aria-pressed=true] { opacity: 1; }
+.nx-end { position: relative; height: 30px; display: grid; align-items: center; }
+.nx-end time { text-align: right; font-size: 14px; color: var(--nx-text-3); font-variant-numeric: tabular-nums; }
+.nx-end .nx-b { position: absolute; right: -8px; top: 0; width: 34px; height: 30px; opacity: 0; }
+.nx-end .nx-icon { width: 18px; height: 18px; }
+.nx-row:hover .nx-end time { opacity: 0; }
+.nx-row:hover .nx-end .nx-b { opacity: 1; }
+.nx-list[data-rows=small] .nx-row { height: 44px; }
+.nx-list[data-rows=small] .nx-thumb { width: 32px; height: 32px; border-radius: 7px; justify-self: end; }
+.nx-list[data-rows=small] .nx-name b { font-size: 14px; }
+.nx-list[data-rows=small] .nx-name span { font-size: 12px; }
+.nx-insert { position: absolute; left: 12px; right: 12px; top: -1px; height: 3px; border-radius: 3px; background: #fff; pointer-events: none; z-index: 2; }
+.nx-none { padding: 32px var(--nx-pad); font-size: 15px; font-weight: 500; color: var(--nx-text-2); }
+
+/* two or more chosen: this takes the header's place */
+.nx-chosen { position: absolute; left: calc(var(--nx-pad) - 10px); right: calc(var(--nx-pad) - 10px); top: 14px; height: 54px; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 18px; border-radius: 18px; background: rgba(255, 255, 255, .17); animation: nx-pop var(--nx-quick) var(--nx-ease); }
+.nx-chosen b { font-size: 17px; white-space: nowrap; }
+.nx-chosen > span { flex: 1; min-width: 0; padding-left: 4px; font-size: 14px; color: var(--nx-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-chosen .nx-b { width: 38px; height: 38px; }
+.nx-chosen .nx-b--more { background: rgba(255, 255, 255, .16); }
+.nx-chosen .nx-icon { width: 19px; height: 19px; }
+.nx-page[data-choosing] > header { visibility: hidden; }
+
+/* songs carried by the pointer */
+.nx-carried { display: flex; align-items: center; gap: 12px; width: max-content; max-width: 300px; height: 56px; padding: 0 18px 0 8px; border-radius: 15px; background: rgba(40, 40, 48, .94); box-shadow: 0 14px 40px rgba(0, 0, 0, .5), inset 0 0 0 .5px rgba(255, 255, 255, .25); font-size: 14.5px; font-weight: 600; }
+.nx-carried b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-carried .nx-thumb { width: 40px; height: 40px; flex: none; }
+.nx-carried[data-many] .nx-thumb { box-shadow: 4px -3px 0 -1px rgba(255, 255, 255, .35), 8px -6px 0 -2px rgba(255, 255, 255, .18); margin-right: 6px; }
+
+/* the player bar */
+.nx-bar { position: absolute; left: calc(var(--nx-gap) * 2 + var(--nx-side)); right: calc(var(--nx-right-used, 0px) + var(--nx-gap)); bottom: var(--nx-gap); height: var(--nx-bar); container-type: inline-size; animation: nx-page var(--nx-slow) var(--nx-ease) both; }
+.nx-bar .nx-thumb { position: absolute; left: 14px; top: 14px; width: 56px; height: 56px; border-radius: 11px; box-shadow: 0 2px 10px rgba(0, 0, 0, .4); }
+.nx-who { position: absolute; left: 84px; top: 11px; width: calc(50% - 198px); text-align: left; }
+.nx-who b, .nx-who span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.nx-who b { font-weight: 650; }
+.nx-who span { font-size: var(--nx-size-small); color: var(--nx-text-3); }
+.nx-who:hover b { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.nx-bar-c, .nx-bar-r { position: absolute; top: 2px; height: 50px; display: flex; align-items: center; }
+.nx-bar-c { left: 50%; transform: translateX(-50%); }
+.nx-bar-r { right: 12px; }
+.nx-bar .nx-b { width: 40px; height: 42px; }
+.nx-bar .nx-b[data-play] { width: 50px; height: 50px; }
+.nx-bar .nx-b[data-play] .nx-icon { width: 30px; height: 30px; }
+.nx-bar :is(.nx-b--previous, .nx-b--next) .nx-icon { width: 26px; height: 26px; }
+.nx-bar .nx-volume input { flex: 0 0 64px; }
+.nx-bar .nx-seek { position: absolute; left: 84px; right: 20px; bottom: 6px; }
+@container (max-width: 720px) {
+  .nx-who { width: calc(100% - 84px - 200px); }
+  .nx-bar-c { left: auto; right: 54px; transform: none; }
+  .nx-bar :is(.nx-volume, .nx-b--shuffle, .nx-b--repeat) { display: none; }
+}
+
+/* the place at the right, for what stands beside every page */
+.nx-right { position: absolute; right: var(--nx-gap); top: var(--nx-gap); bottom: var(--nx-gap); width: var(--nx-right); overflow: hidden; }
+.nx:has(.nx-right) { --nx-right-used: calc(var(--nx-right) + var(--nx-gap)); }
 
 /* ── a narrower window: the words or the songs in front of the cover ──────── */
 .nx[data-kind=column] { --nx-edge: 28px; --nx-col: calc(100vw - 56px); }
@@ -119,9 +194,21 @@
 .nx[data-kind=column] .nx-words p { font-size: 18px; }
 .nx[data-kind=column]:not([data-panel=none]) .nx-words h1 { font-size: 26px; -webkit-line-clamp: 1; letter-spacing: -.025em; }
 .nx[data-kind=column]:not([data-panel=none]) .nx-words p { font-size: 15px; margin-top: 0; }
-.nx[data-kind=column] :is(.nx-lyrics, .nx-songs) { left: 16px; right: 0; bottom: 206px; }
+.nx[data-kind=column] .nx-lyrics { left: 16px; right: 0; bottom: 206px; }
 .nx[data-kind=column] .nx-lyrics .lyrics-spot-scroll { padding: 12cqh 28px 40cqh 12px; }
-.nx[data-kind=column] .nx-songs header { padding-right: 20px; }
+
+.nx[data-kind=column] { --nx-pad: 20px; }
+.nx[data-kind=column] .nx-page { --nx-list-left: 0px; }
+.nx[data-kind=column] .nx-page > header { padding: 14px var(--nx-pad) 10px 92px; min-height: 60px; gap: 8px; }
+.nx[data-kind=column] .nx-chosen { left: 84px; top: 8px; right: 10px; }
+.nx[data-kind=column] .nx-bar { left: var(--nx-gap); }
+@media (max-width: 760px) { .nx-count { visibility: hidden; } }
+@media (max-width: 620px) {
+  .nx-page > header :is(.nx-count, .nx-drop--sort) { display: none; }
+  .nx-page > header .nx-field { flex: 1; margin-left: auto; }
+  .nx-chosen > span, .nx-chosen .nx-button:nth-of-type(n + 2) { display: none; }
+  .nx-chosen b { flex: 1; font-size: 15px; }
+}
 
 /* ── a very short window: the song and its buttons ────────────────────────── */
 .nx[data-kind=short] { --nx-edge: 22px; --nx-col: calc(100vw - 44px); }
@@ -132,24 +219,4 @@
 .nx[data-kind=short] .nx-buttons { margin-top: 0; }
 .nx[data-kind=short] .nx-b { height: 40px; }
 .nx[data-kind=short] .nx-b[data-play] { height: 50px; }
-.nx[data-kind=short] :is(.nx-b--lyrics, .nx-b--songs) { display: none; }
-
-/* ── menu, message ────────────────────────────────────────────────────────── */
-.nx-menu {
-  position: fixed; z-index: 20; min-width: 208px; max-height: calc(100vh - 20px); overflow-y: auto; padding: 6px; border-radius: 14px; outline: 0;
-  background: rgba(30, 30, 36, .74); backdrop-filter: blur(40px) saturate(1.8); -webkit-app-region: no-drag;
-  box-shadow: 0 18px 60px rgba(0, 0, 0, .5), inset 0 0 0 .5px rgba(255, 255, 255, .22), inset 0 1px 0 rgba(255, 255, 255, .14);
-  animation: nx-pop .2s var(--nx-ease);
-}
-@keyframes nx-pop { from { opacity: 0; transform: scale(.94); } }
-.nx-menu button { display: flex; align-items: center; width: 100%; height: 30px; padding: 0 14px !important; border-radius: 8px; font-size: 14px !important; font-weight: 500 !important; position: relative; white-space: nowrap; }
-.nx-menu:has([role=menuitemradio]) button { padding-left: 28px !important; }
-.nx-menu button:hover:not(:disabled), .nx-menu button:focus-visible { background: rgba(255, 255, 255, .18); outline: 0; box-shadow: none; }
-.nx-menu button:disabled { opacity: .4; }
-.nx-menu button.danger { color: #ff8a8a; }
-.nx-menu button[aria-checked=true]::before { content: ""; position: absolute; left: 11px; top: 10px; width: 8px; height: 5px; border: solid #fff; border-width: 0 0 2px 2px; rotate: -45deg; }
-.nx-menu hr { border: 0; height: 1px; background: rgba(255, 255, 255, .14); margin: 6px 10px; }
-.nx-toast { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: 14px; background: rgba(20, 20, 26, .92); font-size: 14px; font-weight: 600; z-index: 30; pointer-events: none; animation: nx-toast .35s var(--nx-ease); text-align: center; }
-@keyframes nx-toast { from { opacity: 0; transform: translate(-50%, -12px); } }
-
-@media (prefers-reduced-motion: reduce) { .nx *, .nx { animation: none !important; transition-duration: .01s !important; } }
+.nx[data-kind=short] .nx-now :is(.nx-b--lyrics, .nx-b--songs) { display: none; }

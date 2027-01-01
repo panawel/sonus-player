@@ -7,8 +7,13 @@ export const SHORT_MAX_HEIGHT = 420;
 
 export const layoutKind = (w, h) => (h <= SHORT_MAX_HEIGHT ? 'short' : w < SIDE_MIN_WIDTH ? 'column' : 'wide');
 
-// `textTop`: where the song's title starts (css px from the top). The light is fully calm there.
-export function stageLayout({ w, h, panel, textTop }) {
+// Behind a full page of text (a list, a form) the whole picture is a dim, soft light of the cover's
+// colours: no cover in focus, and its light held low everywhere (`q3` left of the window).
+const PAGE = { focus: 0, q0: -1, q1: -0.5, q2: 1, q3: -0.3 };
+
+// `page`: a page of text stands in front. `textTop`: where the song's title starts (css px from the top). The light is fully calm there.
+export function stageLayout({ w, h, panel, page, textTop = h * 0.6 }) {
+  if (page) return { ax: w / 2, ay: h / 2, as: Math.max(w, h) * 0.6, ...PAGE };
   const kind = layoutKind(w, h);
   const y = Math.min(0.98, Math.max(0.02, textTop / h));
   const calm = { q0: y - (kind === 'short' ? 0.3 : 0.2), q1: y - 0.01, q2: 1, q3: 2 };
