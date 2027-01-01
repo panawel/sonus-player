@@ -1,0 +1,178 @@
+// Speed measurements, started by scripts/measure-speed.mjs (`--perf=launch`, `full` or `why`, with
+// `--perf-profile=<throwaway folder>`). Runs inside the main process on that throwaway profile, prints
+// one PERF_RESULT:{...} line and exits. It measures and never judges: nothing here passes or fails on a
+// number. Unlike --smoke it leaves background throttling as users have it, because what the app does
+// while hidden is one of the things measured.
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import os from 'os';
+import { app, screen } from 'electron';
+
+const run = promisify(execFile);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const round = (n, d = 1) => (Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : null);
+// Each state is watched for less than half the 20s fixture, from its start: at half a song the app
+// records a play, which is a library change and not part of steady playback.
+const SAMPLE_MS = 8000;
+
+// Whole-GPU use (the number Activity Monitor shows), so other apps count too: compare it with `idle`.
+async function gpuPercent() {
+  if (process.platform !== 'darwin') return null;
+  try {
+    const { stdout } = await run('/usr/sbin/ioreg', ['-r', '-d', '1', '-c', 'IOAccelerator']);
+    const all = [...stdout.matchAll(/"Device Utilization %"=(\d+)/g)].map((m) => Number(m[1]));
+    return all.length ? Math.max(...all) : null;
+  } catch { return null; }
+}
+
+// Activity Monitor's "Memory" column for every process of the app, in MB.
+async function memoryMb() {
+  const procs = app.getAppMetrics();
+  const workingSet = round(procs.reduce((s, p) => s + p.memory.workingSetSize, 0) / 1024, 0);
+  if (process.platform !== 'darwin') return { footprint: null, workingSet };
+  const unit = { B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 };
+  let footprint = 0;
+  for (const p of procs) {
+    try {
+      const { stdout } = await run('/usr/bin/top', ['-l', '1', '-pid', String(p.pid), '-stats', 'mem']);
+      const m = stdout.trim().split('\n').pop().match(/([\d.]+)([BKMG])/);
+      if (!m) return { footprint: null, workingSet };
+      footprint += Number(m[1]) * unit[m[2]];
+    } catch { return { footprint: null, workingSet }; }
+  }
+  return { footprint: round(footprint, 0), workingSet };
+}
+
+export async function runPerf({ mode, mainWindow, startedAt, enterStripMode, getStripWindow }) {
+  const result = { mode, app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, arch: process.arch,
+    platform: process.platform, os: process.getSystemVersion(), cpu: os.cpus()[0]?.model, displayHz: screen.getPrimaryDisplay().displayFrequency };
+  const js = (code) => mainWindow.webContents.executeJavaScript(code, true);
+  const print = () => { console.log(`PERF_RESULT:${JSON.stringify(result)}`); app.exit(0); };
+
+  // Launch: from the process starting to the first song row painted.
+  const rowAt = await js(`new Promise((res) => {
+    const end = Date.now() + 30000;
+    const look = () => {
+      if (document.querySelector('.track-row')) requestAnimationFrame(() => setTimeout(() => res(Date.now()), 0));
+      else if (Date.now() > end) res(null);
+      else setTimeout(look, 5);
+    };
+    look();
+  })`);
+  if (!rowAt) throw new Error('no song row appeared within 30s');
+  result.launchMs = Math.round(rowAt - startedAt);
+  if (mode === 'launch') { print(); return; }
+
+  result.songs = await js('window.__sonusTest.getLibrary().length');
+  await sleep(6000); // the background check of every file, and the launch's own work, are over
+
+  // frames: the page's own requestAnimationFrame, counted only when asked (asking keeps it awake)
+  await js(`window.__sonusRenders = { app: 0 };
+    window.__perf = {
+      drawn: () => [...document.querySelectorAll('.liquid-cover-canvas')].reduce((s, c) => s + Number(c.dataset.liquidFrames || 0), 0),
+      frames: (ms, each) => new Promise((res) => {
+        const d = []; let last = 0, first = 0;
+        const tick = (now) => { if (!first) first = now; else d.push(now - last); last = now; each?.();
+          if (now - first < ms) requestAnimationFrame(tick);
+          else { const s = [...d].sort((a, b) => a - b); const at = (p) => Math.round(s[Math.min(s.length - 1, Math.floor(s.length * p))] * 10) / 10;
+            res({ frames: d.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) }); } };
+        requestAnimationFrame(tick);
+      }),
+    }; 0`);
+
+  // One state, left alone for SAMPLE_MS: CPU (100 = one core), GPU, redraws of the app, drawing.
+  const watch = async () => {
+    await js(`(() => { const a = document.querySelector('audio'); if (a && !a.paused) a.currentTime = 0; window.__sonusRenders.app = 0; window.__perf.from = window.__perf.drawn(); window.__perf.at = performance.now(); })()`);
+    app.getAppMetrics(); // starts the CPU average
+    const gpu = [];
+    const end = Date.now() + SAMPLE_MS;
+    while (Date.now() < end) { await sleep(1000); const g = await gpuPercent(); if (g !== null) gpu.push(g); }
+    // (Electron divides by the number of cores; measured on a 12-core Mac)
+    const cpu = app.getAppMetrics().map((p) => [p.type, p.cpu.percentCPUUsage * os.cpus().length]);
+    const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, drawn: window.__perf.drawn() - window.__perf.from, playing: !(document.querySelector('audio')?.paused ?? true) })`);
+    return {
+      playing: page.playing,
+      cpu: round(cpu.reduce((s, [, v]) => s + v, 0)),
+      cpuByProcess: Object.fromEntries([...new Set(cpu.map(([t]) => t))].map((t) => [t, round(cpu.filter(([k]) => k === t).reduce((s, [, v]) => s + v, 0))])),
+      gpu: gpu.length ? round(gpu.reduce((s, v) => s + v, 0) / gpu.length) : null,
+      appRedrawsPerSec: round(page.app / page.s, 2),
+      backgroundFramesPerSec: round(page.drawn / page.s),
+    };
+  };
+  const view = async (name) => { await js(`window.__sonusTest.setView('${name}')`); await sleep(2500); };
+  const play = async (on) => {
+    await js(on ? `(async () => { const a = document.querySelector('audio'); a.muted = true; a.currentTime = 0; await a.play(); })()` : `document.querySelector('audio').pause()`);
+    await sleep(1500);
+  };
+
+  // What the GPU is busy with while a song plays: the same page with one thing taken away at a time.
+  // The plain page is measured first and last, so drift (heat, another app) shows.
+  if (mode === 'why') {
+    const css = {
+      noBackdropBlur: '* { backdrop-filter: none !important; }',
+      noBlurFilters: '* { filter: none !important; }',
+      noColourBackground: '.liquid-cover-canvas { display: none !important; }',
+      noCssAnimations: '*, *::before, *::after { animation: none !important; transition: none !important; }',
+      noneOfThose: '* { backdrop-filter: none !important; filter: none !important; } *, *::before, *::after { animation: none !important; transition: none !important; } .liquid-cover-canvas { display: none !important; }',
+    };
+    const gpuNow = async () => {
+      await sleep(1000);
+      const all = [];
+      for (let i = 0; i < 6; i++) { const g = await gpuPercent(); if (g !== null) all.push(g); await sleep(300); }
+      return all.length ? round(all.reduce((s, v) => s + v, 0) / all.length) : null;
+    };
+    const without = async (name) => {
+      const key = await mainWindow.webContents.insertCSS(css[name]);
+      const g = await gpuNow();
+      await mainWindow.webContents.removeInsertedCSS(key);
+      return g;
+    };
+    result.why = {};
+    app.focus({ steal: true });
+    for (const page of ['library', 'now_playing']) {
+      await view(page);
+      await play(true);
+      const out = { asIs: await gpuNow() };
+      for (const name of Object.keys(css)) out[name] = await without(name);
+      mainWindow.setHasShadow(false); out.noWindowShadow = await gpuNow();
+      mainWindow.setVibrancy(null); out.noShadowNoVibrancy = await gpuNow();
+      mainWindow.setHasShadow(true); mainWindow.setVibrancy('under-window');
+      out.asIsAgain = await gpuNow();
+      await play(false);
+      out.paused = await gpuNow();
+      result.why[page] = out;
+      // which CSS animations are running, by class and name (each one keeps the page drawing)
+      await play(true);
+      out.running = await js(`[...new Set(document.getAnimations().filter((a) => a.playState === 'running').map((a) => (a.effect?.target?.className || a.effect?.target?.tagName || '?') + ': ' + (a.animationName || a.transitionProperty || 'script')))].slice(0, 12)`);
+      await play(false);
+    }
+    print();
+    return;
+  }
+
+  const states = {};
+  app.focus({ steal: true });
+  mainWindow.hide(); await sleep(1500);
+  states.idle = await watch();             // nothing on screen, nothing playing: the floor for `gpu`
+  mainWindow.show(); mainWindow.focus();
+  await view('library');
+  states.libraryPaused = await watch();
+  await play(true);
+  states.libraryPlaying = await watch();
+  const scroll = `(() => { const el = document.querySelector('.scrollable'); let dir = 1; el.scrollTop = 0;
+    return window.__perf.frames(5000, () => { el.scrollTop += 60 * dir; }); })()`;
+  result.scroll = { ...(await js(scroll)), movedPx: await js(`document.querySelector('.scrollable').scrollTop`) };
+  await view('now_playing');
+  states.nowPlayingPlaying = await watch();
+  result.nowPlayingFrames = await js('window.__perf.frames(3000)');
+  result.memoryMb = await memoryMb();
+  await play(false);
+  states.nowPlayingPaused = await watch();
+  await play(true);
+  await enterStripMode();
+  for (let i = 0; i < 50 && !(getStripWindow()?.isVisible() && !mainWindow.isVisible()); i++) await sleep(100);
+  await sleep(1500);
+  states.stripPlaying = { ...(await watch()), stripShown: !!getStripWindow()?.isVisible(), mainHidden: !mainWindow.isVisible() };
+  result.states = states;
+  print();
+}

@@ -39,12 +39,22 @@ if (SMOKE) {
   app.setPath('userData', path.join(app.getPath('temp'), `sonus-smoke-${process.pid}`));
 }
 
+// Measuring mode (scripts/measure-speed.mjs starts it, electron/perfTest.mjs measures): a throwaway
+// profile with a made-up library, and otherwise the app as users have it (throttling included).
+const PERF = process.argv.find((a) => a.startsWith('--perf='))?.slice('--perf='.length) ?? null;
+if (PERF) {
+  const profile = process.argv.find((a) => a.startsWith('--perf-profile='))?.slice('--perf-profile='.length);
+  if (!profile) { console.error('--perf needs --perf-profile=<a throwaway folder>'); process.exit(2); }
+  app.setPath('userData', profile);
+}
+let perfStarted = false;
+
 // The dev app (npm run dev) keeps its own data, in "Sonus Dev": it used to share the built app's
 // folder, so whichever of the two quit last decided the other's window size and session. Its first
 // launch starts from a copy of the built app's library, index, covers and session, so it isn't
 // empty. A --user-data-dir on the command line (the throwaway e2e profile) still wins.
 const DEV_DATA_FILES = ['library.json', 'library-index.json', 'play-stats.json', 'session.json', 'strip-state.json', 'window-state.json', 'thumbs', 'Local Storage'];
-if (!app.isPackaged && !SMOKE && !app.commandLine.hasSwitch('user-data-dir')) {
+if (!app.isPackaged && !SMOKE && !PERF && !app.commandLine.hasSwitch('user-data-dir')) {
   const realDir = path.join(app.getPath('appData'), 'Sonus');
   const devDir = path.join(app.getPath('appData'), 'Sonus Dev');
   if (!fsSync.existsSync(devDir) && fsSync.existsSync(realDir)) {
@@ -384,8 +394,8 @@ function createWindow() {
     show: !reopenStrip,
   });
 
-  if (app.isPackaged || SMOKE) {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'), SMOKE ? { query: { test: '1' } } : undefined);
+  if (app.isPackaged || SMOKE || PERF) {
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'), SMOKE || PERF ? { query: { test: '1' } } : undefined);
   } else {
     mainWindow.loadURL('http://localhost:5173');
   }
@@ -405,6 +415,13 @@ function createWindow() {
     // load failure), a pending batch must not be stranded forever.
     setTimeout(() => { libraryLoadServed = true; flushOpenFiles(); }, 3000);
     // (once: the session section reloads the page to restore from what it saved)
+    if (PERF && !perfStarted) {
+      perfStarted = true;
+      const startedAt = Number(process.argv.find((a) => a.startsWith('--perf-started='))?.split('=')[1]) || Date.now();
+      import('./perfTest.mjs')
+        .then(m => m.runPerf({ mode: PERF, mainWindow, startedAt, enterStripMode, getStripWindow: () => stripWindow }))
+        .catch(err => { console.log('PERF_RESULT:' + JSON.stringify({ error: String(err) })); app.exit(1); });
+    }
     if (SMOKE && !smokeStarted) {
       smokeStarted = true;
       import('./smokeTest.mjs')
@@ -695,7 +712,7 @@ async function enterStripMode({ at = null } = {}) {
   });
   stripWindow = strip;
   strip.setAlwaysOnTop(true, 'floating');
-  if (app.isPackaged || SMOKE) {
+  if (app.isPackaged || SMOKE || PERF) {
     strip.loadFile(path.join(__dirname, '../dist/index.html'), { query: SMOKE ? { strip: '1', test: '1' } : { strip: '1' } });
   } else {
     strip.loadURL('http://localhost:5173?strip=1');
@@ -932,7 +949,7 @@ app.whenReady().then(async () => {
   // Nothing on this launch depends on it — an install only affects the Finder
   // menu from the *next* launch onward — so it must not sit in front of the
   // window. On a first run it copies whole bundles into ~/Library/Services.
-  ensureFinderServicesInstalled().catch(err => console.error('Finder services install failed:', err));
+  if (!PERF) ensureFinderServicesInstalled().catch(err => console.error('Finder services install failed:', err));
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
