@@ -25,6 +25,7 @@ export const MENU_COMMANDS = [
   'go-to-current',
   'enter-chill',
   'exit-chill',
+  'undo', // Edit > Undo (main.js): the songs removed last, or the text being typed
 ];
 
 // enterChill: File > Chill Mode. main.js makes it a window resize plus the

@@ -105,7 +105,7 @@ export default function App() {
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
     playTrack, playTrackFresh, startList, playTracksNext, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
-    replaceLibraryWith, addTracks, removeTracks, buildSession, remountShell,
+    visitors, addToLibrary, addTracks, removeTracks, setFavourite, buildSession, remountShell,
   } = usePlayer();
   const [view, setView] = useState('library');
   const viewRef = useRef(view);
@@ -313,12 +313,19 @@ export default function App() {
   // The spring every title-strip press/toggle/bubble uses (see bubbleMotion.js) as a CSS variable.
   React.useEffect(() => { document.documentElement.style.setProperty('--spring-ease', bubbleSpring().easing); }, []);
 
-  // Drag-and-drop and the title bar's + (Add music). Both deliberately keep the
-  // confirm modal; only the OS-driven open paths skip it.
-  const handleNewTracks = React.useCallback((newTracks) => {
+  // Drag-and-drop and the title bar's + (Add music). With songs already there the dialog asks what
+  // to do with the new ones; an empty library just takes them and plays.
+  const addAndPlay = (newTracks) => {
+    addTracks('play', newTracks);
+    clearLibrarySelection();
+    // show them: an open details page doesn't have them
+    setView(v => (v === 'now_playing' ? v : 'library'));
+    setTimeout(() => scrollToTrackRef.current?.(newTracks[0].filePath, true), 100);
+  };
+  const handleNewTracks = (newTracks) => {
     if (library.length > 0) setPendingNewTracks(newTracks);
-    else replaceLibraryWith(newTracks);
-  }, [library, replaceLibraryWith]);
+    else addAndPlay(newTracks);
+  };
 
   const handleDragOver = (e) => {
     e.preventDefault();
@@ -344,7 +351,9 @@ export default function App() {
   const resolvePendingTracks = (action) => {
     const newTracks = pendingNewTracks;
     setPendingNewTracks(null);
-    if (newTracks && action !== 'cancel') addTracks(action, newTracks);
+    if (!newTracks || action === 'cancel') return;
+    if (action === 'play') addAndPlay(newTracks);
+    else addTracks(action, newTracks);
   };
 
   React.useEffect(() => {
@@ -464,6 +473,7 @@ export default function App() {
     }
   };
 
+  const scrollToTrackRef = useRef(null); // (for addAndPlay, above: the new rows exist only a render later)
   const scrollToTrack = React.useCallback((filePath, force = false) => {
     setTimeout(() => {
       if (!showLibraryRef.current) return;
@@ -474,6 +484,7 @@ export default function App() {
       rowVirtualizerRef.current?.scrollToIndex(index, { align: force ? 'center' : 'auto', behavior: 'smooth' });
     }, 50);
   }, [visibleTracks]);
+  scrollToTrackRef.current = scrollToTrack;
 
   // Long-press (0.7s) on the Play/Pause button jumps the tracklist to the currently playing
   // song - only meaningful while actually looking at the Library, since that's the only view
@@ -608,6 +619,15 @@ export default function App() {
         )}
       </div>
     );
+  };
+
+  // The playing song's artist / album / year page. A song opened from Finder may be the library's
+  // only one by that artist, and then there is no page to show.
+  const openSongPage = (type, key) => {
+    if (!inLibrary(currentTrack?.filePath)) return;
+    setHomeDetailOrigin(view);
+    setView('home');
+    setHomeDetailItem({ type, key });
   };
 
   const expandNowPlaying = () => {
@@ -1059,6 +1079,16 @@ export default function App() {
       setTimeout(reveal, 150);
     }
   };
+  // The track menu's songs: the library's own, or the one playing that it doesn't have.
+  const inLibrary = (fp) => library.find(t => t.filePath === fp);
+  const songFor = (fp) => inLibrary(fp) ?? visitors.find(t => t.filePath === fp) ?? (currentTrack?.filePath === fp ? currentTrack : null);
+  const menuAllFavourite = React.useMemo(() => {
+    if (!trackMenu) return false;
+    const picked = new Set(trackMenu.filePaths); // (one pass: it can be the whole library)
+    const found = [...library, ...visitors].filter(t => picked.has(t.filePath));
+    return found.length > 0 && found.every(t => t.favourite);
+  }, [trackMenu, library, visitors]);
+
   const menuCommands = {
     'add-music': handleAddFiles,
     'go-to-current': goToCurrentSong,
@@ -1124,15 +1154,8 @@ export default function App() {
     selectedPaths: () => librarySelectedRef.current,
     revealTrack: scrollToTrack,
     onTracksRemoved: pruneLibrarySelection,
-    onLibraryReplaced: () => {
-      clearLibrarySelection();
-      setHomeDetailItem(null);
-      setHomeDetailOrigin(null);
-      // Now Playing simply swaps to the new track and still reads correctly, so
-      // it stays put; every other screen would be describing a library that no
-      // longer exists (an artist page with zero tracks, a gutted Home grid).
-      setView(v => (v === 'now_playing' ? v : 'library'));
-    },
+    // The song opened from Finder may not be in the library, so it is shown itself.
+    onOpened: () => { if (viewRef.current !== 'now_playing') expandNowPlaying(); },
     buildSession: buildShellSession,
     applySession: applyShellSession,
     menu: menuCommands,
@@ -1610,7 +1633,7 @@ export default function App() {
                         {playerArtistTokens.map((token, i) => (
                           <span key={`${i}:${token}`}>
                             {i > 0 && ' & '}
-                            <span className="player-meta-link" onClick={(e) => { e.stopPropagation(); setHomeDetailOrigin(view); setView('home'); setHomeDetailItem({ type: 'artist', key: token }); }}>{token}</span>
+                            <span className="player-meta-link" onClick={(e) => { e.stopPropagation(); openSongPage('artist', token); }}>{token}</span>
                           </span>
                         ))}
                       </div>
@@ -1778,7 +1801,7 @@ export default function App() {
                           {playerArtistTokens.map((token, i) => (
                             <span key={`${i}:${token}`}>
                               {i > 0 && ' & '}
-                              <span className="player-meta-link" onClick={(e) => { e.stopPropagation(); setHomeDetailOrigin(view); setView('home'); setHomeDetailItem({ type: 'artist', key: token }); }}>{token}</span>
+                              <span className="player-meta-link" onClick={(e) => { e.stopPropagation(); openSongPage('artist', token); }}>{token}</span>
                             </span>
                           ))}
                         </div>
@@ -1968,7 +1991,7 @@ export default function App() {
           playerTitleDuration={playerTitleDuration}
           playerSubtitleDuration={playerSubtitleDuration}
           marqueeFadeMask={marqueeFadeMask}
-          onNavigateMeta={(type, key) => { setHomeDetailOrigin(view); setView('home'); setHomeDetailItem({ type, key }); }}
+          onNavigateMeta={openSongPage}
           onOpenMenu={(e) => { if (trackMenu) { setTrackMenu(null); return; } setTrackMenu({ filePaths: [currentTrack.filePath], anchorRect: e.currentTarget.getBoundingClientRect(), context: 'now-playing' }); }}
           onSeekChange={handleSeekChange}
           onSeekMouseDown={handleSeekMouseDown}
@@ -2082,6 +2105,8 @@ export default function App() {
             style={{
               position: 'fixed',
               zIndex: 1000,
+              // (the mini player can be 180px tall: the longest menu scrolls there)
+              maxHeight: 'calc(100vh - 12px)', overflowY: 'auto',
               ...(trackMenu.anchorRect.top > window.innerHeight / 2
                 ? { bottom: window.innerHeight - trackMenu.anchorRect.top + 4 }
                 : { top: trackMenu.anchorRect.bottom + 4 }),
@@ -2099,14 +2124,34 @@ export default function App() {
                 {trackMenu.filePaths.length > 1 ? `Play ${trackMenu.filePaths.length} Tracks Next` : 'Play Next'}
               </div>
             )}
+            {/* A song opened from Finder that the library doesn't have */}
+            {trackMenu.filePaths.length === 1 && !inLibrary(trackMenu.filePaths[0]) && visitors.length > 0 && (
+              <>
+                <div className="track-dropdown-item" data-menu-add-to-library onClick={() => { addToLibrary(trackMenu.filePaths); setTrackMenu(null); }}>
+                  Add to Library
+                </div>
+                {visitors.length > 1 && (
+                  <div className="track-dropdown-item" onClick={() => { addToLibrary(visitors.map(t => t.filePath)); setTrackMenu(null); }}>
+                    {`Add All ${visitors.length.toLocaleString('en-US')} Songs to Library`}
+                  </div>
+                )}
+              </>
+            )}
+            <div
+              className="track-dropdown-item"
+              data-menu-favourite
+              onClick={() => { setFavourite(trackMenu.filePaths, !menuAllFavourite); setTrackMenu(null); }}
+            >
+              {menuAllFavourite ? 'Remove from Favourites' : 'Add to Favourites'}
+            </div>
             {trackMenu.filePaths.length === 1 && (
               <>
                 {trackMenu.context === 'tracklist' && <div className="track-dropdown-separator" />}
                 <div
-                  className={cx('track-dropdown-item', { disabled: !(library.find(t => t.filePath === trackMenu.filePaths[0]) ?? (currentTrack?.filePath === trackMenu.filePaths[0] ? currentTrack : null))?.artist })}
+                  className={cx('track-dropdown-item', { disabled: !(inLibrary(trackMenu.filePaths[0]))?.artist })}
                   onClick={() => {
                     const fp = trackMenu.filePaths[0];
-                    const track = library.find(t => t.filePath === fp) ?? (currentTrack?.filePath === fp ? currentTrack : null);
+                    const track = inLibrary(fp);
                     if (track?.artist) {
                       // Same origin-capture as Now Playing's own clickable
                       // artist/album/year links — "Start Mix" can be
@@ -2128,7 +2173,7 @@ export default function App() {
                   className={cx('track-dropdown-item', { disabled: !['.mp3', '.flac', '.wav'].some(e => trackMenu.filePaths[0].toLowerCase().endsWith(e)) })}
                   onClick={() => {
                     const fp = trackMenu.filePaths[0];
-                    const track = library.find(t => t.filePath === fp) ?? (currentTrack?.filePath === fp ? currentTrack : null);
+                    const track = songFor(fp);
                     if (track) window.electronAPI?.openTagEditor(track);
                     setTrackMenu(null);
                   }}
@@ -2145,7 +2190,7 @@ export default function App() {
                   className="track-dropdown-item"
                   onClick={() => {
                     const fp = trackMenu.filePaths[0];
-                    const track = library.find(t => t.filePath === fp);
+                    const track = songFor(fp);
                     if (track) {
                       const fallback = fp.split('/').pop().replace(/\.[^/.]+$/, '');
                       const query = [track.artist, track.title].filter(Boolean).join(' ') || fallback;

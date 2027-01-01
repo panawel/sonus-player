@@ -41,13 +41,13 @@ describe('AddTracksDialog', () => {
   it('the hint starts with what Play does, follows the pointer, and goes back when it leaves', () => {
     const { container } = render(<AddTracksDialog tracks={[song()]} hasCurrentTrack onResolve={() => {}} />);
     const hint = () => container.querySelector('.add-dialog-hint').textContent;
-    expect(hint()).toBe('Replaces your current library');
+    expect(hint()).toBe('Adds to your library and plays');
     fireEvent.mouseEnter(screen.getByRole('button', { name: /play next/i }));
     expect(hint()).toBe('Right after the current song');
     fireEvent.mouseEnter(screen.getByRole('button', { name: /add to queue/i }));
     expect(hint()).toBe('At the end of your library');
     fireEvent.mouseLeave(screen.getByRole('button', { name: /add to queue/i }));
-    expect(hint()).toBe('Replaces your current library');
+    expect(hint()).toBe('Adds to your library and plays');
   });
 
   it('keyboard focus drives the hint too, and a hover wins over it while the pointer is there', () => {
@@ -67,7 +67,7 @@ describe('AddTracksDialog', () => {
     regular.unmount();
     const compact = render(<AddTracksDialog tracks={[song()]} compact onResolve={() => {}} />);
     expect(compact.container.querySelector('.add-dialog-drag-strip')).toBeNull();
-    expect(compact.container.querySelector('.add-dialog-hint').textContent).toBe('Replaces your current library');
+    expect(compact.container.querySelector('.add-dialog-hint').textContent).toBe('Adds to your library and plays');
   });
 
   describe('moving the window while the dialog is open', () => {

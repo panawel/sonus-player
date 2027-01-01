@@ -122,16 +122,17 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
           return {
             lib: window.__sonusTest.getLibrary().map(t => t.filePath),
             view: window.__sonusTest.getView(),
-            hasActiveRow: !!document.querySelector('.track-row.active'),
+            visitors: window.__sonusTest.getSession().visitors,
+            src: document.querySelector('audio')?.src ?? '',
           };
         })()
       `, true);
       if (state.noHook) {
         failures.push('test hook (?test=1) not present in renderer');
       } else {
-        check(state.lib.join('|') === expected.join('|'), `cold launch library is the opened batch (${state.lib.map(p => p.split('/').pop()).join(',')})`);
-        check(state.view === 'library', `cold launch lands on Library (${state.view})`);
-        check(state.hasActiveRow, 'cold launch marks a current track');
+        check(state.lib.length === 0 && state.visitors.join('|') === expected.join('|'), `cold launch plays the opened batch and adds nothing to the library (${JSON.stringify(state)})`);
+        check(state.src.endsWith(encodeURIComponent(path.basename(expected[0]))), `cold launch starts the first one (${state.src})`);
+        check(state.view === 'now_playing', `cold launch shows the song (${state.view})`);
         // The whole point: the batch was resolved inside library:load, so the
         // renderer never rendered a session it was about to throw away.
         check(getOpenFileFlushCount() === 0, `cold launch consumed the batch in library:load, not the flush (flushes: ${getOpenFileFlushCount()})`);
@@ -1480,8 +1481,8 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
       await execC(`document.querySelector('[data-chill-menu-btn]').click()`);
       const menuOpen = await waitFor(`(() => { const m = document.querySelector('.track-dropdown'); if (!m) return null; const r = m.getBoundingClientRect(); const b = document.querySelector('[data-chill-menu-btn]').getBoundingClientRect(); const it = m.querySelector('.track-dropdown-item'); const ir = it.getBoundingClientRect(); const top = document.elementFromPoint(ir.left + 20, ir.top + ir.height / 2);
         return { items: [...m.querySelectorAll('.track-dropdown-item')].map(i => i.textContent.trim()), inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, above: r.bottom <= b.top + 8, hit: !!top && !!top.closest('.track-dropdown') }; })()`, v => v && v.items.length > 0);
-      check(menuOpen && menuOpen.items.join('|') === 'Start Mix|Edit Tags…|Reveal in Finder|Search in YouTube' && menuOpen.inView && menuOpen.above && menuOpen.hit,
-        `the ⋮ opens the track menu over the photo: all four items, inside the window, above the bar, on top (${JSON.stringify(menuOpen)})`);
+      check(menuOpen && menuOpen.items.join('|') === 'Add to Favourites|Start Mix|Edit Tags…|Reveal in Finder|Search in YouTube' && menuOpen.inView && menuOpen.above && menuOpen.hit,
+        `the ⋮ opens the track menu over the photo: all five items, inside the window, above the bar, on top (${JSON.stringify(menuOpen)})`);
       // the chrome is held up while the menu is open, even past the idle time
       await sleep(4800);
       check(await execC(`getComputedStyle(document.querySelector('.chill-bar')).opacity`) === '1' && await execC(`!document.querySelector('.chill-scene--idle')`), 'the bar stays up while the menu is open (it does not fade out from under it)');
@@ -1999,8 +2000,8 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
         check(row.inside && row.clear && row.topmost, `${w}x${h}: the ⋮ sits inside the window, clear of the transport controls, and clickable (${JSON.stringify(row)})`);
         await execM(`document.querySelector('[data-mini-menu-btn]').click()`);
         const ms = await waitFor(menuState, v => v && v.items.length > 0);
-        check(ms && ms.items === 'Start Mix|Edit Tags…|Reveal in Finder|Search in YouTube' && ms.inView && ms.hit && ms.region === 'no-drag',
-          `${w}x${h}: the menu opens with all four items, inside the window (even this short), on top, and out of the window-drag area so its items take clicks (${JSON.stringify(ms)})`);
+        check(ms && ms.items === 'Add to Favourites|Start Mix|Edit Tags…|Reveal in Finder|Search in YouTube' && ms.inView && ms.hit && ms.region === 'no-drag',
+          `${w}x${h}: the menu opens with all five items, inside the window (even this short), on top, and out of the window-drag area so its items take clicks (${JSON.stringify(ms)})`);
         // Escape closes the menu FIRST and does not expand the window
         await execM(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
         await waitFor(`!document.querySelector('.track-dropdown')`, v => v === true);
@@ -2042,7 +2043,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
       await execM(`(() => { const t = window.__sonusTest.getLibrary()[0]; window.__sonusTest.seedMixResult(t, []); })()`);
       await execM(`document.querySelector('[data-mini-menu-btn]').click()`);
       await waitFor(`!!document.querySelector('.track-dropdown')`, v => v === true);
-      await execM(`document.querySelector('.track-dropdown .track-dropdown-item').click()`);
+      await execM(`[...document.querySelectorAll('.track-dropdown .track-dropdown-item')].find(x => x.textContent === 'Start Mix').click()`);
       const mixOut = await waitFor(`({ mini: !!document.querySelector('.mini-player'), view: window.__sonusTest.getView(), h: innerHeight })`, v => v && v.mini === false && v.h > 420, 8000);
       check(mixOut && mixOut.mini === false && mixOut.h > 420 && mixOut.view === 'home', `Start Mix from the mini player expands the window so the mix page is shown (${JSON.stringify(mixOut)})`);
       await execM(`window.__sonusTest.closeDetail(); window.__sonusTest.setView('library')`);
@@ -2455,18 +2456,18 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     // The subtext follows the real pointer (genuine mouse input, like the Chill idle fade).
     const hintText = () => execD(`document.querySelector('.add-dialog-hint').textContent`);
     const centreOf = (label) => execD(`(() => { const b = Array.from(document.querySelectorAll('.add-dialog-option')).find(x => x.textContent.includes(${JSON.stringify(label)})); const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
-    check(await hintText() === 'Replaces your current library', `with nothing hovered the hint says what Play does (${await hintText()})`);
+    check(await hintText() === 'Adds to your library and plays', `with nothing hovered the hint says what Play does (${await hintText()})`);
     const pn = await centreOf('Play next');
     mainWindow.webContents.sendInputEvent({ type: 'mouseMove', x: pn.x, y: pn.y });
-    const hovered = await waitFor(`document.querySelector('.add-dialog-hint').textContent`, v => v !== 'Replaces your current library');
+    const hovered = await waitFor(`document.querySelector('.add-dialog-hint').textContent`, v => v !== 'Adds to your library and plays');
     check(hovered === 'Right after the current song' || hovered === 'At the top of your library', `hovering Play next shows its subtext (${hovered})`);
     const aq = await centreOf('Add to queue');
     mainWindow.webContents.sendInputEvent({ type: 'mouseMove', x: aq.x, y: aq.y });
     const hovered2 = await waitFor(`document.querySelector('.add-dialog-hint').textContent`, v => v === 'At the end of your library');
     check(hovered2 === 'At the end of your library', `hovering Add to queue shows its subtext (${hovered2})`);
     mainWindow.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 300 });
-    const back = await waitFor(`document.querySelector('.add-dialog-hint').textContent`, v => v === 'Replaces your current library');
-    check(back === 'Replaces your current library', `moving off the buttons goes back to Play's subtext (${back})`);
+    const back = await waitFor(`document.querySelector('.add-dialog-hint').textContent`, v => v === 'Adds to your library and plays');
+    check(back === 'Adds to your library and plays', `moving off the buttons goes back to Play's subtext (${back})`);
     await click('Cancel');
     await waitFor(`!document.querySelector('.add-dialog')`, v => v === true);
     check(JSON.stringify(await libLen()) === JSON.stringify(['Already Here']), 'Cancel changes nothing');
@@ -2478,8 +2479,8 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
 
     await seedDialog(1);
     await click('Play now');
-    const replaced = await waitFor(`window.__sonusTest.getLibrary().map(t => t.title)`, v => v.length === 1 && v[0] === 'Dialog Smoke Track');
-    check(JSON.stringify(replaced) === JSON.stringify(['Dialog Smoke Track']), `Play replaces the library, as the dialog says (${JSON.stringify(replaced)})`);
+    const playedLib = await waitFor(`({ lib: window.__sonusTest.getLibrary().map(t => t.title), src: document.querySelector('audio')?.src ?? '' })`, v => v.lib.length === 2 && v.src.includes(encodeURIComponent(path.basename(dFile2))));
+    check(JSON.stringify(playedLib.lib) === JSON.stringify(['Already Here', 'Dialog Smoke Track']) && playedLib.src.includes(encodeURIComponent(path.basename(dFile2))), `Play keeps the library, adds the song and plays it (${JSON.stringify(playedLib)})`);
 
     await execD(`(() => { const a = document.querySelector('audio'); if (a) a.pause(); window.__sonusTest.setLibrary([]); })()`);
     mainWindow.setBounds(dialogOriginalBounds);
@@ -3569,7 +3570,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     failures.push(`reindex pipeline error: ${err.stack || err}`);
   }
 
-  // ── File-open launch: arbitration in library:load + replace semantics ─────
+  // ── Opening files: they play, and the library stays exactly as it was ─────
   // Cold-launch arbitration is exercised against loadLibraryState directly: in
   // a real cold launch the renderer isn't ready when the batch settles, which
   // is precisely what lets library:load win the batch. Smoke runs with a fully
@@ -3613,21 +3614,18 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     };
     await seedSession();
 
-    // 1. Double-click cold launch: the opened file wins outright.
+    // 1. Double-click cold launch: the saved library, and the opened file to play.
+    const names = (list) => (list ?? []).map(t => path.basename(t.filePath)).join(',');
     seedOpenFileBatch([copyC]);
     const opened = await loadLibraryState();
-    check(opened.tracks.length === 1, `file-open launch returns only the opened file (${opened.tracks.length})`);
-    check(opened.tracks[0]?.filePath === copyC, 'file-open launch discards the saved session');
-    check(opened.autoPlay === true, 'file-open launch flags autoPlay');
-    check(opened.currentTime === 0, 'file-open launch ignores the saved resume position');
+    check(names(opened.tracks) === 'open-session.mp3', `a launch with a file keeps the saved library (${names(opened.tracks)})`);
+    check(names(opened.opened) === 'open-c.mp3', `...and hands over the file to play (${names(opened.opened)})`);
     check(opened.failedOpenCount === 0, 'file-open launch reports no failures');
 
-    // 2. Multi-file selection: sorted by file name, first one becomes current.
+    // 2. Multi-file selection: sorted by file name.
     seedOpenFileBatch([copyC, copyA, copyB]);
-    const multi = await loadLibraryState();
-    const order = multi.tracks.map(t => path.basename(t.filePath)).join(',');
-    check(order === 'open-a.mp3,open-b.mp3,open-c.mp3', `multi-file batch sorted by name (${order})`);
-    check(multi.currentTrackPath === copyA, 'first track by name becomes current');
+    const multi = { tracks: (await loadLibraryState()).opened };
+    check(names(multi.tracks) === 'open-a.mp3,open-b.mp3,open-c.mp3', `multi-file batch sorted by name (${names(multi.tracks)})`);
 
     // 3. A Services invocation is NOT a file-open launch: the saved session
     //    restores, paused at its position, and the batch is left for the flush.
@@ -3636,7 +3634,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     seedOpenFileBatch([copyC]);
     const svc = await loadLibraryState();
     check(svc.tracks[0]?.filePath === sessionFile, 'Services launch restores the saved session');
-    check(svc.autoPlay === false, 'Services launch does not autoplay');
+    check(!svc.opened, 'Services launch plays nothing');
     check(svc.currentTime === 42, `Services launch keeps the saved position (${svc.currentTime})`);
     // The restore must come from the index, not be a placeholder. This is the
     // observable symptom of the store being read before it finished loading
@@ -3648,7 +3646,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     // That batch was deliberately left unconsumed, so loadLibraryState's
     // hand-back must now deliver it to the renderer as a service-add-to-queue -
     // a Services launch that queued nothing would be a silent dead end. (Also
-    // has to land before the replace cases below, or it appends mid-test.)
+    // has to land before the cases below, or it appends mid-test.)
     await mainWindow.webContents.executeJavaScript(`window.__sonusTest.setLibrary([])`, true);
     await sleep(700);
     const afterService = await mainWindow.webContents.executeJavaScript(
@@ -3663,82 +3661,118 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const failedOpen = await loadLibraryState();
     check(failedOpen.tracks[0]?.filePath === sessionFile, 'unreadable open falls back to the saved session');
     check(failedOpen.failedOpenCount === 1, `failure count reported (${failedOpen.failedOpenCount})`);
-    check(failedOpen.autoPlay === false, 'failed open does not autoplay');
+    check(!failedOpen.opened, 'failed open plays nothing');
 
-    // 5. Warm double-click, through the renderer: replaces the library, clears
-    //    the detail view, and lands on Library.
-    await mainWindow.webContents.executeJavaScript(`
-      (async () => {
-        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-        window.__sonusTest.setLibrary([
-          { title: 'Old A', artist: 'Artist 1', album: 'Old', year: 2000, duration: 100, thumb: null, lyrics: null, filePath: '/old/a.mp3', playCount: 0, lastPlayed: null, dateAdded: 1 },
-          { title: 'Old B', artist: 'Artist 1', album: 'Old', year: 2000, duration: 100, thumb: null, lyrics: null, filePath: '/old/b.mp3', playCount: 0, lastPlayed: null, dateAdded: 2 },
-          { title: 'Old C', artist: 'Artist 2', album: 'Old', year: 2000, duration: 100, thumb: null, lyrics: null, filePath: '/old/c.mp3', playCount: 0, lastPlayed: null, dateAdded: 3 }
-        ]);
-        await sleep(150);
-        window.__sonusTest.openDetail({ type: 'artist', key: 'Artist 1' });
-        await sleep(250);
-        return true;
-      })()
-    `, true);
+    // 5. Warm double-click, through the renderer: the song plays and is shown, and the library
+    //    does not change. What it doesn't have can be added from the song's menu.
+    const execO = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const libFile = path.join(udir, 'open-lib.mp3');
+    await fs.copyFile(fixture, libFile);
+    const [libTrack] = await parseFilePaths([libFile]);
+    const openWarm = (tracks, failedCount = 0) => mainWindow.webContents.send('open-external-file', { tracks, failedCount });
+    const nowO = `(() => { const a = document.querySelector('audio'); const nm = (p) => decodeURIComponent(p).split('/').pop(); return {
+      cur: a ? nm(a.src) : null, playing: !!a && !a.paused && a.currentTime > 0, view: window.__sonusTest.getView(),
+      lib: window.__sonusTest.getLibrary().map(t => nm(t.filePath)).join(','),
+      visitors: window.__sonusTest.getSession().visitors.map(nm).join(',') }; })()`;
+    const only = (v, want) => Object.entries(want).every(([k, x]) => v?.[k] === x);
+    const seeO = async (want, label) => { const v = await waitFor(nowO, x => only(x, want)); check(only(v, want), `${label} (${JSON.stringify(v)})`); };
+    await execO(`window.__sonusTest.setLibrary([${JSON.stringify({ ...libTrack, artist: 'Artist 1' })}]); window.__sonusTest.openDetail({ type: 'artist', key: 'Artist 1' }); 0`);
+    await sleep(300);
+    openWarm(multi.tracks.slice(0, 2));
+    await seeO({ cur: 'open-a.mp3', playing: true, view: 'now_playing', lib: 'open-lib.mp3', visitors: 'open-a.mp3,open-b.mp3' }, 'opened songs play and are shown, and the library is untouched');
+    Menu.getApplicationMenu().getMenuItemById('controls-next').click();
+    await seeO({ cur: 'open-b.mp3', playing: true, lib: 'open-lib.mp3' }, 'Next goes to the next opened song');
+    // closed and opened again: that song comes back, paused, still not in the library
+    await sleep(800); // (the library file's own 500ms save)
+    await execO(`window.__beforeReload = true; 0`);
+    mainWindow.webContents.reload();
+    await waitFor(`!window.__beforeReload && !!window.__sonusTest && window.__sonusTest.getLibrary().length`, v => v === 1);
+    await seeO({ cur: 'open-b.mp3', playing: false, view: 'now_playing', lib: 'open-lib.mp3', visitors: 'open-a.mp3,open-b.mp3' }, 'reopened, the opened song comes back paused, and the library is still the same');
+    await execO(`(async () => { const s = (ms) => new Promise(r => setTimeout(r, ms));
+      [...document.querySelectorAll('[aria-label="More"]')].find(b => b.offsetParent && b.getBoundingClientRect().width > 0)?.click(); await s(150);
+      document.querySelector('[data-menu-add-to-library]')?.click(); return 0; })()`);
+    await seeO({ cur: 'open-b.mp3', lib: 'open-lib.mp3,open-b.mp3', visitors: 'open-a.mp3' }, 'Add to Library adds the playing song');
+    // the longest menu (a song that isn't in the library) still fits the shortest mini player: it scrolls
+    await execO(`document.querySelector('audio').pause(); 0`);
+    openWarm(multi.tracks);
+    await seeO({ cur: 'open-a.mp3' }, 'three songs opened at once play from the first');
+    mainWindow.setContentSize(380, 180);
+    await waitFor(`!!document.querySelector('[data-mini-menu-btn]') && innerHeight === 180`, v => v === true);
+    await execO(`document.querySelector('[data-mini-menu-btn]').click(); 0`);
+    await sleep(200);
+    const longMenu = await execO(`(() => { const m = document.querySelector('.track-dropdown'); if (!m) return null; const r = m.getBoundingClientRect(); return { n: m.querySelectorAll('.track-dropdown-item').length, top: r.top, bottom: r.bottom, h: innerHeight, scrolls: m.scrollHeight > m.clientHeight }; })()`);
+    check(longMenu && longMenu.n === 7 && longMenu.top >= 0 && longMenu.bottom <= longMenu.h && longMenu.scrolls, `the longest song menu fits the shortest mini player (${JSON.stringify(longMenu)})`);
+    mainWindow.setContentSize(1000, 700);
+    await waitFor(`!document.querySelector('.mini-player')`, v => v === true);
+    // a song the library has is simply played from it; what was visiting is done
+    openWarm([libTrack]);
+    await seeO({ cur: 'open-lib.mp3', playing: true, lib: 'open-lib.mp3,open-b.mp3', visitors: '' }, "opening a song the library has adds nothing");
 
-    mainWindow.webContents.send('open-external-file', { tracks: multi.tracks, failedCount: 0 });
-    await sleep(500);
+    // a launch WITH a file, over a saved library: both, the file playing
+    await sleep(800);
+    seedOpenFileBatch([copyC]);
+    await execO(`window.__beforeReload = true; 0`);
+    mainWindow.webContents.reload();
+    await waitFor(`!window.__beforeReload && !!window.__sonusTest && window.__sonusTest.getLibrary().length`, v => v === 2);
+    await seeO({ cur: 'open-c.mp3', playing: true, view: 'now_playing', lib: 'open-lib.mp3,open-b.mp3', visitors: 'open-c.mp3' }, 'launched with a file, the library comes back and the file plays');
 
-    const afterWarm = await mainWindow.webContents.executeJavaScript(`
-      (() => ({
-        count: window.__sonusTest.getLibrary().length,
-        first: window.__sonusTest.getLibrary()[0]?.filePath,
-        view: window.__sonusTest.getView(),
-        hasActiveRow: !!document.querySelector('.track-row.active'),
-      }))()
-    `, true);
-    check(afterWarm.count === 3, `warm open replaces the library (${afterWarm.count} tracks)`);
-    check(afterWarm.first === copyA, 'warm open library is the opened batch, name-sorted');
-    check(afterWarm.view === 'library', `warm open leaves a detail view for Library (${afterWarm.view})`);
-    check(afterWarm.hasActiveRow, 'warm open marks the new first track as current');
+    // a heart, from the song's menu: kept in its own file
+    const heart = async () => execO(`(async () => { const s = (ms) => new Promise(r => setTimeout(r, ms));
+      [...document.querySelectorAll('[aria-label="More"]')].find(b => b.offsetParent && b.getBoundingClientRect().width > 0)?.click(); await s(150);
+      const it = document.querySelector('[data-menu-favourite]'); const said = it?.textContent; it?.click(); await s(150); return said; })()`);
+    const hearts = async () => { await sleep(200); return Object.keys(JSON.parse(await fs.readFile(path.join(udir, 'favourites.json'), 'utf8')).songs).map(p => path.basename(p)).join(','); };
+    const h1 = await heart(); const f1 = await hearts();
+    const h2 = await heart(); const f2 = await hearts();
+    check(h1 === 'Add to Favourites' && f1 === 'open-c.mp3' && h2 === 'Remove from Favourites' && f2 === '', `the menu hearts a song and takes it back (${JSON.stringify({ h1, f1, h2, f2 })})`);
+    // half a song heard: a line of history
+    await execO(`(() => { const a = document.querySelector('audio'); a.currentTime = a.duration * 0.6; return 0; })()`);
+    await sleep(700);
+    const heard = (await fs.readFile(path.join(udir, 'play-history.jsonl'), 'utf8').catch(() => '')).trim().split('\n').map(l => { try { return path.basename(JSON.parse(l).path); } catch { return null; } });
+    check(heard.at(-1) === 'open-c.mp3', `a song heard past its middle is in the play history (${heard.at(-1)})`);
 
-    // 6. Now Playing is the one screen that stays put across a replace.
-    await mainWindow.webContents.executeJavaScript(`window.__sonusTest.setView('now_playing')`, true);
-    await sleep(150);
-    mainWindow.webContents.send('open-external-file', { tracks: [multi.tracks[2]], failedCount: 0 });
-    // Wait for the replace to actually land rather than assuming it fits in
-    // 400ms. On timeout the last value is returned unchanged, so the checks
-    // below still run and still fail - only the timing assumption is gone.
-    const afterNp = await waitFor(
-      `(() => ({ view: window.__sonusTest.getView(), count: window.__sonusTest.getLibrary().length }))()`,
-      (s) => s?.count === 1,
-    );
-    check(afterNp.view === 'now_playing', `Now Playing survives a replace (${afterNp.view})`);
-    check(afterNp.count === 1, `replace still happened while in Now Playing (${afterNp.count})`);
+    // 6. Removing songs, and Edit > Undo.
+    const remove = async (i) => execO(`(async () => { const s = (ms) => new Promise(r => setTimeout(r, ms));
+      const row = document.querySelectorAll('.track-list .track-row')[${i}]; row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 200 })); await s(150);
+      [...document.querySelectorAll('.track-dropdown-item')].find(x => x.textContent.startsWith('Remove from list'))?.click(); return 0; })()`);
+    const editMenu = Menu.getApplicationMenu().items.find(i => i.label === 'Edit').submenu;
+    const undo = () => editMenu.items.find(i => i.label === 'Undo').click(null, mainWindow);
+    await execO(`window.__sonusTest.setLibrary(${JSON.stringify([libTrack, ...multi.tracks])}); window.__sonusTest.setView('library'); 0`);
+    await waitFor(`document.querySelectorAll('.track-list .track-row').length`, v => v === 4);
+    await remove(1);
+    await seeO({ lib: 'open-lib.mp3,open-b.mp3,open-c.mp3' }, 'Remove from list removes the song');
+    await remove(1);
+    await seeO({ lib: 'open-lib.mp3,open-c.mp3' }, '...and another');
+    undo();
+    await seeO({ lib: 'open-lib.mp3,open-b.mp3,open-c.mp3' }, 'Undo puts the last one back');
+    undo();
+    await seeO({ lib: 'open-lib.mp3,open-a.mp3,open-b.mp3,open-c.mp3' }, '...then the one before it, in its place');
 
-    // 7. A warm open where everything failed must not wipe the library.
-    mainWindow.webContents.send('open-external-file', { tracks: [], failedCount: 2 });
+    // 7. A warm open where everything failed changes nothing.
+    openWarm([], 2);
     await sleep(400);
-    const afterFail = await mainWindow.webContents.executeJavaScript(`
-      (() => ({ count: window.__sonusTest.getLibrary().length }))()
-    `, true);
-    check(afterFail.count === 1, `failed warm open leaves the library intact (${afterFail.count})`);
+    await seeO({ cur: 'open-c.mp3', lib: 'open-lib.mp3,open-a.mp3,open-b.mp3,open-c.mp3' }, 'a failed open leaves everything as it is');
 
     // 8. Services actions, delivered through the real flag → flush → renderer
     //    path. Start from a known 3-track library whose *first* track is the
     //    current one, so "play next" has an unambiguous insertion point.
-    mainWindow.webContents.send('open-external-file', { tracks: multi.tracks, failedCount: 0 });
-    await sleep(500);
+    const threeSongs = async () => {
+      await execO(`window.__sonusTest.setLibrary(${JSON.stringify(multi.tracks)}); 0`);
+      openWarm(multi.tracks);
+      await sleep(400);
+    };
 
     const serviceCases = [
       { flag: SERVICE_FLAG, action: 'add-to-queue', file: copyD, expectIndex: 3, label: 'add-to-queue appends' },
       { flag: SERVICE_FLAG, action: 'play-next', file: copyD, expectIndex: 1, label: 'play-next inserts after the current track' },
       // The pre-2.0 bundle's flag must still mean add-to-queue: an old bundle
       // survives until the first packaged launch updates it, and falling
-      // through to the file-open path would replace the user's library.
+      // through to the file-open path would start playing it instead.
       { flag: 'service-add-to-queue.flag', action: '', file: copyD, expectIndex: 3, label: 'legacy flag still means add-to-queue' },
     ];
 
     for (const tc of serviceCases) {
       // Reset to the same 3-track baseline before each case.
-      mainWindow.webContents.send('open-external-file', { tracks: multi.tracks, failedCount: 0 });
-      await sleep(400);
+      await threeSongs();
       await fs.writeFile(path.join(udir, tc.flag), tc.action);
       seedOpenFileBatch([tc.file]);
       await loadLibraryState();
@@ -3767,8 +3801,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     // being silently dropped just because it isn't a new row. Regression
     // guard: this used to dedupe before deciding what to queue, so an
     // already-present track never reached forcedNextQueueRef at all.
-    mainWindow.webContents.send('open-external-file', { tracks: multi.tracks, failedCount: 0 });
-    await sleep(400);
+    await threeSongs();
     await fs.writeFile(path.join(udir, SERVICE_FLAG), 'add-to-queue');
     seedOpenFileBatch([copyD]);
     await loadLibraryState();
@@ -3799,8 +3832,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const libOf = () => mainWindow.webContents.executeJavaScript(`window.__sonusTest.getLibrary().map(t => t.filePath)`, true);
 
     for (const [action, label, startIndex] of [['add-to-queue', 'Sonus - Add to Queue', 3], ['play-next', 'Sonus - Play Next', 1]]) {
-      mainWindow.webContents.send('open-external-file', { tracks: multi.tracks, failedCount: 0 });
-      await sleep(400);
+      await threeSongs();
       await fs.writeFile(path.join(udir, SERVICE_FLAG), action);
       seedOpenFileBatch([folderRoot]);
       await loadLibraryState();
@@ -3811,19 +3843,18 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
       check(lib[0] === copyA, `${label} on a folder leaves the current track first`);
     }
 
-    // Sonus - Play: no flag, a plain open - the library becomes exactly the folder's songs and plays from the first.
+    // Sonus - Play: no flag, a plain open - the folder's songs, in order.
     await fs.rm(path.join(udir, SERVICE_FLAG), { force: true });
     seedOpenFileBatch([folderRoot]);
     const playState = await loadLibraryState();
-    check(JSON.stringify(playState.tracks.map(t => t.filePath)) === JSON.stringify(inOrder),
-      `Sonus - Play on a folder replaces the library with its songs in order (${playState.tracks.length} tracks)`);
-    check(playState.autoPlay === true && playState.currentTrackPath === inOrder[0], `...and starts the first one (${playState.currentTrackPath && path.relative(folderRoot, playState.currentTrackPath)})`);
+    check(JSON.stringify(playState.opened.map(t => t.filePath)) === JSON.stringify(inOrder),
+      `Sonus - Play on a folder plays its songs in order (${playState.opened.length} tracks)`);
 
     // Files and a folder together keep the order they were given in (files by name, the folder in its slot).
     seedOpenFileBatch([folderRoot, copyD]);
     const mixedState = await loadLibraryState();
-    check(mixedState.tracks.length === 5 && mixedState.tracks.some(t => t.filePath === copyD) && mixedState.tracks.filter(t => t.filePath.startsWith(folderRoot)).length === 4,
-      `a folder and a file selected together both arrive (${mixedState.tracks.length} tracks)`);
+    check(mixedState.opened.length === 5 && mixedState.opened.some(t => t.filePath === copyD) && mixedState.opened.filter(t => t.filePath.startsWith(folderRoot)).length === 4,
+      `a folder and a file selected together both arrive (${mixedState.opened.length} tracks)`);
     await fs.rm(folderRoot, { recursive: true, force: true });
 
     await mainWindow.webContents.executeJavaScript(`window.__sonusTest.setView('library'); window.__sonusTest.setLibrary([]);`, true);
@@ -3859,8 +3890,10 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     await fs.writeFile(copy, Buffer.concat([fixtureBytes.subarray(0, audioStart), ...Array(15).fill(frames)]));
     const coverB64 = 'data:image/jpeg;base64,' + (await fs.readFile(path.join(__dirname, '..', 'scripts', 'fixture-cover.jpg'))).toString('base64');
     const [track] = await parseFilePaths([copy]); // also seeds the index entry writeTag's sync needs
+    await mainWindow.webContents.executeJavaScript(`window.__sonusTest.setLibrary([${JSON.stringify(track)}]); 0`, true); // (an opened song joins no library by itself)
     mainWindow.webContents.send('open-external-file', { tracks: [track], failedCount: 0 });
     await sleep(900);
+    await mainWindow.webContents.executeJavaScript(`window.__sonusTest.setView('library'); 0`, true);
 
     const before = await mainWindow.webContents.executeJavaScript(`
       (async () => {
@@ -3948,8 +3981,10 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const fixture = path.join(__dirname, '..', 'test-fixture.mp3');
     const [track] = await parseFilePaths([fixture]);
 
+    await mainWindow.webContents.executeJavaScript(`window.__sonusTest.setLibrary([${JSON.stringify(track)}]); 0`, true); // (an opened song joins no library by itself)
     mainWindow.webContents.send('open-external-file', { tracks: [track], failedCount: 0 });
     await sleep(900);
+    await mainWindow.webContents.executeJavaScript(`window.__sonusTest.setView('library'); 0`, true);
 
     const before = await mainWindow.webContents.executeJavaScript(`
       (async () => {
@@ -4265,6 +4300,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const [track] = await parseFilePaths([fixture]);
     mainWindow.webContents.send('open-external-file', { tracks: [track], failedCount: 0 });
     await sleep(1200);
+    await mainWindow.webContents.executeJavaScript(`window.__sonusTest.setLibrary([${JSON.stringify(track)}]); window.__sonusTest.setView('library'); document.querySelector('audio').loop = true; 0`, true);
 
     const frame = await mainWindow.webContents.executeJavaScript(`
       (async () => {

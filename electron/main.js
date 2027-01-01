@@ -53,7 +53,7 @@ let perfStarted = false;
 // folder, so whichever of the two quit last decided the other's window size and session. Its first
 // launch starts from a copy of the built app's library, index, covers and session, so it isn't
 // empty. A --user-data-dir on the command line (the throwaway e2e profile) still wins.
-const DEV_DATA_FILES = ['library.json', 'library-index.json', 'play-stats.json', 'session.json', 'strip-state.json', 'window-state.json', 'thumbs', 'Local Storage'];
+const DEV_DATA_FILES = ['library.json', 'library-index.json', 'play-stats.json', 'favourites.json', 'play-history.jsonl', 'session.json', 'strip-state.json', 'window-state.json', 'thumbs', 'Local Storage'];
 if (!app.isPackaged && !SMOKE && !PERF && !app.commandLine.hasSwitch('user-data-dir')) {
   const realDir = path.join(app.getPath('appData'), 'Sonus');
   const devDir = path.join(app.getPath('appData'), 'Sonus Dev');
@@ -112,6 +112,8 @@ function getStore() {
     store = createIndexStore({
       indexPath: path.join(app.getPath('userData'), 'library-index.json'),
       statsPath: path.join(app.getPath('userData'), 'play-stats.json'),
+      favouritesPath: path.join(app.getPath('userData'), 'favourites.json'),
+      historyPath: path.join(app.getPath('userData'), 'play-history.jsonl'),
     });
   }
   return store;
@@ -148,8 +150,8 @@ let batchSettled = null;         // resolves once the current batch stops growin
 let resolveBatchSettled = null;
 let batchActionPromise = null;   // Services flag, read (and deleted) once per batch
 // A pending batch belongs to library:load until the renderer has been served
-// its starting library - a file-open launch replaces that library wholesale, so
-// flushing it first would mean rendering a session we're about to discard.
+// its starting library - a file-open launch plays its files over that library, so
+// flushing them first would put the saved song on the player in between.
 // Without this the did-finish-load flush below steals the batch while
 // library:load is still waiting for it to settle.
 let libraryLoadServed = false;
@@ -177,7 +179,7 @@ const SERVICE_ACTION_FLAG = 'service-action.flag';
 // Written by the pre-2.0 "Add to Queue" bundle. Still honoured because the
 // installer can only update that bundle at launch: a user who triggers the old
 // Service *before* ever launching the new build would otherwise fall through to
-// the file-open path and have their library replaced. Safe to delete once every
+// the file-open path and have the files play at once. Safe to delete once every
 // install has launched at least once.
 const LEGACY_ADD_TO_QUEUE_FLAG = 'service-add-to-queue.flag';
 const SERVICE_ACTIONS = new Set(['add-to-queue', 'play-next']);
@@ -274,9 +276,9 @@ function flushOpenFiles() {
       // Services queue silently — the renderer never changes what's playing.
       mainWindow.webContents.send('service-action', { action, tracks });
     } else {
-      // Double-click / Open With: the renderer replaces its whole library with
-      // this. failedCount lets it tell "nothing to do" apart from "every file
-      // we were handed was unreadable" (which must not wipe the library).
+      // Double-click / Open With: the renderer plays them, and its library stays as it is.
+      // failedCount lets it tell "nothing to do" apart from "every file we were handed was
+      // unreadable", which it says.
       mainWindow.webContents.send('open-external-file', {
         tracks,
         failedCount: tracks.length > 0 ? 0 : paths.length,
@@ -811,7 +813,16 @@ function buildAppMenu() {
     {
       label: 'Edit',
       submenu: [
-        { role: 'undo' },
+        {
+          // The main window decides: text being typed, else the songs removed last (usePlayerCore.js).
+          // Every other window only has text.
+          label: 'Undo',
+          accelerator: 'CommandOrControl+Z',
+          click: (menuItem, window) => {
+            if (window && window === mainWindow) window.webContents.send('menu-command', 'undo');
+            else window?.webContents.undo();
+          }
+        },
         { role: 'redo' },
         { type: 'separator' },
         { role: 'cut' },
@@ -1033,7 +1044,7 @@ function buildTrack(filePath, entry) {
   const s = getStore().getStats(filePath);
   // eslint-disable-next-line no-unused-vars
   const { mtimeMs, ...meta } = entry;
-  return { ...meta, filePath, playCount: s.playCount, lastPlayed: s.lastPlayed };
+  return { ...meta, filePath, playCount: s.playCount, lastPlayed: s.lastPlayed, favourite: getStore().isFavourite(filePath) };
 }
 
 // Minimal renderable track for a path whose metadata isn't indexed yet —
@@ -1219,13 +1230,14 @@ ipcMain.handle('stats:recordPlay', async (event, filePath) => {
   await ensureStoreLoaded();
   return getStore().recordPlay(filePath);
 });
+ipcMain.handle('stats:setFavourite', async (event, filePaths, on) => {
+  await ensureStoreLoaded();
+  getStore().setFavourite(Array.isArray(filePaths) ? filePaths : [], !!on);
+});
 
-// Single arbitration point for "what library does the renderer start with".
-// A file-open launch is resolved *here* rather than by letting the renderer
-// restore the saved session and then having an open-external-file push wipe it:
-// that raced (the instant index-backed restore always won), flashed the old
-// library on screen, and kicked off a background verify over every path it was
-// about to discard.
+// Single arbitration point for what the renderer starts with: the saved library, always, and the
+// songs this launch was opened with (`opened`), if any. Both in one answer, so the saved song is
+// never put back and then pushed aside by an open-external-file arriving a moment later.
 async function loadLibraryState() {
   try {
     return await resolveInitialLibrary();
@@ -1247,19 +1259,17 @@ async function resolveInitialLibrary() {
   const notices = { libraryRecovered: libraryFile.recovered, libraryDamaged: libraryFile.damaged, libraryUnreadable: libraryFile.unreadable };
   await ensureStoreLoaded();
   let failedOpenCount = 0;
+  let openedTracks = null;
 
   const openedPaths = await takeFileOpenLaunch();
   if (openedPaths) {
     const expandedPaths = await expandOpenedPaths(openedPaths);
     const opened = await parseFilePaths(expandedPaths);
     if (opened.length > 0) {
-      // autoPlay distinguishes this from a restored session, which deliberately
-      // comes back paused at its saved position.
-      return { tracks: opened, currentTrackPath: opened[0].filePath, currentTime: 0, autoPlay: true, failedOpenCount: 0, session: readSessionSync(), ...notices };
+      openedTracks = opened;
+    } else {
+      failedOpenCount = expandedPaths.length; // all unreadable: the saved session comes back as usual
     }
-    // Every opened file was unreadable. Fall through to the saved session:
-    // replacing a working library with nothing is never the right answer.
-    failedOpenCount = expandedPaths.length;
   }
 
   try {
@@ -1271,27 +1281,33 @@ async function resolveInitialLibrary() {
     // ones), then reconcile against disk in the background — stale entries are
     // re-parsed, missing files marked, and the renderer patched via
     // 'library:updated' / 'reindex:progress' pushes.
-    const tracks = trackPaths.map(p => {
+    const fromIndex = (p) => {
       const entry = st8.getEntry(p);
       return entry ? buildTrack(p, entry) : buildPlaceholder(p);
-    });
+    };
+    const tracks = trackPaths.map(fromIndex);
+    // Songs that were playing without being in the library (opened from Finder) when it quit.
+    const session = readSessionSync();
+    const inLibrary = new Set(trackPaths);
+    const visitorPaths = openedTracks ? [] : session.visitors.filter(p => !inLibrary.has(p));
+    const visitors = visitorPaths.map(fromIndex);
 
-    if (trackPaths.length > 0) {
+    if (trackPaths.length + visitorPaths.length > 0) {
       setTimeout(() => {
-        verifyLibraryInBackground(trackPaths).catch(err => console.error('Library verify failed:', err));
+        verifyLibraryInBackground([...trackPaths, ...visitorPaths]).catch(err => console.error('Library verify failed:', err));
       }, 250);
     }
 
     // The session knows where in the song it was (library.json only saves when the song
     // changes, so its own time is the start of the song).
-    const session = readSessionSync();
     const currentTrackPath = saved?.currentTrackPath ?? null;
     const libraryTime = typeof saved?.currentTime === 'number' ? saved.currentTime : 0;
     return {
       tracks,
+      visitors,
+      opened: openedTracks,
       currentTrackPath,
       currentTime: session.currentTrackPath && session.currentTrackPath === currentTrackPath ? session.currentTime : libraryTime,
-      autoPlay: false,
       failedOpenCount,
       session,
       ...notices,
@@ -1300,7 +1316,7 @@ async function resolveInitialLibrary() {
     // The list on screen will be empty while the one on disk isn't: never save the one over the other.
     console.error('Could not put the library back:', err);
     getLibraryStore().block();
-    return { tracks: [], currentTrackPath: null, currentTime: 0, autoPlay: false, failedOpenCount, session: readSessionSync(), ...notices, libraryUnreadable: true };
+    return { tracks: [], visitors: [], opened: openedTracks, currentTrackPath: null, currentTime: 0, failedOpenCount, session: readSessionSync(), ...notices, libraryUnreadable: true };
   }
 }
 

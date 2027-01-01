@@ -63,7 +63,7 @@ describe('controlsMenuTemplate', () => {
   it('every click sends a command the renderer knows', () => {
     const send = vi.fn();
     for (const it of controlsMenuTemplate({ send })) it.click?.();
-    expect(send.mock.calls.map((c) => c[0]).sort()).toEqual([...MENU_COMMANDS].filter((c) => c !== 'add-music' && c !== 'enter-chill' && c !== 'exit-chill').sort());
+    expect(send.mock.calls.map((c) => c[0]).sort()).toEqual([...MENU_COMMANDS].filter((c) => c !== 'undo' && c !== 'add-music' && c !== 'enter-chill' && c !== 'exit-chill').sort());
   });
 
   it('keeps Space and the text-editing arrows free: Play/Pause has no accelerator, Next/Prev use Alt+Cmd', () => {

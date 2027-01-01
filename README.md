@@ -158,7 +158,7 @@ Covers (paste, drop a file, or find one online), lyrics, track and disc numbers,
 
 ### Feels right at home on your Mac
 
-- **Double-click any song** in Finder to play it in Sonus
+- **Double-click any song** in Finder to play it in Sonus, without adding it to your library
 - **Right-click songs or a whole folder** in Finder → *Sonus - Play*, *Play Next* or *Add to Queue*
 - **Media keys** and Control Centre's Now Playing, with artwork
 - **Close the window and the music keeps playing**, like any Mac music player (`⌘Q` to quit)
@@ -203,7 +203,7 @@ shasum -a 256 ~/Downloads/Sonus-1.10.1-universal.dmg
 
 ## Privacy
 
-Your music, play counts and files stay on your Mac. No accounts, no analytics, no telemetry. Sonus makes **no network requests at all when it starts**, and works fully offline.
+Your music, favourites, play counts, play history and files stay on your Mac. No accounts, no analytics, no telemetry. Sonus makes **no network requests at all when it starts**, and works fully offline.
 
 It only goes online when **you** click one of these:
 

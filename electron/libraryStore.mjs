@@ -2,7 +2,7 @@
 //   - written to a temp file and renamed over the old one: a crash or a full disk mid-write leaves
 //     the old list whole;
 //   - copied to library-backups/ once a day, and before any save that drops many songs at once
-//     (a Finder open replaces the whole list);
+//     (a big removal);
 //   - a damaged file is set aside, never written over, and the newest good backup is used instead;
 //   - a file that exists but can't be read at all blocks saving until the next launch: an empty
 //     list on screen must never become the saved one.

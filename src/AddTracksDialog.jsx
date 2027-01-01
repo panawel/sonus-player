@@ -43,7 +43,7 @@ function useWindowDrag() {
 }
 
 const options = (hasCurrentTrack) => [
-  { action: 'play', label: 'Play now', compactLabel: 'Play', hint: 'Replaces your current library', Icon: Play, primary: true },
+  { action: 'play', label: 'Play now', compactLabel: 'Play', hint: 'Adds to your library and plays', Icon: Play, primary: true },
   { action: 'play-next', label: 'Play next', compactLabel: 'Play next', hint: hasCurrentTrack ? 'Right after the current song' : 'At the top of your library', Icon: SkipForward },
   { action: 'add-to-queue', label: 'Add to queue', compactLabel: 'Add to queue', hint: 'At the end of your library', Icon: ListPlus },
 ];

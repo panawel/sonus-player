@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // The session (electron/session.mjs): how the app was, restored on the next launch.
   saveSession: (state) => ipcRenderer.send('session:save', state),
   saveSessionSync: (state) => ipcRenderer.sendSync('session:save-sync', state),
+  setFavourite: (filePaths, on) => ipcRenderer.invoke('stats:setFavourite', filePaths, on),
   recordPlay: (filePath) => ipcRenderer.invoke('stats:recordPlay', filePath),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   readClipboardImage: () => ipcRenderer.invoke('clipboard:readImage'),
