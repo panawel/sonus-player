@@ -1,4 +1,4 @@
-// The new design's own icons: heavy, rounded, filled where they can be, so they hold on a picture.
+// The new design's icons: heavy, rounded, filled where they can be, so they hold on a picture.
 const PATHS = {
   play: <path d="M7 4.6v14.8c0 1 1.1 1.6 2 1.1l11.4-7.4a1.3 1.3 0 0 0 0-2.2L9 3.5c-.9-.5-2 .1-2 1.1z" />,
   pause: <><rect x="5" y="3.5" width="5" height="17" rx="1.5" /><rect x="14" y="3.5" width="5" height="17" rx="1.5" /></>,
@@ -13,6 +13,8 @@ const PATHS = {
   more: <><circle cx="5" cy="12" r="2.3" /><circle cx="12" cy="12" r="2.3" /><circle cx="19" cy="12" r="2.3" /></>,
   search: <path d="M10.5 3a7.5 7.5 0 1 0 4.6 13.400l4.2 4.200a1.3 1.3 0 0 0 1.8-1.800l-4.2-4.200A7.5 7.5 0 0 0 10.5 3zm0 2.600a4.9 4.9 0 1 1 0 9.8 4.9 4.9 0 0 1 0-9.800z" />,
   plus: <path className="nx-line" d="M12 4.500v15M4.5 12h15" />,
+  note: <path d="M9.500 4.700v9.500a3.700 3.700 0 1 0 2.300 3.400V8.300l6.700-1.500v5.400a3.700 3.700 0 1 0 2.300 3.400V3.300c0-.8-.7-1.400-1.500-1.200l-8.300 1.400c-.9.200-1.500.5-1.500 1.200z" />,
+  grow: <path className="nx-line" d="M14 4.500h5.500V10M19 5l-6 6M10 19.500H4.500V14M5 19l6-6" />,
   close: <path className="nx-line" d="m6.5 6.5 11 11m0-11-11 11" />,
 };
 

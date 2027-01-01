@@ -10,7 +10,7 @@ Library's tracklist has extra sortable columns (Album/Year/Genre) beyond Title/l
 
 ## The new design (`src/next/`)
 
-View > New Design (`toggle-new-design`, kept in `localStorage` as `sonus.look`, `src/look.js`) swaps the whole shell. `PlayerHost` owns the switch: it loads the other shell, keeps the pages as they are in `keptSessionRef`, swaps, and gives a returning shell its pages back. A shell without `buildSession` (the new one) leaves the old one's part of `session.json` as it was, so trying the new design loses nothing. What the new design remembers (panel, volume) is in `sonus.next`.
+View > New Design (`toggle-new-design`, kept in `localStorage` as `sonus.look`, `src/look.js`) swaps the whole shell. `PlayerHost` owns the switch: it loads the other shell, keeps the pages as they are in `keptSessionRef`, swaps, and gives a returning shell its pages back. A shell without `buildSession` (the new one) leaves the old one's part of `session.json` as it was, so trying the new design loses nothing. What the new design remembers (page, lyrics, sort, row size, scrolls) is in `sonus.next` (`useSaved.js`).
 
 - `stage.js`: the picture. One WebGL2 shader draws the cover sharp in its place and melting into flowing light around it; a song change lets the cover go and forms the next. It is also the **only clock** for long motion: up to 60 frames a second while something is changing, 30 while a song plays, and nothing at all once paused and settled, hidden, or in Strip mode. `data-state` on the canvas says which (`moving`, `flowing`, `settling`, `still`).
 - **A solid window, no glass behind it.** The picture covers the whole window, so this design opens in an opaque one: under a see-through window macOS works out the shadow and the blur again for every frame, half of the graphics use. Only window creation can decide that, so main keeps the look in `userData/look.txt` (`savedLook`, `windowLook` in `main.js`, told by `menu:set-state`). Switching while running only takes the vibrancy away or gives it back; the full gain comes at the next launch. Anything see-through in this design must blur the picture, never the desktop.
@@ -18,10 +18,17 @@ View > New Design (`toggle-new-design`, kept in `localStorage` as `sonus.look`, 
 - **Words on any cover**: the shader, not a shade on top, puts a ceiling on its own light where words are (`quiet`, from the title's measured top in `stageLayout.js`; the side half for the lyrics and the list). White text on it is at least about 5.8:1, whatever the cover. Keep new text inside those areas, or add one.
 - `levels.js`: the light answers the low notes of a *copy* of the sound (`captureStream`), taken again for each song. Never route the real `<audio>` through Web Audio for this.
 - `useStage.js` / `coverImage.js`: the song's full cover (through `coverCache`), its thumbnail only if that takes over 180ms, and its strongest colour. A song without a cover gets its own soft colours, always the same.
-- `NextShell.jsx`: the page. `stageLayout.js` has the three shapes: `wide` (the words or the list beside the cover), `column` (in front of it, under 861px), `short` (the song and its buttons, at 420px or less).
-- The list is the shared `TrackList` in new clothes, with the same saved sort. The lyrics are the shared `LyricsSpotlight`.
-- The volume slider is the new design's own; leaving it gives the old design full sound back, since that has no control for it.
-- Not there yet: Home, the Library page, Start Mix, Chill Mode, its own small players and strip. Use the old design for those.
+- `NextShell.jsx`: the frame. Which page shows (`'now'` or a Library page) and the way back, what each page is given, keys, menus, messages. `stageLayout.js` has the three shapes: `wide`, `column` (under 861px), `short` (420px tall or less: always the song and its buttons).
+- **Now Playing** (`NowPlaying.jsx`): the cover whole, or its lyrics beside it (the shared `LyricsSpotlight`). Its Library button goes to the last Library page.
+- **The Library**: the sidebar (`Sidebar.jsx`, places as plain data; `places.js` makes the narrow window's menu from the same data), one page, and the player bar (`PlayerBar.jsx`). Behind it the picture is a dim light (`stageLayout({ page: true })`): text needs no shade of its own there.
+- **The list** (`SongList.jsx`, `SongRow.jsx`): every page with songs uses this one. Rules in `songs.js` (orders, columns, moving songs), all pure. It is not the old `TrackList`: that one stays the old design's.
+- **The list that plays is the one shown when Play was pressed** (a `'list'` queue). Sorting or searching later never changes it, so `visiblePathsRef` is the sorted library without the search.
+- **One `DndContext`** (`SongDrag.jsx`) above every list and the sidebar. Taking hold of a chosen song takes them all. To accept songs, be a droppable whose data has `onDrop(paths)`; putting songs between rows is the list's own, in My order only (⌥↑ and ⌥↓ do it from the keyboard).
+- A song's menu is `songMenu.js` everywhere; a later part adds its items through `more`.
+- **Shared pieces** (`src/next/ui/`): `tokens.css` (colours, type, corners, motion), `Button`, `Lines` (the song's line, the volume), `Menu`, `Picker`, `Field`, `Toast`, the glass pane (`.nx-glass`), one motion for pages (`.nx-page-in`) and one for panels (`.nx-panel-in`). They need only a root with the class `nx-ui`: no `usePlayer`, nothing from `next.css`, so a small window can use them. What stands beside every page (Up next) goes in `.nx-right`, and the page and the bar make room by themselves.
+- The volume belongs to the player (`usePlayerCore`, `sonus.volume`); the old design has no control for it and always plays at full.
+- Smoke sections: `next` (the look, Now Playing) and `library`.
+- Not there yet: the wall, albums, artists, genres, search everywhere, Start Mix, Home, Chill Mode, its own small players and strip. Use the old design for those.
 
 ## The player and its shell
 

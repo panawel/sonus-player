@@ -148,6 +148,14 @@ describe('saved in the session and put back', () => {
     expect(back.order.slice(0, QUEUE_SAVE_MAX)).toEqual(saved.order);
     expect(new Set(back.order).size).toBe(big.length);
   });
+  it('a very long list comes back around the song that plays, not as its beginning', () => {
+    const big = Array.from({ length: 20000 }, (_, i) => 'p' + i);
+    for (const [start, next] of [['p0', 'p1'], ['p12000', 'p12001'], ['p19998', 'p19999']]) {
+      const saved = queueToSaved(startQueue({ paths: big, start }));
+      expect(saved.paths).toHaveLength(QUEUE_SAVE_MAX);
+      expect(neighbour(queueFromSaved(saved), [], start, 1)).toBe(next);
+    }
+  });
   it('songs no longer in the library are dropped, and a broken entry gives no queue', () => {
     const q = startQueue({ paths: L, start: 'a' });
     const back = queueFromSaved(queueToSaved(q), { exists: (p) => p !== 'b' });

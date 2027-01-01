@@ -1,0 +1,25 @@
+import { Fragment } from 'react';
+import { useDroppable } from '@dnd-kit/core';
+import { Button } from './ui/Button.jsx';
+
+// The places, as plain data: groups of { title, items: [{ id, label, image, onDrop }] }. A narrow window
+// shows the same ones as a menu (placeItems). `onDrop(paths)`: songs can be dropped on it.
+function Place({ place, here, onGo }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `place-${place.id}`, disabled: !place.onDrop, data: { onDrop: place.onDrop } });
+  return (
+    <button ref={setNodeRef} className="nx-place" data-place={place.id} data-over={isOver || undefined} aria-current={here ? 'page' : undefined} onClick={() => onGo(place.id)}>
+      {place.image && <img src={place.image} alt="" />}<span dir="auto">{place.label}</span>
+    </button>
+  );
+}
+
+export default function Sidebar({ groups, here, onGo, onAdd }) {
+  return (
+    <nav className="nx-side nx-glass" aria-label="Library">
+      <div className="nx-places scrollable">
+        {groups.map((g, i) => <Fragment key={g.title ?? i}>{g.title && <h2>{g.title}</h2>}{g.items.map((p) => <Place key={p.id} place={p} here={p.id === here} onGo={onGo} />)}</Fragment>)}
+      </div>
+      <Button onClick={onAdd}>Add music</Button>
+    </nav>
+  );
+}

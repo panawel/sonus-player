@@ -1,0 +1,5 @@
+// The sidebar's places as a menu, for a window too narrow for the sidebar.
+export const placeItems = (groups, here, onGo, onAdd) => [
+  ...groups.flatMap((g, i) => [i > 0 && '-', ...g.items.map((p) => ({ label: p.label, checked: p.id === here, onPick: () => onGo(p.id) }))]),
+  '-', { label: 'Add music…', onPick: onAdd },
+].filter(Boolean);
