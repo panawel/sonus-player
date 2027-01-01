@@ -3,6 +3,7 @@
 //
 //   node scripts/measure-speed.mjs [path/to/Sonus.app | electron] [--songs=20000] [--launches=5]
 //   node scripts/measure-speed.mjs [same] --new-design   the new design instead (View > New Design)
+//   node scripts/measure-speed.mjs [same] --small   the small player, in a solid and a see-through window (~3 min)
 //   node scripts/measure-speed.mjs [same] --why     what the GPU is busy with while a song plays
 //
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus
@@ -22,7 +23,8 @@ const option = (name, fallback) => Number(args.find((a) => a.startsWith(`--${nam
 const target = args.find((a) => !a.startsWith('--')) || 'electron';
 const songs = option('songs', 20000);
 const launches = option('launches', 5);
-const newDesign = args.includes('--new-design');
+const small = args.includes('--small');
+const newDesign = small || args.includes('--new-design');
 const command = target === 'electron' ? [createRequire(import.meta.url)('electron'), root] : [path.join(path.resolve(target), 'Contents', 'MacOS', 'Sonus')];
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sonus-speed-'));
@@ -72,7 +74,7 @@ function launch(mode) {
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
-    const timer = setTimeout(() => child.kill('SIGKILL'), 240000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), mode === 'small' ? 420000 : 240000);
     child.on('error', reject);
     child.on('close', () => {
       clearTimeout(timer);
@@ -86,7 +88,10 @@ function launch(mode) {
 
 try {
   makeLibrary();
-  if (args.includes('--why')) {
+  if (small) {
+    await launch('launch'); // (fills the caches)
+    console.log(JSON.stringify(await launch('small'), null, 2));
+  } else if (args.includes('--why')) {
     console.log(JSON.stringify((await launch('why')).why, null, 2));
   } else {
     await launch('launch'); // the first one fills the caches: not counted

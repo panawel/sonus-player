@@ -20,6 +20,7 @@
 // The playing time is not here: it would re-render everything (playbackClock.js).
 import React, { useState, useRef } from 'react';
 import { FastAverageColor } from 'fast-average-color';
+import { useSmallFeed } from './useSmallFeed.js';
 import { playbackClock } from '../playbackClock.js';
 import { glowRgb } from '../glowColor.js';
 import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, queueToSaved, queueFromSaved } from '../playQueue.js';
@@ -1055,6 +1056,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     send();
     return playbackClock.subscribe(send);
   }, [isStripMode, currentTrack, isPlaying, duration, artworkRgb, isShuffle, repeatMode]);
+  // The new design's small player is told the same way, by a hook of its own.
+  const isSmall = useSmallFeed({ audioRef, currentTrack, isPlaying, duration, volume, isShuffle, repeatMode });
   const stripCommandsRef = useRef({});
   stripCommandsRef.current = {
     play: () => togglePlay(),
@@ -1116,7 +1119,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   return {
     audioRef, audioProps,
     shellRef, visiblePathsRef, playQueueRef, forcedNextQueueRef, libraryRef, currentTrackRef,
-    library, setLibrary, presentLibrary, currentTrack, setCurrentTrack, isPlaying, duration, artworkRgb, toast, isStripMode,
+    library, setLibrary, presentLibrary, currentTrack, setCurrentTrack, isPlaying, duration, artworkRgb, toast, isStripMode: isStripMode || isSmall, // (another window is the player: nothing to draw here)
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
     playTrack, playTrackFresh, startList, playTracksNext, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo, volume, setVolume, toggleMute,

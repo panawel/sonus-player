@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { modeBounds, NARROW_WIDTH, NARROW_HEIGHT, MINI_WIDTH, MINI_HEIGHT } from './windowModes.mjs';
+import { modeBounds, NARROW_WIDTH, NARROW_HEIGHT, MINI_WIDTH, MINI_HEIGHT, smallDefaultBounds, SMALL_SIZES, SMALL_MARGIN, SMALL_GAP } from './windowModes.mjs';
 
 const wa = { x: 0, y: 25, width: 1440, height: 875 };
 const min = [380, 180];
@@ -140,5 +140,20 @@ describe('strip mode geometry', () => {
     expect(stripCapsuleHeight(51)).toBe(40);
     expect(stripCapsuleHeight(91)).toBe(40);
     expect(stripCapsuleHeight(38)).toBe(32);
+  });
+});
+
+describe('smallDefaultBounds', () => {
+  const area = { x: 1440, y: 25, width: 1440, height: 800 };
+  it('stands in the bottom right corner of its screen', () => {
+    for (const size of Object.keys(SMALL_SIZES)) {
+      const b = smallDefaultBounds(size, area);
+      expect([b.width, b.height]).toEqual(SMALL_SIZES[size]);
+      expect([b.x + b.width, b.y + b.height]).toEqual([1440 + 1440 - SMALL_GAP, 825 - SMALL_GAP]);
+    }
+  });
+  it('a see-through window is larger by its shadow, and what shows stays in the same place', () => {
+    const solid = smallDefaultBounds('card', area), glass = smallDefaultBounds('card', area, true);
+    expect({ x: glass.x + SMALL_MARGIN, y: glass.y + SMALL_MARGIN, width: glass.width - 2 * SMALL_MARGIN, height: glass.height - 2 * SMALL_MARGIN }).toEqual(solid);
   });
 });

@@ -1,4 +1,4 @@
-// Speed measurements, started by scripts/measure-speed.mjs (`--perf=launch`, `full` or `why`, with
+// Speed measurements, started by scripts/measure-speed.mjs (`--perf=launch`, `full`, `why` or `small`, with
 // `--perf-profile=<throwaway folder>`). Runs inside the main process on that throwaway profile, prints
 // one PERF_RESULT:{...} line and exits. It measures and never judges: nothing here passes or fails on a
 // number. Unlike --smoke it leaves background throttling as users have it, because what the app does
@@ -46,7 +46,7 @@ async function memoryMb() {
   return { footprint: round(footprint, 0), workingSet, byProcess };
 }
 
-export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow }) {
+export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow, smallPlayer }) {
   const result = { mode, app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, arch: process.arch,
     platform: process.platform, os: process.getSystemVersion(), cpu: os.cpus()[0]?.model, displayHz: screen.getPrimaryDisplay().displayFrequency };
   const js = (code) => mainWindow.webContents.executeJavaScript(code, true);
@@ -75,7 +75,6 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   // frames: the page's own requestAnimationFrame, counted only when asked (asking keeps it awake)
   await js(`window.__sonusRenders = { app: 0 };
     window.__perf = {
-      drawn: () => [...document.querySelectorAll('.liquid-cover-canvas, .nx-stage')].reduce((s, c) => s + Number(c.dataset.liquidFrames || c.dataset.frames || 0), 0),
       frames: (ms, each) => new Promise((res) => {
         const d = []; let last = 0, first = 0;
         const tick = (now) => { if (!first) first = now; else d.push(now - last); last = now; each?.();
@@ -87,22 +86,26 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     }; 0`);
 
   // One state, left alone for SAMPLE_MS: CPU (100 = one core), GPU, redraws of the app, drawing.
-  const watch = async () => {
-    await js(`(() => { const a = document.querySelector('audio'); if (a && !a.paused) a.currentTime = 0; window.__sonusRenders.app = 0; window.__perf.from = window.__perf.drawn(); window.__perf.at = performance.now(); })()`);
+  // `win`: whose picture is counted (the music always plays in the main window).
+  const watch = async (win = mainWindow) => {
+    const drawnIn = () => win.webContents.executeJavaScript(`[...document.querySelectorAll('.liquid-cover-canvas, .nx-stage, .sm-stage')].reduce((s, c) => s + Number(c.dataset.liquidFrames || c.dataset.frames || 0), 0)`);
+    await js(`(() => { const a = document.querySelector('audio'); if (a && !a.paused) a.currentTime = 0; window.__sonusRenders.app = 0; window.__perf.at = performance.now(); })()`);
+    const from = await drawnIn();
     app.getAppMetrics(); // starts the CPU average
     const gpu = [];
     const end = Date.now() + SAMPLE_MS;
     while (Date.now() < end) { await sleep(1000); const g = await gpuPercent(); if (g !== null) gpu.push(g); }
     // (Electron divides by the number of cores; measured on a 12-core Mac)
     const cpu = app.getAppMetrics().map((p) => [p.type, p.cpu.percentCPUUsage * os.cpus().length]);
-    const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, drawn: window.__perf.drawn() - window.__perf.from, playing: !(document.querySelector('audio')?.paused ?? true) })`);
+    const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, playing: !(document.querySelector('audio')?.paused ?? true) })`);
+    const drawn = (await drawnIn()) - from;
     return {
       playing: page.playing,
       cpu: round(cpu.reduce((s, [, v]) => s + v, 0)),
       cpuByProcess: Object.fromEntries([...new Set(cpu.map(([t]) => t))].map((t) => [t, round(cpu.filter(([k]) => k === t).reduce((s, [, v]) => s + v, 0))])),
       gpu: gpu.length ? round(gpu.reduce((s, v) => s + v, 0) / gpu.length) : null,
       appRedrawsPerSec: round(page.app / page.s, 2),
-      backgroundFramesPerSec: round(page.drawn / page.s),
+      backgroundFramesPerSec: round(drawn / page.s),
     };
   };
   const view = async (name) => { await js(`window.__sonusTest.setView('${name}')`); await sleep(2500); };
@@ -154,6 +157,40 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       await play(true);
       out.running = await js(`[...new Set(document.getAnimations().filter((a) => a.playState === 'running').map((a) => (a.effect?.target?.className || a.effect?.target?.tagName || '?') + ': ' + (a.animationName || a.transitionProperty || 'script')))].slice(0, 12)`);
       await play(false);
+    }
+    print();
+    return;
+  }
+
+  // The small player in both kinds of window: solid (macOS's corners and shadow) and see-through (our
+  // own, rounder). Each is measured twice, in turns, so drift shows; then what the shadow and the beat cost.
+  if (mode === 'small') {
+    const noShadow = '.sm { box-shadow: none !important; }';
+    const rounds = [['solid', {}], ['glass', { glass: true }], ['solidAgain', {}], ['glassAgain', { glass: true }], ['glassNoShadow', { glass: true, css: noShadow }], ['solidNoBeat', { noBeat: true }]];
+    app.focus({ steal: true });
+    mainWindow.hide(); await sleep(1500);
+    result.idle = await watch();
+    mainWindow.show(); mainWindow.focus();
+    await view('now_playing');
+    await play(true);
+    result.bigWindow = { playing: await watch(), memoryMb: await memoryMb() };
+    result.small = {};
+    for (const [name, { glass, css, noBeat }] of rounds) {
+      const win = await smallPlayer.open({ size: 'card', glass });
+      if (css) await win.webContents.insertCSS(css);
+      await js(`window.__sonusNoBeat = ${!!noBeat}; 0`);
+      await play(true);
+      await sleep(2000);
+      const out = { shown: win.isVisible() && !mainWindow.isVisible(), playing: await watch(win) };
+      if (!css && !noBeat) {
+        out.memoryMb = await memoryMb();
+        await play(false);
+        await sleep(2000);
+        out.paused = await watch(win);
+      }
+      result.small[name] = out;
+      smallPlayer.close();
+      await sleep(1500);
     }
     print();
     return;

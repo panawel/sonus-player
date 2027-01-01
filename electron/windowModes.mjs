@@ -156,3 +156,19 @@ export function stripBoundsAt(display, windowBounds) {
 export function stripCapsuleHeight(windowHeight) {
   return clamp(windowHeight - 10, STRIP_CAPSULE_MIN_HEIGHT, STRIP_CAPSULE_MAX_HEIGHT);
 }
+
+// ── The new design's small players (smallPlayer.mjs) ──
+export const SMALL_SIZES = { card: [304, 486], square: [320, 320], compact: [400, 156] };
+export const SMALL_MARGIN = 44;  // a see-through window's empty edge, for the shadow its page draws
+export const SMALL_GAP = 24;     // the first time: this far from the screen's bottom right corner
+
+export function smallDefaultBounds(size, workArea, glass = false) {
+  const [w, h] = SMALL_SIZES[size];
+  const m = glass ? SMALL_MARGIN : 0;
+  return {
+    x: workArea.x + workArea.width - w - SMALL_GAP - m,
+    y: workArea.y + workArea.height - h - SMALL_GAP - m,
+    width: w + 2 * m,
+    height: h + 2 * m,
+  };
+}

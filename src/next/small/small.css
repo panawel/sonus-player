@@ -1,0 +1,18 @@
+/* The small players' window. Nothing here moves by itself: the picture has its own clock (stage.js). */
+html:has(.sm), body:has(.sm) { background: none; overflow: hidden; }
+.sm { position: fixed; inset: 0; overflow: hidden; background: #0b0c10; }
+/* a see-through window: rounder corners, and room around them for the shadow (SMALL_MARGIN, windowModes.mjs) */
+.sm[data-glass] { inset: 44px; border-radius: 32px; box-shadow: 0 14px 30px rgba(0, 0, 0, .42), 0 0 0 .5px rgba(0, 0, 0, .5); }
+.sm-stage, .sm-plain { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sm-plain { object-fit: cover; filter: brightness(.4); }
+
+.sm-song { position: absolute; left: 22px; right: 22px; bottom: 18px; }
+.sm-words { margin-bottom: 12px; }
+.sm-words h1 { font-size: 29px; line-height: 1.08; font-weight: 800; letter-spacing: -.028em; text-align: left; padding-bottom: 2px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.sm-words p { margin-top: 2px; font-weight: 500; color: var(--nx-text-2); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm .nx-seek { gap: 9px; }
+.sm-buttons { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 6px; }
+.sm-buttons .nx-b { width: 46px; }
+.sm-buttons .nx-b[data-play] { width: 50px; height: 50px; }
+.sm-buttons .nx-b[data-play] .nx-icon { width: 32px; height: 32px; }
+.sm-buttons :is(.nx-b--previous, .nx-b--next) .nx-icon { width: 27px; height: 27px; }

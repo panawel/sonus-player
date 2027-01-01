@@ -24,6 +24,8 @@ const render = (page) => createRoot(document.getElementById('root')).render(<Str
 
 if (isTagEditorWindow) render(<TagEditorWindow />);
 else if (isStripWindow) render(<StripApp />);
+// The new design's small player: a window of its own too (?small=card, electron/smallPlayer.mjs).
+else if (params.has('small')) import('./next/small/SmallApp.jsx').then(({ default: SmallApp }) => render(<SmallApp />));
 else {
   // The screens are loaded before anything renders: the library's restore counts on them being there.
   const look = readLook();

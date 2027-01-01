@@ -20,6 +20,7 @@ import { expandToFiles } from './folderScan.mjs';
 import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
 import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, applyMenuState } from './appMenu.mjs';
+import { createSmallPlayer } from './smallPlayer.mjs';
 import { modeBounds, stripBounds, stripDropBounds, stripBoundsAt, clampStripPosition, MINI_MIN_HEIGHT, STRIP_RESIZE_MIN_HEIGHT } from './windowModes.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -464,7 +465,7 @@ function createWindow() {
       perfStarted = true;
       const startedAt = Number(process.argv.find((a) => a.startsWith('--perf-started='))?.split('=')[1]) || Date.now();
       import('./perfTest.mjs')
-        .then(m => m.runPerf({ mode: PERF, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow: () => stripWindow }))
+        .then(m => m.runPerf({ mode: PERF, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow: () => stripWindow, smallPlayer }))
         .catch(err => { console.log('PERF_RESULT:' + JSON.stringify({ error: String(err) })); app.exit(1); });
     }
     if (SMOKE && !smokeStarted) {
@@ -817,6 +818,22 @@ function refitStripWindow() {
   const display = screen.getDisplayMatching(stripWindow.getBounds());
   stripWindow.setBounds(stripBounds(display, stripPositions?.[display.id] ?? null), false);
 }
+// The new design's small player: a window of its own, like the strip (smallPlayer.mjs).
+const smallPlayer = createSmallPlayer({
+  getMain: () => mainWindow,
+  load: (win, query) => {
+    if (app.isPackaged || SMOKE || PERF) win.loadFile(path.join(__dirname, '../dist/index.html'), { query: SMOKE || PERF ? { ...query, test: '1' } : query });
+    else win.loadURL(`http://localhost:5173?${new URLSearchParams(query)}`);
+  },
+  webPreferences: {
+    preload: path.join(__dirname, 'preload.cjs'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    webSecurity: false, // as the main window's: covers are sonus-thumb:// or data images
+    backgroundThrottling: !SMOKE,
+  },
+  throttling: !SMOKE,
+});
 ipcMain.on('window:strip-exit', () => exitStripMode());
 // The top bar's Chill tab, tapped in a narrow window (Chill mode needs a wide one): the same as
 // File > Chill Mode — fill the screen, then the page opens Now Playing in Chill mode.
