@@ -53,7 +53,7 @@ export default function NamesPage({ title, entries, all, query, onQuery, searchR
     <main className="nx-page nx-page-in" aria-label={title}>
       <PageHeader title={title} count={query.trim() ? `${entries.length.toLocaleString('en-US')} of ${all.toLocaleString('en-US')}` : all.toLocaleString('en-US')} onPlaces={onPlaces} query={query} onQuery={onQuery} searchRef={searchRef} onLeave={focus}
         onDown={(go) => { if (!entries.length) return false; focus(); if (go) act.open(0); else choose(0); return true; }} />
-      <div ref={scrollRef} className="nx-list nx-names scrollable" role="listbox" aria-label={title} tabIndex={0} aria-activedescendant={at >= 0 ? `name-${at}` : undefined}
+      <div ref={scrollRef} className="nx-list nx-names scrollable" role={entries.length ? 'listbox' : 'group'} aria-label={title} tabIndex={0} aria-activedescendant={at >= 0 ? `name-${at}` : undefined}
         onScroll={(e) => onScroll(e.currentTarget.scrollTop)} onKeyDown={onKeyDown} onPointerLeave={() => setPointed(null)}>
         {entries.length === 0 ? <p className="nx-none">{query.trim() ? `Nothing matches “${query.trim()}”` : empty}</p> : (
           <div className="nx-rows" style={{ height: virtual.getTotalSize() }}>
