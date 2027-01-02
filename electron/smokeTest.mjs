@@ -5284,6 +5284,125 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     s = await waitFor(st, v => v.sets !== '');
     check(none === '' && s.sets === 'שקט:341', `deleted, it can be brought back (${s.sets})`);
 
+    // ── its own screen: beside a Library page, and beside the song
+    const mouse = (type, at, more) => mainWindow.webContents.sendInputEvent({ type, x: at.x, y: at.y, button: 'left', clickCount: 1, ...more });
+    const key = async (keyCode, modifiers = []) => { for (const type of ['keyDown', 'keyUp']) mainWindow.webContents.sendInputEvent({ type, keyCode, modifiers }); await sleep(80); };
+    const box = (js, dy = 0) => execU(`(() => { const r = (${js}).getBoundingClientRect(); return { x: Math.round(r.left + Math.min(120, r.width / 2)), y: Math.round(r.top + r.height / 2 + ${dy}) }; })()`);
+    const click = async (js) => { const at = await box(js); mouse('mouseMove', at); mouse('mouseDown', at); mouse('mouseUp', at); await sleep(80); };
+    const carry = async (from, to, dy = 0) => { await settled(); const a = await box(from), b = await box(to, dy); mouse('mouseMove', a); mouse('mouseDown', a); for (const k of [0.1, 0.3, 0.6, 0.9, 1, 1]) { mouse('mouseMove', { x: Math.round(a.x + (b.x - a.x) * k), y: Math.round(a.y + (b.y - a.y) * k) }, { modifiers: ['leftButtonDown'] }); await sleep(60); } mouse('mouseUp', b); await sleep(100); };
+    const libRow = (n) => `[...document.querySelectorAll('.nx-page .nx-row')].find(r => r.querySelector('b').textContent === 'Up ${n}')`;
+    const upRow = (n) => `[...document.querySelectorAll('.nx-up .nx-row')].find(r => r.querySelector('b').textContent === 'Up ${n}')`;
+    const up = `(() => { const of = (part) => [...document.querySelectorAll('.nx-up .nx-row[data-part=' + part + ']')].sort((a, b) => a.ariaPosInSet - b.ariaPosInSet).map(r => r.querySelector('b').textContent.slice(3)).join(''); const s = ${st}; return { ...s, open: !!document.querySelector('.nx-up'), side: !!document.querySelector('.nx-up.nx-right'), shown: of('added') + '|' + of('list'), is: s.added + '|' + s.list, played: of('played'), note: document.querySelector('.nx-up-note')?.textContent ?? null, active: document.querySelector('.nx-up .nx-row[data-active] b')?.textContent ?? null }; })()`;
+    // (rows glide to their places: wait until two looks agree)
+    const settled = async () => { let was = ''; for (let i = 0; i < 40; i++) { const now = await execU(`[...document.querySelectorAll('.nx-up .nx-row')].map(r => Math.round(r.getBoundingClientRect().top * 2)).join()`); if (now === was) return; was = now; await sleep(70); } };
+    await act('clearUpNext');
+    await execU(`window.__sonusTest.setView('library'); 0`);
+    await sleep(500);
+    for (let i = 0; i < 3 && await execU(`!!document.querySelector('.nx-cols [data-on]')`); i++) { await execU(`document.querySelector('.nx-cols [data-on]').click(); 0`); await sleep(150); } // (My order)
+    await execU(`${libRow(1)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    await waitFor(st, v => v.cur === 1 && v.list === '2345678');
+    await execU(`document.querySelector('audio').loop = true; 0`);
+    await click(`document.querySelector('.nx-bar .nx-b--upnext')`);
+    let u = await waitFor(up, v => v.side && v.shown === '|2345678');
+    check(u.side && u.shown === '|2345678' && u.note === 'The music stops here', `Up next opens beside the page with what comes, and says how it ends (${JSON.stringify(u)})`);
+    await sleep(500);
+    await carry(libRow(3), upRow(2), -25);
+    u = await waitFor(up, v => v.added === '3');
+    check(u.is === '3|2345678', `a song from the page, let go above them all, is one you added (${u.is})`);
+    await act('removeFromUpNext', `{ added: ${p(3)} }`);
+    await waitFor(up, v => v.shown === '|2345678');
+    await carry(upRow(5), upRow(2), -25);
+    await waitFor(up, v => v.shown === '|5234678');
+    await carry(upRow(7), `document.querySelector('.nx-up-head')`, -14);
+    u = await waitFor(up, v => v.shown === '7|523468');
+    check(u.shown === '7|523468' && u.is === u.shown, `songs are carried to a new place by the mouse, also between the parts (${u.shown}, really ${u.is})`);
+    await carry(libRow(4), upRow(7), -25);
+    await waitFor(up, v => v.added === '47');
+    u = await execU(up);
+    check(u.is === '47|523468' && u.shown === u.is && u.lib === '12345678', `a song carried over from the page joins it there, and the library stays as it is (${u.is}, library ${u.lib})`);
+    await carry(upRow(4), libRow(7));
+    const over = await execU(up);
+    check(over.lib === '12345678' && over.is === u.is, `one carried out over the page changes nothing (${over.is}, library ${over.lib})`);
+    const plays = (await next()).cur;
+    check(plays === 4, `and the first one shown is the next to play (song ${plays})`);
+    await execU(`document.querySelector('audio').loop = true; 0`);
+
+    // the keyboard alone: down, move, over the edge, remove, play
+    await act('clearUpNext'); await act('moveInUpNext', `{ paths: ${p(3, 2)}, from: null, to: 'added' }`); await act('moveInUpNext', `{ paths: ${p(5, 6, 7)}, from: null, to: 'list' }`);
+    await waitFor(up, v => v.shown === '32|567');
+    await execU(`document.querySelector('.nx-up-list').focus(); 0`);
+    await key('Down'); await key('Down', ['alt']);
+    const k1 = await waitFor(up, v => v.shown === '23|567');
+    await key('Down', ['alt']);
+    const k2 = await waitFor(up, v => v.shown === '2|3567');
+    await key('Down'); await key('Delete');
+    const k3 = await waitFor(up, v => v.shown === '2|367');
+    check(k1.shown === '23|567' && k2.shown === '2|3567' && k2.active === 'Up 3' && k3.shown === '2|367' && k3.active === 'Up 6' && k3.lib === '12345678', `⌥↓ moves a song, also into the other part, and Delete takes it out of Up next only (${k1.shown}, ${k2.shown} on ${k2.active}, ${k3.shown} on ${k3.active}, library ${k3.lib})`);
+    await key('Return');
+    u = await waitFor(up, v => v.cur === 6);
+    check(u.cur === 6 && u.is === '2|7', `Return plays it, and the songs added stay (song ${u.cur}, then ${u.is})`);
+    await execU(`document.querySelector('audio').loop = true; document.querySelectorAll('.nx-up [role=tab]')[1].click(); 0`);
+    u = await waitFor(up, v => v.played.startsWith('4'));
+    await act('moveInUpNext', `{ paths: ${p(4)}, from: null, to: 'list' }`); // (in the list too: that one still comes)
+    await execU(`document.querySelector('.nx-up .nx-row').click(); 0`);
+    const again = await waitFor(up, v => v.cur === 4);
+    check(u.played.startsWith('41') && again.cur === 4 && again.is === '2|74', `Played has the last songs, newest first, and playing one leaves what comes next (${u.played}, song ${again.cur}, then ${again.is})`);
+    await execU(`document.querySelectorAll('.nx-up [role=tab]')[0].click(); document.querySelector('audio').loop = true; 0`);
+    const notes = [];
+    for (let i = 0; i < 3; i++) { menuItem('controls-repeat').click(); await sleep(150); notes.push((await execU(up)).note); }
+    check(notes.join() === 'Then the list starts again,This song repeats. Next goes on to these.,The music stops here', `its line follows Repeat (${notes.join(' / ')})`);
+
+    // ⌘D
+    const loved = async () => (await execU(st)).hearts.includes('4');
+    const wasLoved = await loved();
+    menuItem('controls-favourite').click();
+    await waitFor(st, v => v.hearts.includes('4') !== wasLoved);
+    await sleep(100);
+    const label = menuItem('controls-favourite').label;
+    check((await loved()) !== wasLoved && label === (wasLoved ? 'Add to Favourites' : 'Remove from Favourites'), `⌘D hearts the song playing, and the menu says so (${label})`);
+    menuItem('controls-favourite').click();
+
+    // every width, on both pages: inside the window, and nothing on something else
+    for (const [w, h] of [[1440, 800], [1040, 640], [1039, 640], [861, 640], [860, 640], [561, 640], [380, 640]]) {
+      mainWindow.setContentSize(w, h);
+      await waitFor(`innerWidth`, v => v === w, { timeout: 1500 });
+      for (const view of ['library', 'now']) {
+        await execU(`window.__sonusTest.setView('${view}'); 0`);
+        await sleep(60);
+        await execU(`(document.querySelector('.nx-up') ?? document.querySelector('.nx-b--upnext').click()); 0`);
+        u = await waitFor(up, v => v.open);
+        await sleep(600);
+        const page = await execU(`window.__sonusTest.getView()`);
+        const bad = await execU(`(() => { const all = [...document.querySelectorAll('.nx-bar button, .nx-now button, .nx-now input, .nx-up [role=tab], .nx-up-head button, .nx-up-head span, .nx-page > header button, .nx-page > header input, .nx-side button')].filter(e => e.checkVisibility({ visibilityProperty: true })).map(e => [e.className || e.getAttribute('aria-label') || e.textContent, e.getBoundingClientRect()]).filter(([, r]) => r.width);
+          const out = all.filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5).map(([n]) => n);
+          for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) { const a = all[i][1], b = all[k][1]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 8 && !/field|Search|^nx-who/.test(all[i][0] + all[k][0])) out.push(all[i][0] + ' on ' + all[k][0]); }
+          const l = document.querySelector('.nx-up-list').getBoundingClientRect(), n = document.querySelector('.nx-now')?.getBoundingClientRect(); if (n && l.left < n.right && l.bottom > n.top + 1) out.push('the list on the song'); return out; })()`);
+        check(u.open && bad.length === 0 && (view === 'now' ? page === 'now' : u.side === (w >= 1040)), `at ${w} wide Up next has its place from ${view} (${page}, beside: ${u.side}; ${bad.join(', ')})`);
+      }
+    }
+    mainWindow.setContentSize(1200, 760);
+
+    // 20,000 songs to come (one real file, spelled 20,000 ways, so that none is marked missing)
+    const spelled = (n) => path.dirname(files[0]) + '/' + [...Array(15).keys()].map(b => ((n >> b) & 1 ? './' : '/')).join('') + path.basename(files[0]);
+    await execU(`window.__sonusTest.setView('library'); window.__upKeep = window.__sonusTest.getLibrary(); window.__sonusTest.setLibrary(${JSON.stringify(Array.from({ length: 20000 }, (_, n) => spelled(n)))}.map((filePath, i) => ({ ...window.__upKeep[0], filePath, title: 'Many ' + i }))); 0`);
+    await waitFor(`document.querySelectorAll('.nx-page .nx-row').length`, v => v > 5);
+    if (await execU(`!!document.querySelector('.nx-up')`)) await execU(`document.querySelector('.nx-b--upnext').click(); 0`);
+    await sleep(600);
+    await execU(`document.querySelector('.nx-page .nx-row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    await waitFor(`window.__sonusTest.getQueue().paths.length`, v => v === 20000);
+    await sleep(800);
+    const opens = await execU(`new Promise(done => { const t = performance.now(); document.querySelector('.nx-b--upnext').click(); const look = () => (document.querySelector('.nx-up .nx-row') ? requestAnimationFrame(() => done({ ms: Math.round(performance.now() - t), rows: document.querySelectorAll('.nx-up .nx-row').length, says: document.querySelector('.nx-up-head span')?.textContent })) : requestAnimationFrame(look)); look(); })`);
+    metrics.upNextOpen20kMs = opens.ms;
+    check(opens.ms < 100 * SLOW && opens.rows < 40 && /^19,999 songs/.test(opens.says), `with 20,000 songs it opens in a tenth of a second, drawing only what is in sight (${JSON.stringify(opens)})`);
+    await execU(`document.querySelector('.nx-b--upnext').click(); window.__sonusTest.setLibrary(window.__upKeep); 0`);
+    await waitFor(`window.__sonusTest.getLibrary().length`, v => v === 8);
+    await sleep(300);
+    await execU(`${libRow(1)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    await waitFor(st, v => v.cur === 1 && v.list === '2345678');
+    await act('clearUpNext');
+    await act('moveInUpNext', `{ paths: ${p(2, 3, 6, 7)}, from: null, to: 'list' }`);
+    await act('playNext', p(8, 4));
+
     // a relaunch, shuffled, in the middle of an added song that is in the list too: the same songs come next
     await act('moveInUpNext', `{ paths: ${p(8)}, from: null, to: 'list' }`);
     menuItem('controls-shuffle').click();

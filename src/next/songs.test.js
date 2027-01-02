@@ -73,10 +73,10 @@ describe('the song menu', () => {
   const on = Object.fromEntries(['playNext', 'addToLibrary', 'favourite', 'show', 'editTags', 'reveal', 'youtube', 'remove'].map((k) => [k, vi.fn()]));
   const labels = (o) => songMenu({ on, ...o }).filter((x) => x !== '-').map((x) => x.label);
   it('one song in a list has everything', () => {
-    expect(labels({ songs: [s('a.mp3')], inList: true })).toEqual(['Play next', 'Add to Favourites', 'Edit tags…', 'Show in Finder', 'Search in YouTube', 'Remove from library']);
+    expect(labels({ songs: [s('a.mp3')], inList: true })).toEqual(['Play next', 'Add to Up next', 'Add to Favourites', 'Edit tags…', 'Show in Finder', 'Search in YouTube', 'Remove from library']);
   });
   it('many songs: what makes sense for many', () => {
-    expect(labels({ songs: lib, inList: true })).toEqual(['Play 5 songs next', 'Add to Favourites', 'Remove 5 songs from library']);
+    expect(labels({ songs: lib, inList: true })).toEqual(['Play 5 songs next', 'Add 5 songs to Up next', 'Add to Favourites', 'Remove 5 songs from library']);
   });
   it('tags can be edited only where Sonus can write them', () => {
     const edit = (f) => songMenu({ on, songs: [s(f)], inList: true }).find((x) => x.label === 'Edit tags…').disabled;

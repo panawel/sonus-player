@@ -37,7 +37,8 @@ export function moveSongs(s, { paths, from = null, to, before = null, current = 
     if (from === 'list') queue = removeFrom(queue, paths);
   } else {
     queue = moveIn(queue ?? startQueue({ paths: current ? [current] : [], start: current }), paths, before);
-    if (from === 'added') added = without(added, paths);
+    // (the list can't have the song it is at once more: that one stays where it was)
+    if (from === 'added') added = without(added, paths.filter((p) => p !== queue.at));
   }
   return { queue, added };
 }

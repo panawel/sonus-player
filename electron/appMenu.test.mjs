@@ -105,7 +105,7 @@ describe('applyMenuState', () => {
 
   it('starts with nothing loaded: track-dependent items disabled', () => {
     const m = make();
-    for (const id of ['controls-next', 'controls-previous', 'controls-go-to-current']) {
+    for (const id of ['controls-next', 'controls-previous', 'controls-favourite', 'controls-go-to-current']) {
       expect(m.items.get(id).enabled).toBe(false);
     }
   });
@@ -114,7 +114,7 @@ describe('applyMenuState', () => {
     const m = make();
     applyMenuState(m, { hasTrack: true, isPlaying: true, isShuffle: false, repeatMode: 'off' });
     expect(m.items.get('controls-play-pause').label).toBe('Pause');
-    for (const id of ['controls-next', 'controls-previous', 'controls-go-to-current']) {
+    for (const id of ['controls-next', 'controls-previous', 'controls-favourite', 'controls-go-to-current']) {
       expect(m.items.get(id).enabled).toBe(true);
     }
   });
