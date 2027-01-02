@@ -181,6 +181,35 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
   .nx-bar :is(.nx-volume, .nx-b--shuffle, .nx-b--repeat) { display: none; }
 }
 
+/* ── the wall: the covers are drawn by wall.js, this is what stands over them ─ */
+.nx-wall { position: absolute; inset: 0; }
+.nx[data-page=wall] :is(.nx-side, .nx-bar, .nx-right) { z-index: 1; } /* (the covers go on behind them) */
+.nx-wall-room { position: absolute; inset: 0; outline: 0; touch-action: none; overflow: hidden; }
+.nx-hidden-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.nx-tag { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 6px; height: 50px; padding: 0 5px 0 12px; border-radius: 14px; background: rgba(12, 12, 16, .8); pointer-events: none; }
+.nx-tag > div { flex: 1; min-width: 0; text-align: left; }
+.nx-tag b, .nx-tag span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; line-height: 1.3; }
+.nx-tag b { font-size: 14.5px; font-weight: 650; }
+.nx-tag span { font-size: 12.5px; color: var(--nx-text-2); }
+.nx-tag .nx-b { pointer-events: auto; width: 34px; height: 40px; border-radius: 11px; background: rgba(255, 255, 255, .14); }
+.nx-tag .nx-b:hover { background: rgba(255, 255, 255, .28); }
+.nx-tag .nx-icon { width: 17px; height: 17px; }
+:root[data-kbd-nav] .nx-wall:has(.nx-wall-room:focus-visible) .nx-tag { box-shadow: 0 0 0 2.5px #fff; }
+.nx-wallbar { position: absolute; left: calc(var(--nx-gap) * 2 + var(--nx-side)); right: calc(var(--nx-right-used, 0px) + var(--nx-gap)); top: var(--nx-gap); height: 54px; padding: 0 8px; display: flex; align-items: center; gap: 12px; animation: nx-fade var(--nx-slow) both; }
+.nx-wallbar .nx-field { width: 210px; flex: 0 1 210px; }
+.nx-wallbar h1 .nx-drop { margin-left: 0; }
+.nx-ruler { flex: 1; min-width: 0; position: relative; height: 44px; margin: 0 22px 0 14px; touch-action: none; border-radius: 8px; }
+.nx-ruler-none { flex: 1; }
+.nx-ruler::before { content: ""; position: absolute; left: 0; right: 0; bottom: 9px; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, .26); }
+.nx-ruler i { position: absolute; left: var(--at, 0%); bottom: 5px; width: 26px; height: 11px; margin-left: -13px; border-radius: 6px; background: #fff; }
+.nx-ruler span { position: absolute; top: 5px; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--nx-text-2); white-space: nowrap; pointer-events: none; }
+.nx[data-page=wall] .nx-bar { max-width: 780px; margin-inline: auto; }
+.nx-wall-none { position: absolute; left: calc(var(--nx-gap) * 2 + var(--nx-side)); right: 0; top: 45%; text-align: center; font-size: 17px; font-weight: 600; pointer-events: none; }
+.nx[data-kind=column] .nx-wallbar { left: var(--nx-gap); padding-left: 80px; }
+.nx[data-kind=column] :is(.nx-ruler, .nx-wallbar .nx-drop--sort) { display: none; }
+.nx[data-kind=column] .nx-wallbar .nx-field { margin-left: auto; flex: 0 1 260px; }
+.nx[data-kind=column] .nx-wall-none { left: 0; }
+
 /* the place at the right, for what stands beside every page */
 .nx-right { position: absolute; right: var(--nx-gap); top: var(--nx-gap); bottom: var(--nx-gap); width: var(--nx-right); overflow: hidden; }
 .nx:has(.nx-right) { --nx-right-used: calc(var(--nx-right) + var(--nx-gap)); }

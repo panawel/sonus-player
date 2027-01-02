@@ -55,7 +55,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'library', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'library', 'wall', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -4924,6 +4924,111 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   }
 
   // ── The new design's Library: the sidebar, the list, the player bar ──────────────────────
+  // ── The wall of covers (src/next/wall.js). Drawn by the graphics card: its canvas says what it did
+  // (data-frames, data-covers), the cover pointed at is named for screen readers, and that is what is read here.
+  if (wants('wall')) try {
+    const execW = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+    const ALBUMS = 400, source = path.join(app.getPath('userData'), 'smoke-wall.mp3');
+    await fs.copyFile(path.join(__dirname, '..', 'test-fixture.mp3'), source);
+    const files = Array.from({ length: ALBUMS * 2 }, (_, n) => path.join(app.getPath('userData'), `smoke-wall-${String(n).padStart(3, '0')}.mp3`));
+    for (const f of files) await fs.link(source, f);
+    const one = (await parseFilePaths(files.slice(0, 1)))[0];
+    const three = (n) => String(n).padStart(3, '0');
+    // (two songs each, the second first in the library; album 000 was added last, so it stands first)
+    const parsed = files.map((filePath, n) => { const a = n >> 1; return { ...one, filePath, title: `Song ${three(a)} ${n % 2 ? 'one' : 'two'}`, trackNumber: n % 2 ? '1' : '2', artist: `Artist ${a % 30}`, albumArtist: '', album: `Album ${three(a)}`, dateAdded: 1e12 - a * 1e8 }; });
+    mainWindow.setContentSize(900, 600);
+    if (await execW(`window.__sonusTest.getSession().isShuffle`)) menuItem('controls-shuffle').click();
+    await execW(`localStorage.removeItem('sonus.next'); 0`);
+    if (!await execW(`!!document.querySelector('.nx')`)) menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v === 'new');
+    await execW(`window.__sonusTest.setLibrary(${JSON.stringify(parsed)}); window.__sonusTest.setView('wall'); 0`);
+    const st = `(() => { const a = document.querySelector('audio'), nx = document.querySelector('.nx'), c = document.querySelector('.nx-stage'); return { page: nx?.dataset.page, state: c.dataset.state, frames: Number(c.dataset.frames), covers: c.dataset.covers === undefined ? null : Number(c.dataset.covers),
+      at: document.querySelector('#nx-wall-at')?.getAttribute('aria-label')?.slice(0, 9) ?? null, of: Number(document.querySelector('.nx-wall-room')?.getAttribute('aria-label').replace(/\\D/g, '') || 0), line: Number(document.querySelector('.nx-ruler')?.getAttribute('aria-valuenow') ?? -1), cur: a ? Number((a.src.match(/smoke-wall-(\\d{3})/) || [])[1]) : null, query: document.querySelector('.nx-field input')?.value, menu: !!document.querySelector('.nx-menu') }; })()`;
+    const key = async (keyCode, modifiers = []) => { for (const type of ['keyDown', ...(keyCode.length === 1 && !modifiers.length ? ['char'] : []), 'keyUp']) mainWindow.webContents.sendInputEvent({ type, keyCode, modifiers }); await sleep(80); };
+    const mouse = (type, p, more) => mainWindow.webContents.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'left', clickCount: 1, ...more });
+    const still = { timeout: 45000 * SLOW };
+    let s = await waitFor(st, v => v.page === 'wall' && v.covers > 20 && v.state === 'still', still);
+    check(s.page === 'wall' && s.of === ALBUMS && s.covers > 20 && s.covers <= 120, `the wall has one cover for each album, and only those around the view are on the graphics card (${s.of} albums, ${s.covers} covers)`);
+    await sleep(700);
+    const later = await execW(st);
+    check(s.state === 'still' && later.frames === s.frames, `at rest, with nothing playing, nothing is drawn (${later.frames - s.frames} frames)`);
+
+    // pointing, and the way to a cover by pointer
+    const middle = { x: 570, y: 280 };
+    mouse('mouseMove', { x: middle.x - 4, y: middle.y }); mouse('mouseMove', middle);
+    s = await waitFor(st, v => !!v.at && v.state === 'still', still);
+    check(/^Album \d{3}$/.test(s.at), `the cover pointed at is named (${s.at})`);
+    const pointed = Number(s.at.slice(6));
+    mouse('mouseDown', middle); mouse('mouseUp', middle);
+    s = await waitFor(st, v => v.page === 'now' && v.cur !== null, still);
+    check(s.page === 'now' && s.cur === pointed * 2 + 1, `a click plays that album from its first song (album ${pointed}, file ${s.cur})`);
+    const queue = await execW(`window.__sonusTest.getQueue().paths.length`);
+    check(queue === 2, `and the album is the list that plays (${queue} songs)`);
+    s = await waitFor(st, v => v.covers === null, still);
+    check(s.covers === null, `once the wall is left its covers are given back (${s.covers})`);
+    await execW(`document.querySelector('audio').pause(); 0`);
+
+    // moving it, and coming back to the same place
+    await execW(`document.querySelector('[aria-label=Library]').click(); 0`);
+    await waitFor(st, v => v.page === 'wall' && v.covers > 20, still);
+    mouse('mouseMove', { x: 800, y: 400 });
+    for (let i = 0; i < 12; i++) { mainWindow.webContents.sendInputEvent({ type: 'mouseWheel', x: 570, y: 280, deltaX: 0, deltaY: -400, canScroll: true }); await sleep(20); }
+    const moved = await waitFor(st, v => v.line > 10 && v.state === 'still', still);
+    check(moved.line > 10 && moved.covers <= 120, `the wheel moves along the wall (${moved.line}% of the way, ${moved.covers} covers held)`);
+    await sleep(400);
+    const songs = await execW(`(() => { const r = document.querySelector('[data-place=songs]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    mouse('mouseMove', songs); mouse('mouseDown', songs); mouse('mouseUp', songs);
+    s = await waitFor(st, v => v.page === 'songs');
+    check(s.page === 'songs', `the sidebar is in front of the covers: a click on it opens its page (${s.page})`);
+    await key('[', ['meta']);
+    s = await waitFor(st, v => v.page === 'wall' && v.line === moved.line, still);
+    check(s.page === 'wall' && s.line === moved.line, `and back is the same place on the wall (${s.line}%, was ${moved.line}%)`);
+
+    // keys
+    await execW(`document.querySelector('.nx-wall-room').focus(); 0`);
+    await key('Home'); s = await waitFor(st, v => v.at === 'Album 000');
+    for (const k of ['Right', 'Down', 'Down', 'Down', 'Down', 'Down']) await key(k);
+    s = await waitFor(st, v => v.at === 'Album 009' && v.state === 'still', still);
+    check(s.at === 'Album 009', `the arrows go from cover to cover, and stop at the last row (${s.at})`);
+    const tag = await execW(`(() => { const t = document.querySelector('.nx-tag').getBoundingClientRect(), b = document.querySelector('.nx-bar').getBoundingClientRect(); return { bottom: Math.round(t.bottom), bar: Math.round(b.top) }; })()`); // (16px above the bar is where the tag is held back, over a cover that the bar hides)
+    check(tag.bottom < tag.bar - 18, `the last row comes up clear of the player bar (${JSON.stringify(tag)})`);
+    await key('End'); s = await waitFor(st, v => v.at === `Album ${ALBUMS - 1}` && v.line === 100 && v.state === 'still', still);
+    check(s.at === `Album ${ALBUMS - 1}` && s.line === 100, `End is the last cover (${s.at}, ${s.line}%)`);
+
+    // searching deals only what matches; Escape gives the wall back where it was
+    for (const c of '037') await key(c);
+    s = await waitFor(st, v => v.of === 1);
+    check(s.query === '037' && s.of === 1, `typing finds an album ("${s.query}", ${s.of} cover)`);
+    await key('Escape');
+    s = await waitFor(st, v => v.of === ALBUMS && v.line === 100, still);
+    check(s.of === ALBUMS && s.line === 100, `and Escape brings the wall back to where it was (${s.of}, ${s.line}%)`);
+
+    // the graphics card may lose everything: the wall comes back by itself
+    // (the covers' edges are the only strong contrast there, so that is what is measured)
+    const seen = async () => { const shot = await mainWindow.webContents.capturePage({ x: 330, y: 110, width: 400, height: 200 }), d = shot.toBitmap(); let sum = 0, sq = 0; const n = d.length / 4; for (let i = 0; i < d.length; i += 4) { sum += d[i + 1]; sq += d[i + 1] ** 2; } return Math.sqrt(sq / n - (sum / n) ** 2); };
+    const seenBefore = await seen();
+    await execW(`(() => { const x = document.querySelector('.nx-stage').getContext('webgl2').getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 200); })()`);
+    await sleep(600);
+    s = await waitFor(st, v => v.covers > 20 && v.state === 'still', still);
+    const after = await seen();
+    check(s.covers > 20 && after > seenBefore * 0.9, `covers lost by the graphics card are loaded again (${s.covers}, contrast ${seenBefore.toFixed(1)} then ${after.toFixed(1)})`);
+    for (const [w, h] of [[861, 640], [860, 640], [561, 640], [380, 640]]) {
+      mainWindow.setContentSize(w, h);
+      await waitFor(`innerWidth`, v => v === w, { timeout: 1500 });
+      await sleep(400);
+      const bad = await execW(`(() => { const all = [...document.querySelectorAll('.nx-wallbar > *, .nx-bar button')].filter(e => e.checkVisibility()).map(e => [e.className || e.tagName, e.getBoundingClientRect()]).filter(([, r]) => r.width); const out = all.filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5).map(([n]) => n); const top = all.filter(([, r]) => r.top < 70); for (let i = 1; i < top.length; i++) if (top[i][1].left < top[i - 1][1].right - 1) out.push(top[i][0] + ' on ' + top[i - 1][0]); return out; })()`);
+      check(bad.length === 0, `at ${w}x${h} the bar over the wall fits (${bad.join(', ')})`);
+    }
+    mainWindow.setContentSize(1200, 760);
+    await execW(`window.__sonusTest.setView('library'); window.__sonusTest.setLibrary([]); 0`);
+    menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v !== 'new');
+    for (const f of [source, ...files]) await fs.rm(f, { force: true });
+  } catch (err) {
+    failures.push('wall: ' + String(err?.stack || err));
+  }
+
   if (wants('library')) try {
     const execL = (c) => mainWindow.webContents.executeJavaScript(c, true);
     const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
@@ -5046,7 +5151,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     }
     await execL(`document.querySelector('h1 .nx-drop').click(); 0`);
     const places = await waitFor(`[...document.querySelectorAll('.nx-menu button')].map(b => b.textContent).join(', ')`, v => !!v);
-    check(places === 'Songs, Favourites, Add music…', `in a narrow window the page's name is the menu of places (${places})`);
+    check(/^(Wall, )?Songs, Favourites, Add music…$/.test(places), `in a narrow window the page's name is the menu of places (${places})`);
     await key('Escape');
     mainWindow.setContentSize(1200, 760);
     await sleep(300);

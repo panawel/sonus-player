@@ -66,6 +66,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   let time = 20, flow = 0, energy = 0, key = [0.16, 0.17, 0.2], keyTo = key;
   let last = 0, timer = 0, raf = 0;
   let pw = 0, ph = 0, scale = 1;
+  let pass = null, vao = null; // pass: one more drawing on top (the wall), on this same clock
 
   const init = () => {
     gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false });
@@ -83,7 +84,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     }
     loc = {};
     for (const n of ['R', 'W', 'T', 'D', 'mixv', 'focus', 'en', 'bell', 'la', 'lb', 'A', 'key', 'quiet', 'a', 'b']) loc[n] = gl.getUniformLocation(prog, n);
-    gl.bindVertexArray(gl.createVertexArray());
+    vao = gl.createVertexArray();
     return true;
   };
 
@@ -129,25 +130,35 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     if (key.some((x, i) => x !== keyTo[i])) settled = false;
 
     const s = (k) => springs[k].x;
-    gl.viewport(0, 0, pw, ph);
-    gl.useProgram(prog);
-    gl.uniform2f(loc.R, pw, ph);
-    gl.uniform2f(loc.W, pw / scale, ph / scale);
-    gl.uniform1f(loc.D, scale);
-    gl.uniform1f(loc.T, time);
-    gl.uniform1f(loc.mixv, covers.a && covers.b ? mix : covers.b ? 1 : 0);
-    gl.uniform1f(loc.focus, s('focus'));
-    gl.uniform1f(loc.en, energy);
-    gl.uniform1f(loc.bell, calm || !covers.a ? 0 : s('focus') * Math.sin(Math.PI * mix) * 0.8);
-    gl.uniform3f(loc.A, s('ax'), s('ay'), s('as') * (1 + 0.006 * energy));
-    gl.uniform4f(loc.quiet, s('q0'), s('q1'), s('q2'), s('q3'));
-    gl.uniform3f(loc.key, ...key);
-    gl.uniform1f(loc.la, (covers.a ?? covers.b)?.offset ?? 0);
-    gl.uniform1f(loc.lb, covers.b?.offset ?? 0);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, (covers.a ?? covers.b)?.tex ?? null);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, covers.b?.tex ?? null);
-    gl.uniform1i(loc.a, 0); gl.uniform1i(loc.b, 1);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // (at any size: the wall's glass is made from a small copy)
+    const base = (w, h) => {
+      gl.viewport(0, 0, w, h);
+      gl.bindVertexArray(vao);
+      gl.useProgram(prog);
+      gl.uniform2f(loc.R, w, h);
+      gl.uniform2f(loc.W, pw / scale, ph / scale);
+      gl.uniform1f(loc.D, scale * w / pw);
+      gl.uniform1f(loc.T, time);
+      gl.uniform1f(loc.mixv, covers.a && covers.b ? mix : covers.b ? 1 : 0);
+      gl.uniform1f(loc.focus, s('focus'));
+      gl.uniform1f(loc.en, energy);
+      gl.uniform1f(loc.bell, calm || !covers.a ? 0 : s('focus') * Math.sin(Math.PI * mix) * 0.8);
+      gl.uniform3f(loc.A, s('ax'), s('ay'), s('as') * (1 + 0.006 * energy));
+      gl.uniform4f(loc.quiet, s('q0'), s('q1'), s('q2'), s('q3'));
+      gl.uniform3f(loc.key, ...key);
+      gl.uniform1f(loc.la, (covers.a ?? covers.b)?.offset ?? 0);
+      gl.uniform1f(loc.lb, covers.b?.offset ?? 0);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, (covers.a ?? covers.b)?.tex ?? null);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, covers.b?.tex ?? null);
+      gl.uniform1i(loc.a, 0); gl.uniform1i(loc.b, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    base(pw, ph);
+    if (pass) {
+      if (pass.draw({ gl, dt, pw, ph, base })) settled = false;
+      canvas.dataset.covers = String(pass.held);
+      if (pass.done) { pass = null; delete canvas.dataset.covers; }
+    }
     canvas.dataset.frames = String(Number(canvas.dataset.frames || 0) + 1);
     canvas.dataset.energy = energy.toFixed(2);
     return !settled;
@@ -176,7 +187,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   };
 
   const onVisible = () => { last = 0; wake(); };
-  const onLost = (e) => { e.preventDefault(); lost = true; };
+  const onLost = (e) => { e.preventDefault(); lost = true; pass?.lost(); };
   const onRestored = () => {
     lost = !init();
     covers.a = null; covers.b = null; mix = 1;
@@ -218,6 +229,17 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
       if (awake()) draw(0); // in the same frame: a resized canvas is empty until it is drawn
       wake();
     },
+    /** One more drawing after the picture (wall.js), or null. It says when it is done, and lets go by itself. */
+    setPass(next) { if (pass && pass !== next) pass.destroy(); pass = next; next?.attach(wake); wake(); },
+    /** The next picture starts as a square here (its middle and half its side) and grows into its place. */
+    growFrom({ x, y, s: half }) {
+      if (calm) return;
+      for (const [k, v] of [['ax', x], ['ay', y], ['as', half], ['focus', 1]]) springs[k] = { x: v, v: 0 };
+      if (covers.a) { drop(covers.a); covers.a = null; }
+      mix = 1;
+      wake();
+    },
+    get cover() { return covers.b?.key ?? null; },
     setPlaying(on) { if (playing !== on) { playing = on; wake(); } },
     setActive(on) { if (active !== on) { active = on; last = 0; wake(); } },
     destroy() {
@@ -226,6 +248,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
       document.removeEventListener('visibilitychange', onVisible);
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
+      pass?.destroy(); pass = null;
       drop(covers.a); drop(covers.b);
     },
   };

@@ -179,6 +179,25 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     pageHeap: round(await js('performance.memory.usedJSHeapSize') / 1048576, 0),
     mainHeap: round(process.memoryUsage().heapUsed / 1048576, 0),
   };
+  // The new design's wall of covers: at rest, moving, and what it takes and gives back.
+  if (await js(`!!document.querySelector('.nx')`)) {
+    await view('wall');
+    await sleep(2000); // (its covers are in)
+    states.wallPlaying = await watch();
+    result.wallMemoryMb = await memoryMb();
+    result.wallMoving = await js(`(() => { const el = document.querySelector('.nx-wall-room'); let n = 0; return window.__perf.frames(5000, () => { el.dispatchEvent(new WheelEvent('wheel', { deltaX: n++ < 300 ? 40 : -40 })); }); })()`);
+    const drawn = await js('window.__perf.drawn()');
+    await js(`(() => { const el = document.querySelector('.nx-wall-room'); window.__push = setInterval(() => el.dispatchEvent(new WheelEvent('wheel', { deltaX: 60 })), 16); })()`);
+    await sleep(4000);
+    await js('clearInterval(window.__push)');
+    result.wallDrawsPerSec = round((await js('window.__perf.drawn()') - drawn) / 4);
+    await play(false);
+    states.wallPaused = await watch();
+    await play(true);
+    await view('now_playing');
+    await sleep(3000);
+    result.memoryAfterWallMb = await memoryMb();
+  }
   await play(false);
   states.nowPlayingPaused = await watch();
   await play(true);
