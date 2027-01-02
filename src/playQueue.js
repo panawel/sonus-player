@@ -1,5 +1,5 @@
 // What's playing: the list a song was started from, and the order it plays in. Pure functions on
-// file paths (no React, no tracks), unit-tested in playQueue.test.js; App.jsx keeps one queue.
+// file paths (no React, no tracks), unit-tested in playQueue.test.js; the player keeps one queue.
 //
 // A queue is { kind, paths, order, at }:
 //   kind  'library' — the Library: the list is whatever it shows right now (its sort and search),
@@ -11,7 +11,10 @@
 //   at    the last song of this list that played: where to carry on from when the song playing
 //         isn't in it (a "Play Next" song, or one the Library's search no longer shows).
 //
-// "Play Next" songs are not part of a queue: App.jsx plays them first, then the queue continues.
+// Songs the user added ("Play next", "Add to Up next") are not part of a queue: they are a list of
+// their own, played first; then the queue goes on from `at`, which they never move. The two together
+// are "Up next" (player/upNextStore.js). The new design only ever has 'list' queues: what plays next
+// is fixed when Play is pressed, and only the user changes it (moveIn, removeFrom, clearUpcoming).
 
 /** A shuffled copy (Fisher–Yates). */
 export function shuffled(list, rand = Math.random) {
@@ -127,33 +130,107 @@ export function withAdded(q, added, current, rand = Math.random) {
   return next;
 }
 
-/** How many songs of a queue the session keeps (a 20,000-song Library shuffle keeps what's next). */
-export const QUEUE_SAVE_MAX = 5000;
+/**
+ * `list` with `paths` put, in the order given, before `before` (null, or a song that isn't there: at
+ * the end). Songs that were in it move; none is ever in it twice. The same list if nothing changes.
+ */
+export function putBefore(list, paths, before = null) {
+  const moving = new Set(paths);
+  let at = before === null ? -1 : list.indexOf(before);
+  while (at >= 0 && at < list.length && moving.has(list[at])) at++; // dropped on one of themselves: before the next that stays
+  const head = (at < 0 ? list : list.slice(0, at)).filter((p) => !moving.has(p));
+  const tail = at < 0 ? [] : list.slice(at).filter((p) => !moving.has(p));
+  const next = [...head, ...moving, ...tail];
+  return next.length === list.length && next.every((p, i) => p === list[i]) ? list : next;
+}
 
-/** The queue as the session saves it: a list's songs, and the shuffled order from where it is. */
-export function queueToSaved(q) {
-  if (!q) return null;
-  let order = null;
-  // A very long list keeps the part around where it is (mostly what is still to come), never just
-  // its beginning: a song picked far down would otherwise come back without its list.
-  const from = q.kind === 'list' ? Math.max(0, Math.min(q.paths.indexOf(q.at) - 500, q.paths.length - QUEUE_SAVE_MAX)) : 0;
-  if (q.order) {
-    const i = Math.max(0, q.order.indexOf(q.at));
-    order = q.order.slice(i, i + QUEUE_SAVE_MAX);
+/** The Library's live list made a fixed one, as it is now. (A 'list' is one already.) */
+export function fixedQueue(q, livePaths) {
+  return q?.kind === 'library' ? { ...q, kind: 'list', paths: livePaths.slice() } : q;
+}
+
+/** What is still to come in a queue, in the order it will play: the first `limit` songs after its place. */
+export function upcoming(q, { limit = Infinity, playable = () => true, livePaths = [] } = {}) {
+  if (!q) return [];
+  const seq = queueSequence(q, livePaths);
+  const out = [];
+  for (let i = seq.indexOf(q.at) + 1; i < seq.length && out.length < limit; i++) if (playable(seq[i])) out.push(seq[i]);
+  return out;
+}
+
+// The order that plays, changed: the shuffled one while there is one (turned off, the list's own order
+// is back as it was), else the list's own.
+const withSequence = (q, seq) => (q.order ? { ...q, order: seq } : { ...q, paths: seq });
+
+/**
+ * Songs moved among those to come, or put there from elsewhere, before `before` (null: at the end).
+ * Songs already in the list keep the order they have among themselves. The queue's own place stays.
+ */
+export function moveIn(q, paths, before = null) {
+  if (!q) return q;
+  const seq = queueSequence(q);
+  const moving = new Set(paths);
+  moving.delete(q.at);
+  if (!moving.size) return q;
+  // (at the place itself means right after it: nothing can be put among the songs already played)
+  const i = before === null ? -1 : seq.indexOf(before);
+  if (i >= 0 && i <= seq.indexOf(q.at)) before = seq[seq.indexOf(q.at) + 1] ?? null;
+  const inside = seq.filter((p) => moving.has(p));
+  const have = new Set(inside);
+  const fresh = [...moving].filter((p) => !have.has(p));
+  const moved = putBefore(seq, [...inside, ...fresh], before);
+  if (moved === seq) return q;
+  const next = withSequence(q, moved);
+  // a song new to a shuffled list must not vanish when Shuffle goes off
+  return q.order && fresh.length ? { ...next, paths: putBefore(q.paths, fresh.filter((p) => !q.paths.includes(p))) } : next;
+}
+
+/** Songs taken out of the queue (never the one it is at). */
+export function removeFrom(q, paths) {
+  if (!q) return q;
+  const going = new Set(paths);
+  going.delete(q.at);
+  const keep = (list) => (list?.some((p) => going.has(p)) ? list.filter((p) => !going.has(p)) : list);
+  const next = { ...q, paths: keep(q.paths), order: keep(q.order) };
+  return next.paths === q.paths && next.order === q.order ? q : next;
+}
+
+/**
+ * An edit of Up next taken back. `before` and `after` are { queue, added } around that edit, `now` is
+ * what it is today: songs have played since, Shuffle may have been pressed, another list may be on.
+ * The place in the list is never taken back, songs that have played since don't return, and a list
+ * that was replaced stays replaced.
+ */
+export function undoUpNext(now, before, after, rand = Math.random) {
+  const here = new Set(now.added), then = new Set(after.added), was = new Set(before.added);
+  const played = (p) => then.has(p) && !here.has(p);
+  const added = [...now.added.filter((p) => !then.has(p) && !was.has(p)), ...before.added.filter((p) => !played(p))];
+  let queue = now.queue;
+  if (queue && before.queue && queue.paths === after.queue?.paths && (before.queue.paths !== after.queue.paths || before.queue.order !== after.queue.order)) {
+    const paths = before.queue.paths;
+    let order = queue.order;
+    if (order && order === after.queue.order && before.queue.order) order = before.queue.order;
+    queue = { ...queue, paths, order };
+    // (shuffled anew since: what was taken out is dealt in again, what was put in goes)
+    if (order && order !== before.queue.order) {
+      const have = new Set(paths);
+      queue = withAdded({ ...queue, order: order.filter((p) => have.has(p)) }, paths, queue.at, rand);
+    }
   }
-  return {
-    kind: q.kind,
-    paths: q.kind === 'list' ? q.paths.slice(from, from + QUEUE_SAVE_MAX) : null,
-    order,
-    at: q.at ?? null,
-  };
+  return { queue, added };
+}
+
+/** The queue as up-next.json keeps it: whole. Its place goes in the session, which is saved far more often. */
+export function queueToSaved(q) {
+  return q ? { kind: q.kind, paths: q.paths, order: q.order, at: q.at ?? null } : null;
 }
 
 /**
  * A saved queue put back, against the library as it is now (`exists`), or null if it's unusable.
+ * `places`: where it may be, best first (the file's own place can be older than the session's).
  * A shuffled order that was cut short gets the rest of its list after it, dealt anew.
  */
-export function queueFromSaved(saved, { livePaths = [], exists = () => true, rand = Math.random } = {}) {
+export function queueFromSaved(saved, { places = [], livePaths = [], exists = () => true, rand = Math.random } = {}) {
   if (!saved || typeof saved !== 'object') return null;
   const kind = saved.kind === 'library' ? 'library' : saved.kind === 'list' ? 'list' : null;
   if (!kind) return null;
@@ -167,6 +244,7 @@ export function queueFromSaved(saved, { livePaths = [], exists = () => true, ran
     order = [...order, ...shuffled(list.filter((p) => !have.has(p)), rand)];
     if (!order.length) order = null;
   }
-  const at = typeof saved.at === 'string' && exists(saved.at) ? saved.at : null;
+  const seq = new Set(order ?? (kind === 'list' ? paths : livePaths));
+  const at = [...places, saved.at].find((p) => typeof p === 'string' && seq.has(p)) ?? null;
   return { kind, paths, order, at };
 }

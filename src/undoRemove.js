@@ -1,7 +1,5 @@
-// Edit > Undo for songs removed from the library: what was removed, and putting it back where it was.
-// Pure functions on tracks (usePlayerCore.js keeps the steps, for as long as the app is open).
-
-export const UNDO_STEPS = 20;
+// Undoing the removal of songs from the library: what was removed, and putting it back where it was.
+// Pure functions on tracks (the steps themselves: player/undoSteps.js).
 
 /** One step back: the songs leaving `library`, each with the song that stood before it (or null). */
 export function removalStep(library, removing) {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   shuffled, dealOrder, startQueue, neighbour, markPlayed, withShuffle, withAdded,
-  queueToSaved, queueFromSaved, QUEUE_SAVE_MAX,
+  queueToSaved, queueFromSaved, putBefore, fixedQueue, upcoming, moveIn, removeFrom, undoUpNext,
 } from './playQueue.js';
 
 // a repeatable "random": a simple LCG, so every test is deterministic
@@ -139,22 +139,25 @@ describe('saved in the session and put back', () => {
     expect(back.order).toEqual(q.order);
     expect(back.at).toBe('c');
   });
-  it('a long Library shuffle keeps what is still to come, and deals the rest after it', () => {
-    const big = Array.from({ length: QUEUE_SAVE_MAX + 50 }, (_, i) => 'p' + i);
-    const q = startQueue({ kind: 'library', paths: big, start: 'p0', shuffle: true, rand: seeded(21) });
-    const saved = queueToSaved(q);
-    expect(saved.order).toHaveLength(QUEUE_SAVE_MAX);
-    const back = queueFromSaved(saved, { livePaths: big, rand: seeded(22) });
-    expect(back.order.slice(0, QUEUE_SAVE_MAX)).toEqual(saved.order);
-    expect(new Set(back.order).size).toBe(big.length);
-  });
-  it('a very long list comes back around the song that plays, not as its beginning', () => {
+  it('a 20,000-song list comes back whole, at the song that plays, shuffled or not', () => {
     const big = Array.from({ length: 20000 }, (_, i) => 'p' + i);
-    for (const [start, next] of [['p0', 'p1'], ['p12000', 'p12001'], ['p19998', 'p19999']]) {
-      const saved = queueToSaved(startQueue({ paths: big, start }));
-      expect(saved.paths).toHaveLength(QUEUE_SAVE_MAX);
-      expect(neighbour(queueFromSaved(saved), [], start, 1)).toBe(next);
+    for (const shuffle of [false, true]) {
+      const q = markPlayed(startQueue({ paths: big, start: 'p0', shuffle, rand: seeded(21) }), 'p12000');
+      const back = queueFromSaved(JSON.parse(JSON.stringify(queueToSaved(q))));
+      expect(back).toEqual(q);
+      expect(neighbour(back, [], 'p12000', 1)).toBe(neighbour(q, [], 'p12000', 1));
     }
+  });
+  it("takes the session's place, newer than the file's, when that song is in the list", () => {
+    const saved = queueToSaved(startQueue({ paths: L, start: 'a' }));
+    expect(queueFromSaved(saved, { places: ['d', 'b'] }).at).toBe('d');
+    expect(queueFromSaved(saved, { places: [null, 'zz', 'b'] }).at).toBe('b');
+    expect(queueFromSaved(saved, { places: ['zz'] }).at).toBe('a');
+  });
+  it('an order an older Sonus cut short gets the rest of its list after it', () => {
+    const back = queueFromSaved({ kind: 'library', paths: null, order: ['c', 'a'], at: 'c' }, { livePaths: L, rand: seeded(22) });
+    expect(back.order.slice(0, 2)).toEqual(['c', 'a']);
+    expect([...back.order].sort()).toEqual([...L].sort());
   });
   it('songs no longer in the library are dropped, and a broken entry gives no queue', () => {
     const q = startQueue({ paths: L, start: 'a' });
@@ -163,5 +166,91 @@ describe('saved in the session and put back', () => {
     expect(queueFromSaved({ kind: 'nonsense' })).toBe(null);
     expect(queueFromSaved({ kind: 'list', paths: [] })).toBe(null);
     expect(queueFromSaved(null)).toBe(null);
+  });
+});
+
+describe('changing what is up next', () => {
+  const at = (start, opts) => startQueue({ paths: L, start, ...opts });
+  const next = (q) => upcoming(q).join('');
+  it('shows what will really play', () => {
+    for (const q of [at('c'), at('c', { shuffle: true, rand: seeded(3) })]) {
+      const played = [];
+      for (let p = neighbour(q, [], q.at, 1); p; p = neighbour(q, [], p, 1)) played.push(p);
+      expect(upcoming(q)).toEqual(played);
+    }
+    expect(upcoming(at('a'), { limit: 2 })).toEqual(['b', 'c']);
+    expect(upcoming(at('a'), { limit: 2, playable: (p) => p !== 'b' })).toEqual(['c', 'd']);
+    expect(upcoming(null)).toEqual([]);
+  });
+  it('puts songs before another, one or many, without doubling any', () => {
+    expect(putBefore([...'abcde'], ['d', 'b'], 'a').join('')).toBe('dbace');
+    expect(putBefore([...'abcde'], ['b', 'c'], 'c').join('')).toBe('abcde');
+    expect(putBefore([...'abc'], ['x', 'a']).join('')).toBe('bcxa');
+    expect(putBefore([...'abc'], ['c'], 'c').join('')).toBe('abc');
+  });
+  it('moves songs among those to come, and never before the one playing', () => {
+    expect(next(moveIn(at('b'), ['f'], 'c'))).toBe('fcde');
+    expect(next(moveIn(at('b'), ['c', 'd']))).toBe('efcd');
+    expect(next(moveIn(at('b'), ['e', 'c'], 'f'))).toBe('dcef'); // (they keep their own order)
+    expect(next(moveIn(at('b'), ['f'], 'a'))).toBe('fcde');
+    expect(next(moveIn(at('b'), ['a'], 'd'))).toBe('cadef'); // one that has played, again
+    const q = at('b');
+    expect(moveIn(q, ['b'], 'f')).toBe(q);
+  });
+  it('shuffled, it changes the shuffled order only; songs put in stay when Shuffle goes off', () => {
+    const q = at('a', { shuffle: true, rand: seeded(5) });
+    const last = q.order.at(-1);
+    const moved = moveIn(q, [last], q.order[1]);
+    expect(upcoming(moved)[0]).toBe(last);
+    expect(withShuffle(moved, false).paths).toEqual(L);
+    const more = moveIn(q, ['x'], q.order[1]);
+    expect(upcoming(more)[0]).toBe('x');
+    expect(withShuffle(more, false).paths).toEqual([...L, 'x']);
+  });
+  it('takes songs out of both orders, but not the one playing', () => {
+    const q = removeFrom(at('b', { shuffle: true, rand: seeded(5) }), ['b', 'd', 'f']);
+    expect([...q.order].sort().join('')).toBe('abce');
+    expect(next(withShuffle(q, false))).toBe('ce');
+    const same = at('b');
+    expect(removeFrom(same, ['b', 'zz'])).toBe(same);
+  });
+  it('a live Library list becomes a fixed one', () => {
+    const q = fixedQueue(startQueue({ kind: 'library', paths: L, start: 'b' }), L);
+    expect(neighbour(q, [...L].reverse(), 'b', 1)).toBe('c');
+    expect(fixedQueue(null, L)).toBe(null);
+  });
+});
+
+describe('undoing a change to Up next', () => {
+  const q = startQueue({ paths: L, start: 'a' });
+  const state = (queue, added = '') => ({ queue, added: [...added] });
+  it('puts back what was cleared, except what has played since', () => {
+    const before = state(q, 'xyz'), after = state(removeFrom(q, ['d', 'e']), 'xy');
+    const now = state(markPlayed(after.queue, 'b'), 'y');
+    const back = undoUpNext(now, before, after);
+    expect(back.added.join('')).toBe('yz');
+    expect(upcoming(back.queue).join('')).toBe('cdef');
+  });
+  it('leaves another list alone', () => {
+    const before = state(q, ''), after = state(removeFrom(q, ['d']), '');
+    const other = startQueue({ paths: L, start: 'c' });
+    expect(undoUpNext(state(other), before, after).queue).toBe(other);
+  });
+  it('after Shuffle was pressed, deals in what was taken out and drops what was put in', () => {
+    const removed = state(removeFrom(q, ['d']));
+    const on = state(withShuffle(removed.queue, true, [], 'a', seeded(4)));
+    const back = undoUpNext(on, state(q), removed, seeded(5)).queue;
+    expect([...back.order].sort()).toEqual([...L].sort());
+    expect(back.order[0]).toBe('a');
+    const put = state(moveIn(q, ['x'], 'b'));
+    const on2 = state(withShuffle(put.queue, true, [], 'a', seeded(4)));
+    const back2 = undoUpNext(on2, state(q), put).queue;
+    expect([...back2.order].sort()).toEqual([...L].sort());
+    expect(back2.paths).toEqual(L);
+  });
+  it('a shuffled order moved by hand comes back exactly', () => {
+    const s = withShuffle(q, true, [], 'a', seeded(4));
+    const moved = moveIn(s, [s.order.at(-1)], s.order[1]);
+    expect(undoUpNext(state(moved), state(s), state(moved)).queue.order).toEqual(s.order);
   });
 });

@@ -12,6 +12,7 @@ import { createTagWriter, readTagFields } from './tagWriter.mjs';
 import { plainWords } from './lyrics.mjs';
 import { createIndexStore, diffPaths, LYRICS_READ } from './indexStore.mjs';
 import { createLibraryStore } from './libraryStore.mjs';
+import { createKeptFiles } from './keptFiles.mjs';
 import { sortByFileName, expandOpenedPaths } from './launchFiles.mjs';
 import { execFile } from 'child_process';
 import { installFinderServices } from './finderServices.mjs';
@@ -80,7 +81,7 @@ let perfStarted = false;
 // folder, so whichever of the two quit last decided the other's window size and session. Its first
 // launch starts from a copy of the built app's library, index, covers and session, so it isn't
 // empty. A --user-data-dir on the command line (the throwaway e2e profile) still wins.
-const DEV_DATA_FILES = ['library.json', 'library-index.json', 'play-stats.json', 'favourites.json', 'play-history.jsonl', 'session.json', 'strip-state.json', 'window-state.json', 'thumbs', 'Local Storage'];
+const DEV_DATA_FILES = ['library.json', 'library-index.json', 'play-stats.json', 'favourites.json', 'sets.json', 'up-next.json', 'lists-played.json', 'play-history.jsonl', 'session.json', 'strip-state.json', 'window-state.json', 'thumbs', 'Local Storage'];
 if (!app.isPackaged && !SMOKE && !PERF && !app.commandLine.hasSwitch('user-data-dir')) {
   const realDir = path.join(app.getPath('appData'), 'Sonus');
   const devDir = path.join(app.getPath('appData'), 'Sonus Dev');
@@ -100,6 +101,22 @@ if (!app.isPackaged && !SMOKE && !PERF && !app.commandLine.hasSwitch('user-data-
 // use, once userData is final.
 let libraryStore = null;
 const getLibraryStore = () => (libraryStore ??= createLibraryStore({ filePath: path.join(app.getPath('userData'), 'library.json') }));
+
+// Favourites, Sets, Up next and the lists played lately (keptFiles.mjs). The page owns them, like the
+// library: read with it, and sent back whole when they change ('kept:save', and 'kept:save-sync' as
+// the window closes).
+let keptFiles = null;
+const getKeptFiles = () => (keptFiles ??= createKeptFiles({ dir: app.getPath('userData') }));
+ipcMain.on('kept:save', (event, name, state) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  getKeptFiles().save(name, state).catch(err => console.error(`Failed to save ${name}:`, err));
+});
+ipcMain.on('kept:save-sync', (event, name, state) => {
+  if (mainWindow && event.sender === mainWindow.webContents) {
+    try { getKeptFiles().saveSync(name, state); } catch (err) { console.error(`Failed to save ${name}:`, err); }
+  }
+  event.returnValue = true;
+});
 
 // The session (session.mjs): how the app was when it quit, beyond the library list. The renderer
 // sends its part ('session:save', and 'session:save-sync' as the window closes); main adds whether
@@ -139,7 +156,6 @@ function getStore() {
     store = createIndexStore({
       indexPath: path.join(app.getPath('userData'), 'library-index.json'),
       statsPath: path.join(app.getPath('userData'), 'play-stats.json'),
-      favouritesPath: path.join(app.getPath('userData'), 'favourites.json'),
       historyPath: path.join(app.getPath('userData'), 'play-history.jsonl'),
     });
   }
@@ -1087,7 +1103,7 @@ function buildTrack(filePath, entry) {
   const s = getStore().getStats(filePath);
   // eslint-disable-next-line no-unused-vars
   const { mtimeMs, lyricsRead, ...meta } = entry;
-  return { ...meta, filePath, playCount: s.playCount, lastPlayed: s.lastPlayed, favourite: getStore().isFavourite(filePath) };
+  return { ...meta, filePath, playCount: s.playCount, lastPlayed: s.lastPlayed };
 }
 
 // Minimal renderable track for a path whose metadata isn't indexed yet —
@@ -1283,10 +1299,6 @@ ipcMain.handle('stats:recordPlay', async (event, filePath) => {
   await ensureStoreLoaded();
   return getStore().recordPlay(filePath);
 });
-ipcMain.handle('stats:setFavourite', async (event, filePaths, on) => {
-  await ensureStoreLoaded();
-  getStore().setFavourite(Array.isArray(filePaths) ? filePaths : [], !!on);
-});
 
 // Single arbitration point for what the renderer starts with: the saved library, always, and the
 // songs this launch was opened with (`opened`), if any. Both in one answer, so the saved song is
@@ -1296,6 +1308,7 @@ async function loadLibraryState() {
     return await resolveInitialLibrary();
   } catch (err) {
     getLibraryStore().block(); // the renderer gets nothing: that must not become the saved library
+    getKeptFiles().block();
     throw err;
   } finally {
     // Hand the claim back: a Services batch (or a file-open that arrived too
@@ -1309,7 +1322,10 @@ async function loadLibraryState() {
 async function resolveInitialLibrary() {
   // First, and whatever is opened: nothing may be saved until we know what is on disk.
   const libraryFile = getLibraryStore().load();
-  const notices = { libraryRecovered: libraryFile.recovered, libraryDamaged: libraryFile.damaged, libraryUnreadable: libraryFile.unreadable };
+  const kept = getKeptFiles().load();
+  // Without the library no song of it is known: what was up next would come back empty, and be saved so.
+  if (libraryFile.unreadable) getKeptFiles().block(['up-next']);
+  const notices = { libraryRecovered: libraryFile.recovered, libraryDamaged: libraryFile.damaged, libraryUnreadable: libraryFile.unreadable, kept: kept.state, keptProblems: kept.problems };
   await ensureStoreLoaded();
   let failedOpenCount = 0;
   let openedTracks = null;
@@ -1369,6 +1385,7 @@ async function resolveInitialLibrary() {
     // The list on screen will be empty while the one on disk isn't: never save the one over the other.
     console.error('Could not put the library back:', err);
     getLibraryStore().block();
+    getKeptFiles().block(['up-next']);
     return { tracks: [], visitors: [], opened: openedTracks, currentTrackPath: null, currentTime: 0, failedOpenCount, session: readSessionSync(), ...notices, libraryUnreadable: true };
   }
 }

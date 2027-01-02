@@ -13,7 +13,7 @@ export default function PlayerHost({ first, look: firstLook }) {
   const [shellKey, setShellKey] = useState(0);
   const remountShell = useMemo(() => () => setShellKey((k) => k + 1), []);
 
-  const { shellRef, keptSessionRef, libraryRef, currentTrackRef, buildSession } = player;
+  const { shellRef, keptSessionRef, libraryRef, currentTrackRef, buildSession, fixList } = player;
   const lookRef = useRef(shell.look);
   const switchLook = useMemo(() => async () => {
     const look = lookRef.current === 'new' ? 'classic' : 'new';
@@ -21,9 +21,10 @@ export default function PlayerHost({ first, look: firstLook }) {
     const Screens = await loadShell(look);
     if (lookRef.current !== look) return; // pressed again meanwhile
     keptSessionRef.current = buildSession(); // the pages as they are, for when this look returns
+    if (look === 'new') fixList();
     saveLook(look);
     setShell({ look, Screens });
-  }, [keptSessionRef, buildSession]);
+  }, [keptSessionRef, buildSession, fixList]);
   useEffect(() => window.electronAPI?.onMenuCommand?.((command) => { if (command === 'toggle-new-design') switchLook(); }), [switchLook]);
 
   // The new screens are up (their shellRef is written while they render): give them their pages back.
