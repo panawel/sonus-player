@@ -10,7 +10,7 @@ import { isRTL } from '../audioUtils.js';
 // The song itself: its name on its own picture (useStage.js draws that), the controls under it, and
 // its lyrics beside it (`timed`: useTimedLyrics.js's) or Up next (`children`). `welcome`: there is no
 // music yet.
-export default function NowPlaying({ song, duration, transport, volume, panel, hasLyrics, timed, active, welcome, textRef, on, children }) {
+export default function NowPlaying({ song, duration, transport, volume, panel, hasLyrics, timed, active, welcome, inLibrary, textRef, on, children }) {
   const title = song?.title || (welcome ? 'Your music goes here' : 'Nothing playing');
   const artist = song ? song.artist || 'Unknown artist' : welcome ? 'Drop songs or folders on this window' : 'Pick a song, or press play';
   // Long titles are set smaller, so they stay whole in two or three lines.
@@ -22,7 +22,7 @@ export default function NowPlaying({ song, duration, transport, volume, panel, h
       <div ref={textRef} className="nx-words">
         <div key={path} className="nx-words-in">
           <h1 dir="auto" data-long={long} title={title}>{title}</h1>
-          <p dir="auto">{artist}</p>
+          <p dir="auto">{song?.artist && inLibrary ? <button onClick={on.artist}>{artist}</button> : artist}</p>
         </div>
         {welcome && !song && <Button kind="main" onClick={on.add}>Add music</Button>}
       </div>

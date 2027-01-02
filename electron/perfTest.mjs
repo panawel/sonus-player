@@ -49,7 +49,12 @@ async function memoryMb() {
 export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow, smallPlayer }) {
   const result = { mode, app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, arch: process.arch,
     platform: process.platform, os: process.getSystemVersion(), cpu: os.cpus()[0]?.model, displayHz: screen.getPrimaryDisplay().displayFrequency };
-  const js = (code) => mainWindow.webContents.executeJavaScript(code, true);
+  // (a page nobody can see is given no frames, so what waits for one would wait for ever: stop and say why)
+  const js = (code) => {
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('The test stopped: Sonus\'s window was covered, or the Mac was in use or asleep. Run it again with Sonus in front and nobody at the Mac.')), 45000); });
+    return Promise.race([mainWindow.webContents.executeJavaScript(code, true), late]).finally(() => clearTimeout(timer));
+  };
   const print = () => { console.log(`PERF_RESULT:${JSON.stringify(result)}`); app.exit(0); };
 
   // Launch: from the process starting to the first song row painted. The new design opens on Now Playing, which
@@ -177,7 +182,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   // The small player in each size, with the looks that draw the most. The Card is measured first and last,
   // so drift shows. (Measured before: a solid window, and one never slowed down, cost the same.)
   if (mode === 'small') {
-    const rounds = [['card', 'full'], ['card', 'vinyl'], ['square', 'framed'], ['compact', 'vinyl'], ['card', 'full']];
+    const rounds = [['card', 'full'], ['card', 'vinyl'], ['square', 'framed'], ['compact', 'vinyl'], ['card', 'lyrics'], ['card', 'full']];
     // How promptly this page is woken, in ms: a run of display frames, a 26ms timer, and one frame asked
     // for after a rest. (The picture needs all three: stage.js.)
     const pace = `(async () => {
@@ -196,8 +201,9 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     result.bigWindow = { playing: await watch(), pace: await js(pace), memoryMb: await steadyMemoryMb() };
     result.small = {};
     for (const [i, [size, look]] of rounds.entries()) {
-      const win = await smallPlayer.open({ size });
-      smallPlayer.setLook(look);
+      const words = look === 'lyrics';
+      const win = await smallPlayer.open({ size, lyrics: words });
+      smallPlayer.setLook(words ? 'full' : look);
       await play(true);
       await sleep(2000);
       const out = { shown: win.isVisible() && !mainWindow.isVisible(), playing: await watch(win), pace: await win.webContents.executeJavaScript(pace, true) };
@@ -208,9 +214,18 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
         out.paused = await watch(win);
       }
       result.small[`${i + 1} ${size} ${look}`] = out;
+      if (words) smallPlayer.toggleLyrics();
       await smallPlayer.close();
       await sleep(1500);
     }
+    // the Dock player: no picture of its own to count
+    await enterStripMode();
+    await play(true);
+    await sleep(3000);
+    result.dock = { shown: getStripWindow()?.isVisible() && !mainWindow.isVisible(), playing: await watch() };
+    await play(false);
+    await sleep(2000);
+    result.dock.paused = await watch();
     print();
     return;
   }
@@ -280,6 +295,12 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await play(false);
     states.wallPaused = await watch();
     await play(true);
+    // Its pages: the grid of albums scrolled through the whole library, and a genre's, with its long row of covers.
+    await view('albums');
+    result.albumsScroll = await js(scroll);
+    await view('genre:rock');
+    states.genrePlaying = await watch();
+    result.genreScroll = await js(scroll);
     await view('now_playing');
     await sleep(3000);
     result.memoryAfterWallMb = await steadyMemoryMb();
