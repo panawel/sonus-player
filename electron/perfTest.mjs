@@ -174,6 +174,15 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   await view('now_playing');
   states.nowPlayingPlaying = await watch();
   result.nowPlayingFrames = await js('window.__perf.frames(3000)');
+  // (the new design) with Up next beside the song, the whole library to come
+  if (await js(`!!document.querySelector('.nx-b--upnext')`)) {
+    const press = `document.querySelector('.nx-b--upnext').click()`;
+    result.upNextOpenMs = await js(`new Promise((done) => { const t = performance.now(); ${press}; const look = () => requestAnimationFrame(() => (document.querySelector('.nx-up .nx-row') ? done(Math.round(performance.now() - t)) : performance.now() - t > 5000 ? done(null) : look())); look(); })`);
+    await sleep(2500);
+    states.upNextPlaying = await watch();
+    result.upNextMemoryMb = await memoryMb();
+    await js(press); await sleep(1500);
+  }
   result.memoryMb = {
     ...(await memoryMb()),
     pageHeap: round(await js('performance.memory.usedJSHeapSize') / 1048576, 0),
