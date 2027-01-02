@@ -23,6 +23,7 @@ import React, { useState, useRef } from 'react';
 import { FastAverageColor } from 'fast-average-color';
 import { useSmallFeed } from './useSmallFeed.js';
 import { useEditorFeed } from './useEditorFeed.js';
+import { useAddMusic } from './useAddMusic.js';
 import { playbackClock } from '../playbackClock.js';
 import { glowRgb } from '../glowColor.js';
 import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, fixedQueue, undoUpNext, queueFromSaved } from '../playQueue.js';
@@ -72,6 +73,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   const [isShuffle, setIsShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState('off'); // 'off', 'all', 'one'
   const [duration, setDuration] = useState(0);
+  // The saved library could not be read: 'unreadable', or 'damaged' (with no backup). It only looks empty.
+  const [libraryTrouble, setLibraryTrouble] = useState(null);
   const [artworkRgb, setArtworkRgb] = useState(null);
   // The volume (0..1). Only the new design has a control for it, so the old one always plays at full.
   const [volume, setVolume] = useState(readVolume);
@@ -458,7 +461,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       }
       if (session && (everySong.length > 0 || isOpen)) applySessionRef.current(session, everySong, { hasTrack: !!restoredCurrent, openedFiles: isOpen, upNext: kept?.['up-next'] });
       if (opened?.length) playOpenedRef.current(opened);
-    }).finally(() => {
+      setLibraryTrouble(libraryUnreadable ? 'unreadable' : libraryDamaged ? 'damaged' : null);
+    }).catch((err) => { setLibraryTrouble('unreadable'); throw err; }).finally(() => {
       setRestoreAttempted(true);
       sessionReadyRef.current = true; // from now on the session may be saved (never before: it would overwrite the saved one with defaults)
       keptSaver.start(keptRef.current);
@@ -542,6 +546,13 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       const what = `Removed ${step.length === 1 ? `"${step[0].track.title}"` : `${step.length.toLocaleString('en-US')} songs`}`;
       showToastRef.current?.(`${what}. Press ⌘Z to undo.`, undefined, { text: what, actions: [{ label: 'Undo', onPick: () => undo(back) }] });
     }
+    takeOutRef.current(tracksToRemovePaths);
+  }, [undo, undoSteps]);
+
+  // Songs leave the library, and the song playing with them, if it is one of them.
+  const takeOutRef = useRef(null);
+  takeOutRef.current = (tracksToRemovePaths) => {
+    const removing = new Set(tracksToRemovePaths);
     setLibrary(prevLib => prevLib.filter(t => !removing.has(t.filePath)));
     setVisitors(v => (v.some(t => removing.has(t.filePath)) ? v.filter(t => !removing.has(t.filePath)) : v));
 
@@ -568,7 +579,26 @@ export function usePlayerCore({ look = 'classic' } = {}) {
          }
        }
     }
-  }, [currentTrack, library, playTrack, isPlaying, undo, undoSteps]);
+  };
+
+  // Music being added in the new design: no question first, it goes in at the library's end while it is
+  // read. What can be done with it after (play it, take it out again) is on its card.
+  const { adding, closeAdding } = useAddMusic({
+    isEmpty: () => libraryRef.current.length === 0,
+    take: (tracks) => {
+      const have = new Set(libraryRef.current.map(t => t.filePath));
+      const fresh = tracks.filter(t => !have.has(t.filePath));
+      if (!fresh.length) return fresh;
+      const coming = new Set(fresh.map(t => t.filePath));
+      libraryRef.current = [...libraryRef.current, ...fresh]; // (the next group may come before the next render)
+      setLibrary(lib => { const has = new Set(lib.map(t => t.filePath)); return [...lib, ...fresh.filter(t => !has.has(t.filePath))]; });
+      setVisitors(v => (v.some(t => coming.has(t.filePath)) ? v.filter(t => !coming.has(t.filePath)) : v));
+      return fresh;
+    },
+    onAdded: (paths) => { addedStepRef.current = undoSteps.add({ undo: () => { takeOutRef.current(paths); closeAdding(); }, said: `${songCount(paths.length)} taken out again. The files are where they were.` }); },
+  });
+  const addedStepRef = useRef(null);
+  const undoAdding = React.useCallback(() => undo(addedStepRef.current ?? null), [undo]);
 
   // Finder Services ("Add to Queue in Sonus" / "Play Next in Sonus"). Unlike a
   // double-click, these add the songs to the library and never change what's
@@ -1306,6 +1336,6 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
     playTrack, playTrackFresh, startList, playTracksNext, addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, fixList, playbackHistory, playNext, playPrev, togglePlay, showToast,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo, volume, setVolume, toggleMute,
-    visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, keptSessionRef,
+    visitors, addToLibrary, addTracks, adding, closeAdding, undoAdding, restoreAttempted, libraryTrouble, removeTracks, setFavourite, sets, buildSession, keptSessionRef,
   };
 }

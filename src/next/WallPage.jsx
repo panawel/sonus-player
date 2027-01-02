@@ -21,7 +21,8 @@ function Ruler({ marks, railRef, onJump, onKey }) {
 }
 
 // The wall: every album's cover (CoverRoom.jsx), and the bar above them. `albums`: in order, after the search.
-export default function WallPage({ apiRef: roomRef, albums, query, onQuery, searchRef, sort, onSortMenu, onPlaces, size, left, right, ...room }) {
+// `bare`: the covers alone (the first launch).
+export default function WallPage({ apiRef: roomRef, albums, query, onQuery, searchRef, sort, onSortMenu, onPlaces, bare, size, left, right, ...room }) {
   const railRef = useRef(null);
   const [railWidth, setRailWidth] = useState(0);
   const place = useMemo(() => ({ w: size.w, h: size.h, left, right, top: TOP, bottom: BOTTOM }), [size, left, right]);
@@ -40,7 +41,7 @@ export default function WallPage({ apiRef: roomRef, albums, query, onQuery, sear
   return (
     <main className="nx-wall" aria-label="Wall">
       <CoverRoom {...room} apiRef={roomRef} albums={albums} query={query} order={`${sort.field} ${sort.dir}`} place={place} onMove={onMove} />
-      <header className="nx-wallbar nx-glass">
+      {!bare && <header className="nx-wallbar nx-glass">
         {onPlaces && <h1><button className="nx-drop" aria-haspopup="menu" onClick={(e) => onPlaces(e.currentTarget.getBoundingClientRect())}>Wall</button></h1>}
         <button className="nx-drop nx-drop--sort" aria-haspopup="menu" title="Sort" onClick={(e) => onSortMenu(e.currentTarget.getBoundingClientRect())}>{WALL_SORTS.find((s) => s.id === sort.field).label}</button>
         {long
@@ -53,7 +54,7 @@ export default function WallPage({ apiRef: roomRef, albums, query, onQuery, sear
             roomRef.current.focus();
             if (e.key === 'Enter') roomRef.current.play(albums[0]); else roomRef.current.wall.current?.show(0);
           }} />
-      </header>
+      </header>}
       {!albums.length && <p className="nx-wall-none" role="status">{`Nothing matches “${query.trim()}”`}</p>}
     </main>
   );
