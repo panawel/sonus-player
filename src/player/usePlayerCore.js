@@ -21,6 +21,7 @@
 // The playing time is not here: it would re-render everything (playbackClock.js).
 import React, { useState, useRef } from 'react';
 import { FastAverageColor } from 'fast-average-color';
+import { useSmallFeed } from './useSmallFeed.js';
 import { playbackClock } from '../playbackClock.js';
 import { glowRgb } from '../glowColor.js';
 import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, fixedQueue, undoUpNext, queueFromSaved } from '../playQueue.js';
@@ -892,7 +893,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       if (audioRef.current) {
         suppressNextAutoplayRef.current = false;
         audioRef.current.currentTime = 0;
-        audioRef.current.play();
+        audioRef.current.play().catch(() => {});
       }
       return;
     }
@@ -994,7 +995,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     } else {
       suppressNextAutoplayRef.current = false; // a deliberate play (see the ref)
       if (audioRef.current.error) retryCurrentRef.current();
-      else audioRef.current.play();
+      else audioRef.current.play().catch(() => { /* a new song took over, or onError takes it from here */ });
     }
   }, [currentTrack, library, startList, isPlaying, playTrack, takeNext]);
   togglePlayRef.current = togglePlay;
@@ -1222,6 +1223,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     send();
     return playbackClock.subscribe(send);
   }, [isStripMode, currentTrack, isPlaying, duration, artworkRgb, isShuffle, repeatMode]);
+  // The new design's small player is told the same way, by a hook of its own.
+  const isSmall = useSmallFeed({ audioRef, currentTrack, isPlaying, duration, volume, isShuffle, repeatMode });
   const stripCommandsRef = useRef({});
   stripCommandsRef.current = {
     play: () => togglePlay(),
@@ -1235,6 +1238,10 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       a.currentTime = t;
       playbackClock.jump(t);
     },
+    // (from the new design's small player only)
+    volume: (v) => { if (Number.isFinite(v)) setVolume(Math.min(1, Math.max(0, v))); },
+    favourite: () => { const t = currentTrackRef.current; if (t) setFavourite([t.filePath], !isFavourite(t.filePath)); },
+    'edit-tags': () => { if (currentTrackRef.current) window.electronAPI?.openTagEditor?.(currentTrackRef.current); },
   };
   React.useEffect(() => window.electronAPI?.onStripCommand?.(({ cmd, value }) => stripCommandsRef.current[cmd]?.(value)), []);
 
@@ -1283,7 +1290,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   return {
     audioRef, audioProps,
     shellRef, visiblePathsRef, playQueueRef, forcedNextQueueRef, libraryRef, currentTrackRef,
-    library, setLibrary, presentLibrary, currentTrack, setCurrentTrack, isPlaying, duration, artworkRgb, toast, isStripMode,
+    library, setLibrary, presentLibrary, currentTrack, setCurrentTrack, isPlaying, duration, artworkRgb, toast, isStripMode: isStripMode || isSmall, // (another window is the player: nothing to draw here)
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
     playTrack, playTrackFresh, startList, playTracksNext, addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, fixList, playbackHistory, playNext, playPrev, togglePlay, showToast,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo, volume, setVolume, toggleMute,

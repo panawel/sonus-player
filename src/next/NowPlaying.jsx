@@ -35,6 +35,7 @@ export default function NowPlaying({ song, duration, transport, volume, panel, h
             <IconButton name="lyrics" label={hasLyrics ? 'Lyrics' : 'This song has no lyrics'} on={panel === 'lyrics'} disabled={!hasLyrics} onClick={on.lyrics} />
             {!welcome && <IconButton name="upnext" label="Up next" on={panel === 'next'} onClick={on.upNext} />}
             {!welcome && <IconButton name="songs" label="Library" onClick={on.library} />}
+            <IconButton name="small" label="Small player" disabled={!song} onClick={on.small} />
             <IconButton name="more" label="More" disabled={!song} aria-haspopup="menu" onClick={(e) => on.more(e.currentTarget.getBoundingClientRect())} />
           </div>
         </div>

@@ -60,6 +60,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getStripState: () => ipcRenderer.invoke('strip:get-state'),
   onStripState: (callback) => subscribe('strip:state', callback),
   stripCommand: (cmd, value) => ipcRenderer.send('strip:command', { cmd, value }),
+  // The new design's small player (electron/smallPlayer.mjs): another window of its own, told what is
+  // playing by the hidden main window.
+  getSmallOpen: () => ipcRenderer.invoke('small:is-open'),
+  onSmallOpen: (callback) => subscribe('small:open', callback),
+  tellSmall: (kind, value) => ipcRenderer.send('small:tell', kind, value),
+  getSmallTold: () => ipcRenderer.invoke('small:told'),
+  onSmallTold: (callback) => {
+    const listener = (_event, kind, value) => callback(kind, value);
+    ipcRenderer.on('small:tell', listener);
+    return () => ipcRenderer.removeListener('small:tell', listener);
+  },
+  openSmallPlayer: () => ipcRenderer.send('small:show'),
+  smallReady: () => ipcRenderer.send('small:ready'),
+  smallWindow: (what) => ipcRenderer.send('small:window', what), // 'full', 'hide', 'minimize'
+  smallMenu: () => ipcRenderer.send('small:menu'),
+  smallCommand: (cmd, value) => ipcRenderer.send('small:command', cmd, value),
   exitStripMode: () => ipcRenderer.send('window:strip-exit'),
   // The top bar's Chill tab in a narrow window: fill the screen, then open Chill (File > Chill Mode)
   enterChillMode: () => ipcRenderer.send('window:enter-chill'),

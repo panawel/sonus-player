@@ -20,11 +20,11 @@ const colorOf = (source) => {
   return strongestColor(x.getImageData(0, 0, 12, 12).data);
 };
 
-export async function coverFromUrl(url) {
+export async function coverFromUrl(url, px = COVER_PX) {
   const blob = await (await fetch(url)).blob();
   const whole = await createImageBitmap(blob);
   const side = Math.min(whole.width, whole.height);
-  const size = Math.min(side, COVER_PX);
+  const size = Math.min(side, px);
   const source = await createImageBitmap(whole, Math.round((whole.width - side) / 2), Math.round((whole.height - side) / 2), side, side,
     { resizeWidth: size, resizeHeight: size, resizeQuality: 'high' });
   whole.close();

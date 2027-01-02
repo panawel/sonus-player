@@ -1,0 +1,35 @@
+/* The small players' window. Nothing here moves by itself: the picture has its own clock (stage.js). */
+html:has(.sm), body:has(.sm) { background: none; overflow: hidden; }
+.sm { position: fixed; inset: 0; overflow: hidden; background: #0b0c10; }
+/* a see-through window: rounder corners, and room around them for the shadow (SMALL_MARGIN, windowModes.mjs) */
+.sm[data-glass] { inset: 44px; border-radius: 32px; box-shadow: 0 14px 30px rgba(0, 0, 0, .42), 0 0 0 .5px rgba(0, 0, 0, .5); }
+.sm-stage, .sm-plain { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sm-plain { object-fit: cover; filter: brightness(.4); }
+
+.sm-song { position: absolute; left: 22px; right: 22px; bottom: 18px; }
+.sm-words { margin-bottom: 12px; }
+.sm-words h1 { font-size: 29px; line-height: 1.08; font-weight: 800; letter-spacing: -.028em; text-align: left; padding-bottom: 2px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.sm-words p { margin-top: 2px; font-weight: 500; color: var(--nx-text-2); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm .nx-seek { gap: 9px; }
+.sm-volume .nx-icon { width: 17px; height: 17px; }
+.sm-volume input[type=range]::-webkit-slider-runnable-track { height: 10px; }
+
+/* sound on the left, the song's three in the middle, more and the full window on the right */
+.sm-buttons { display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: center; margin: 6px -8px 0; }
+.sm-buttons > div { display: flex; }
+.sm-buttons > div:last-child { justify-content: flex-end; }
+.sm-buttons > div .nx-b { width: 34px; height: 34px; }
+.sm-buttons > div .nx-icon { width: 19px; height: 19px; }
+.sm-buttons > .nx-b { width: 46px; }
+.sm-buttons > .nx-b[data-play] { width: 50px; height: 50px; }
+.sm-buttons > .nx-b[data-play] .nx-icon { width: 32px; height: 32px; }
+.sm-buttons > :is(.nx-b--previous, .nx-b--next) .nx-icon { width: 27px; height: 27px; }
+
+/* the three window buttons, while the pointer (or the keyboard) is here */
+.sm-lights { position: absolute; left: 14px; top: 14px; display: flex; gap: 8px; opacity: 0; transition: opacity var(--nx-quick); }
+.sm[data-inside] .sm-lights, :root[data-kbd-nav] .sm-lights:focus-within { opacity: 1; }
+.sm-lights button { position: relative; width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+.sm-lights button:nth-child(2) { background: #febc2e; }
+.sm-lights button:nth-child(3) { background: #28c840; }
+.sm-lights button::after { content: ""; position: absolute; inset: -6px -4px; }
+.sm-lights button:active { filter: brightness(.75); }

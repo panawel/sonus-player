@@ -1,4 +1,4 @@
-// Speed measurements, started by scripts/measure-speed.mjs (`--perf=launch`, `full` or `why`, with
+// Speed measurements, started by scripts/measure-speed.mjs (`--perf=launch`, `full`, `why` or `small`, with
 // `--perf-profile=<throwaway folder>`). Runs inside the main process on that throwaway profile, prints
 // one PERF_RESULT:{...} line and exits. It measures and never judges: nothing here passes or fails on a
 // number. Unlike --smoke it leaves background throttling as users have it, because what the app does
@@ -46,7 +46,7 @@ async function memoryMb() {
   return { footprint: round(footprint, 0), workingSet, byProcess };
 }
 
-export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow }) {
+export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow, smallPlayer }) {
   const result = { mode, app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, arch: process.arch,
     platform: process.platform, os: process.getSystemVersion(), cpu: os.cpus()[0]?.model, displayHz: screen.getPrimaryDisplay().displayFrequency };
   const js = (code) => mainWindow.webContents.executeJavaScript(code, true);
@@ -75,7 +75,6 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   // frames: the page's own requestAnimationFrame, counted only when asked (asking keeps it awake)
   await js(`window.__sonusRenders = { app: 0 };
     window.__perf = {
-      drawn: () => [...document.querySelectorAll('.liquid-cover-canvas, .nx-stage')].reduce((s, c) => s + Number(c.dataset.liquidFrames || c.dataset.frames || 0), 0),
       frames: (ms, each) => new Promise((res) => {
         const d = []; let last = 0, first = 0;
         const tick = (now) => { if (!first) first = now; else d.push(now - last); last = now; each?.();
@@ -84,27 +83,33 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
             res({ frames: d.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) }); } };
         requestAnimationFrame(tick);
       }),
+      drawn: () => [...document.querySelectorAll('.liquid-cover-canvas, .nx-stage')].reduce((s, c) => s + Number(c.dataset.liquidFrames || c.dataset.frames || 0), 0),
     }; 0`);
 
   // One state, left alone for SAMPLE_MS: CPU (100 = one core), GPU, redraws of the app, drawing.
-  const watch = async () => {
-    await js(`(() => { const a = document.querySelector('audio'); if (a && !a.paused) a.currentTime = 0; window.__sonusRenders.app = 0; window.__perf.from = window.__perf.drawn(); window.__perf.at = performance.now(); })()`);
+  // `win`: whose picture is counted (the music always plays in the main window).
+  const watch = async (win = mainWindow) => {
+    const drawnIn = () => win.webContents.executeJavaScript(`[...document.querySelectorAll('.liquid-cover-canvas, .nx-stage, .sm-stage')].reduce((s, c) => s + Number(c.dataset.liquidFrames || c.dataset.frames || 0), 0)`);
+    await js(`(() => { const a = document.querySelector('audio'); if (a && !a.paused) a.currentTime = 0; window.__sonusRenders.app = 0; window.__perf.at = performance.now(); })()`);
+    const from = await drawnIn();
     app.getAppMetrics(); // starts the CPU average
     const gpu = [];
     const end = Date.now() + SAMPLE_MS;
     while (Date.now() < end) { await sleep(1000); const g = await gpuPercent(); if (g !== null) gpu.push(g); }
     // (Electron divides by the number of cores; measured on a 12-core Mac)
     const cpu = app.getAppMetrics().map((p) => [p.type, p.cpu.percentCPUUsage * os.cpus().length]);
-    const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, drawn: window.__perf.drawn() - window.__perf.from, playing: !(document.querySelector('audio')?.paused ?? true), hidden: document.hidden })`);
+    const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, playing: !(document.querySelector('audio')?.paused ?? true) })`);
+    const hidden = await win.webContents.executeJavaScript('document.hidden');
+    const drawn = (await drawnIn()) - from;
     return {
       playing: page.playing,
       cpu: round(cpu.reduce((s, [, v]) => s + v, 0)),
       cpuByProcess: Object.fromEntries([...new Set(cpu.map(([t]) => t))].map((t) => [t, round(cpu.filter(([k]) => k === t).reduce((s, [, v]) => s + v, 0))])),
       gpu: gpu.length ? round(gpu.reduce((s, v) => s + v, 0) / gpu.length) : null,
       appRedrawsPerSec: round(page.app / page.s, 2),
-      backgroundFramesPerSec: round(page.drawn / page.s),
+      backgroundFramesPerSec: round(drawn / page.s),
       // what spoils a run: a hand on the Mac, or a window that covers this one
-      ...(powerMonitor.getSystemIdleTime() * 1000 < SAMPLE_MS ? { macInUse: true } : null), ...(page.hidden ? { covered: true } : null),
+      ...(powerMonitor.getSystemIdleTime() * 1000 < SAMPLE_MS ? { macInUse: true } : null), ...(hidden ? { covered: true } : null),
     };
   };
   // One reading can be 70 MB off (the graphics process takes and gives back in steps): the middle of seven, over 18s.
@@ -164,6 +169,47 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       await play(true);
       out.running = await js(`[...new Set(document.getAnimations().filter((a) => a.playState === 'running').map((a) => (a.effect?.target?.className || a.effect?.target?.tagName || '?') + ': ' + (a.animationName || a.transitionProperty || 'script')))].slice(0, 12)`);
       await play(false);
+    }
+    print();
+    return;
+  }
+
+  // The small player, as it is and with what might hold it back taken away. Each is measured twice, in
+  // turns, so drift shows. (Solid against see-through was measured first: no difference.)
+  if (mode === 'small') {
+    const free = { prefs: { backgroundThrottling: false } };
+    const rounds = [['asIs', {}], ['unthrottled', free], ['asIsAgain', {}], ['unthrottledAgain', free], ['solid', { glass: false }]];
+    // How promptly this page is woken, in ms: a run of display frames, a 26ms timer, and one frame asked
+    // for after a rest. (The picture needs all three: stage.js.)
+    const pace = `(async () => {
+      const mid = (a) => Math.round(a.sort((x, y) => x - y)[Math.floor(a.length / 2)] * 10) / 10, raf = () => new Promise(requestAnimationFrame), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const frames = [], timers = [], firsts = []; let t = await raf();
+      for (let i = 0; i < 60; i++) { const n = await raf(); frames.push(n - t); t = n; }
+      for (let i = 0; i < 25; i++) { let a = performance.now(); await wait(26); const b = performance.now(); timers.push(b - a); await raf(); firsts.push(performance.now() - b); }
+      return { frame: mid(frames), timer26: mid(timers), firstFrame: mid(firsts), focused: document.hasFocus(), hidden: document.hidden };
+    })()`;
+    app.focus({ steal: true });
+    mainWindow.hide(); await sleep(1500);
+    result.idle = await watch();
+    mainWindow.show(); mainWindow.focus();
+    await view('now_playing');
+    await play(true);
+    result.bigWindow = { playing: await watch(), pace: await js(pace), memoryMb: await memoryMb() };
+    result.small = {};
+    for (const [name, options] of rounds) {
+      const win = await smallPlayer.open({ size: 'card', ...options });
+      await play(true);
+      await sleep(2000);
+      const out = { shown: win.isVisible() && !mainWindow.isVisible(), playing: await watch(win), pace: await win.webContents.executeJavaScript(pace, true) };
+      if (name.startsWith('asIs')) {
+        out.memoryMb = await memoryMb();
+        await play(false);
+        await sleep(2000);
+        out.paused = await watch(win);
+      }
+      result.small[name] = out;
+      await smallPlayer.close();
+      await sleep(1500);
     }
     print();
     return;

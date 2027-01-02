@@ -15,7 +15,7 @@ import { readLyrics } from './lyrics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibraryState, seedOpenFileBatch, getOpenFileFlushCount, openTagEditor, getTagEditorWindow, getStripWindow, prepareMainForQuit, readSession }) {
+export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibraryState, seedOpenFileBatch, getOpenFileFlushCount, openTagEditor, getTagEditorWindow, getStripWindow, smallPlayer, prepareMainForQuit, readSession }) {
   const failures = [];
   const consoleErrors = [];
   // Numbers the suite measures but deliberately does not turn into pass/fail.
@@ -56,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'wall', 'upnext', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'wall', 'small', 'upnext', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -5310,6 +5310,15 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     for (const f of files) await fs.rm(f, { force: true });
   } catch (err) {
     failures.push(`new library error: ${err.stack || err}`);
+  }
+
+  // ── The small player: a window of its own (smokeSmall.mjs) ──
+  if (wants('small')) try {
+    const { smokeSmall } = await import('./smokeSmall.mjs');
+    await smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, SLOW });
+  } catch (err) {
+    failures.push(`small error: ${err.stack || err}`);
+    await smallPlayer.close();
   }
 
   // ── Up next, Sets and hearts in the new design: what plays follows every change, each can be

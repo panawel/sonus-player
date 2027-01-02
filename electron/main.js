@@ -21,6 +21,7 @@ import { expandToFiles } from './folderScan.mjs';
 import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
 import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, applyMenuState } from './appMenu.mjs';
+import { createSmallPlayer } from './smallPlayer.mjs';
 import { modeBounds, stripBounds, stripDropBounds, stripBoundsAt, clampStripPosition, MINI_MIN_HEIGHT, STRIP_RESIZE_MIN_HEIGHT } from './windowModes.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -67,6 +68,7 @@ function setWindowGlass(on) {
   mainWindow.setBackgroundColor(on ? '#00000000' : NEW_LOOK_BACK);
 }
 let lookNow = null;
+const isNewLook = () => (lookNow ?? savedLook()) === 'new';
 function windowLook(look) { // what the page is wearing (menu:set-state)
   setWindowGlass(look !== 'new');
   if (look === lookNow) return;
@@ -85,7 +87,7 @@ let perfStarted = false;
 // folder, so whichever of the two quit last decided the other's window size and session. Its first
 // launch starts from a copy of the built app's library, index, covers and session, so it isn't
 // empty. A --user-data-dir on the command line (the throwaway e2e profile) still wins.
-const DEV_DATA_FILES = ['library.json', 'library-index.json', 'play-stats.json', 'favourites.json', 'sets.json', 'up-next.json', 'lists-played.json', 'play-history.jsonl', 'session.json', 'strip-state.json', 'window-state.json', 'thumbs', 'Local Storage'];
+const DEV_DATA_FILES = ['library.json', 'library-index.json', 'play-stats.json', 'favourites.json', 'sets.json', 'up-next.json', 'lists-played.json', 'play-history.jsonl', 'session.json', 'strip-state.json', 'small-player.json', 'window-state.json', 'thumbs', 'Local Storage'];
 if (!app.isPackaged && !SMOKE && !PERF && !app.commandLine.hasSwitch('user-data-dir')) {
   const realDir = path.join(app.getPath('appData'), 'Sonus');
   const devDir = path.join(app.getPath('appData'), 'Sonus Dev');
@@ -132,7 +134,8 @@ function readSessionSync() {
 }
 let rendererSession = null; // the renderer's last report (until then, what was on disk)
 let sessionStripOpen = false;
-const sessionToWrite = () => JSON.stringify({ ...(rendererSession || {}), stripOpen: sessionStripOpen });
+let sessionSmall = null; // the small player's size, if it was open
+const sessionToWrite = () => JSON.stringify({ ...(rendererSession || {}), stripOpen: sessionStripOpen, smallPlayer: sessionSmall });
 function writeSessionSync() {
   try { fsSync.writeFileSync(sessionPath(), sessionToWrite()); } catch (err) { console.error('Failed to save the session:', err); }
 }
@@ -301,6 +304,7 @@ async function waitForBatchSettle() {
 // hidden window with nothing shown would look like nothing happened.
 function revealWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (smallPlayer.reveal()) return; // (as with the strip, below: it is the player now)
   // Strip mode: the strip IS the player (the hidden main window only plays the music), so an
   // opened song shows there. Showing the main window too put two players on screen at once.
   if (stripWindow && !stripWindow.isDestroyed()) {
@@ -392,8 +396,9 @@ protocol.registerSchemesAsPrivileged([
 app.on('before-quit', (event) => {
   // Remembered first, while the strip still exists: quitting closes it before the main window,
   // so by the time the main window's close handler runs it would always read "no strip".
-  if (!forceQuit && stripWindow) {
-    sessionStripOpen = true;
+  if (!forceQuit && (stripWindow || smallPlayer.isOpen())) {
+    sessionStripOpen = !!stripWindow;
+    sessionSmall = smallPlayer.size();
     writeSessionSync();
   }
   forceQuit = true;
@@ -417,9 +422,12 @@ function createWindow() {
   const savedSession = readSessionSync();
   rendererSession = { ...savedSession };
   delete rendererSession.stripOpen;
+  delete rendererSession.smallPlayer;
   // Quit from the strip: it comes back, and the main window stays hidden behind it (it still
   // loads and plays: the strip is only a remote for it).
-  let reopenStrip = launchPlan(savedSession, { smoke: SMOKE }).openStrip;
+  const plan = launchPlan(savedSession, { smoke: SMOKE, look: savedLook() });
+  let reopenStrip = plan.openStrip;
+  let reopenSmall = plan.openSmall; // (the same for the new design's small player)
   const mainWindowState = windowStateKeeper({
     defaultWidth: 1000,
     defaultHeight: 700
@@ -454,11 +462,11 @@ function createWindow() {
     ...(windowGlass ? null : { trafficLightPosition: NEW_LOOK_BUTTONS }),
     transparent: windowGlass,
     backgroundColor: windowGlass ? '#00000000' : NEW_LOOK_BACK,
-    show: !reopenStrip,
+    show: !reopenStrip && !reopenSmall,
   });
 
   if (app.isPackaged || SMOKE || PERF) {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'), SMOKE || PERF ? { query: { test: '1', ...(LOOK ? { look: LOOK } : {}) } } : undefined);
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'), { query: { ...(SMOKE || PERF ? { test: '1' } : {}), ...(LOOK ? { look: LOOK } : {}) } });
   } else {
     mainWindow.loadURL('http://localhost:5173');
   }
@@ -474,6 +482,10 @@ function createWindow() {
       reopenStrip = false;
       enterStripMode();
     }
+    if (reopenSmall) {
+      smallPlayer.open({ size: reopenSmall });
+      reopenSmall = null;
+    }
     // No longer clears the settle timer: that timer is what resolves the batch
     // for library:load, and flushOpenFiles is idempotent on an empty batch.
     flushOpenFiles();
@@ -485,7 +497,7 @@ function createWindow() {
       perfStarted = true;
       const startedAt = Number(process.argv.find((a) => a.startsWith('--perf-started='))?.split('=')[1]) || Date.now();
       import('./perfTest.mjs')
-        .then(m => m.runPerf({ mode: PERF, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow: () => stripWindow }))
+        .then(m => m.runPerf({ mode: PERF, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow: () => stripWindow, smallPlayer }))
         .catch(err => { console.log('PERF_RESULT:' + JSON.stringify({ error: String(err) })); app.exit(1); });
     }
     if (SMOKE && !smokeStarted) {
@@ -497,6 +509,7 @@ function createWindow() {
           openTagEditor: createTagEditorWindow,
           getTagEditorWindow: () => tagEditorWindow,
           getStripWindow: () => stripWindow,
+          smallPlayer,
           prepareMainForQuit: () => prepareMainForQuit(mainWindowState),
           readSession: () => readSessionSync(),
         }))
@@ -509,7 +522,7 @@ function createWindow() {
   // Shrinking the mini player below its minimum turns it into the strip, where the window was
   // ('resized' comes once, when the user lets go; a window dragged back up before that stays).
   mainWindow.on('resized', () => {
-    if (stripWindow || mainWindow.isFullScreen()) return;
+    if (stripWindow || smallPlayer.isOpen() || mainWindow.isFullScreen()) return;
     if (mainWindow.getContentSize()[1] < MINI_MIN_HEIGHT) enterStripMode({ at: mainWindow.getBounds() });
   });
 
@@ -669,12 +682,14 @@ ipcMain.on('tag-editor:resize', (event, contentHeight) => {
 // main window, even when the Tag Editor window is the one with focus.
 function sendMenuCommand(command) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  // In strip mode the player controls work on the strip; only what needs the app comes back.
-  if (stripWindow && command !== 'add-music' && command !== 'go-to-current') {
+  // In strip mode, or with the small player, the controls work there; only what needs the app comes back.
+  const needsApp = ['add-music', 'go-to-current', 'toggle-new-design'].includes(command);
+  if ((stripWindow || smallPlayer.isOpen()) && !needsApp) {
     mainWindow.webContents.send('menu-command', command);
     return;
   }
   if (stripWindow) exitStripMode();
+  if (smallPlayer.isOpen()) { smallPlayer.close().then(() => sendMenuCommand(command)); return; }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -688,6 +703,9 @@ function sendMenuCommand(command) {
 function applyWindowMode(mode) {
   const win = mainWindow;
   if (!win || win.isDestroyed()) return;
+  // The new design's small player is a window of its own; the old one's is this window made small.
+  if (mode === 'mini' && isNewLook()) { if (stripWindow) exitStripMode(); smallPlayer.open(); return; }
+  if (smallPlayer.isOpen()) { smallPlayer.close().then(() => applyWindowMode(mode)); return; }
   if (mode === 'strip') { enterStripMode(); return; }
   if (stripWindow) exitStripMode(); // back to the normal window first, then resize it
   const apply = () => {
@@ -838,6 +856,24 @@ function refitStripWindow() {
   const display = screen.getDisplayMatching(stripWindow.getBounds());
   stripWindow.setBounds(stripBounds(display, stripPositions?.[display.id] ?? null), false);
 }
+// The new design's small player: a window of its own, like the strip (smallPlayer.mjs).
+const smallPlayer = createSmallPlayer({
+  getMain: () => mainWindow,
+  load: (win, query) => {
+    if (app.isPackaged || SMOKE || PERF) win.loadFile(path.join(__dirname, '../dist/index.html'), { query: SMOKE || PERF ? { ...query, test: '1' } : query });
+    else win.loadURL(`http://localhost:5173?${new URLSearchParams(query)}`);
+  },
+  webPreferences: {
+    preload: path.join(__dirname, 'preload.cjs'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    webSecurity: false, // as the main window's: covers are sonus-thumb:// or data images
+    backgroundThrottling: !SMOKE,
+  },
+  throttling: !SMOKE,
+  file: () => path.join(app.getPath('userData'), 'small-player.json'),
+  isQuitting: () => forceQuit,
+});
 ipcMain.on('window:strip-exit', () => exitStripMode());
 // The top bar's Chill tab, tapped in a narrow window (Chill mode needs a wide one): the same as
 // File > Chill Mode — fill the screen, then the page opens Now Playing in Chill mode.
@@ -974,8 +1010,10 @@ app.whenReady().then(async () => {
   }
 
   // Strip mode: keep the strip in the Dock's band when the Dock or the displays change.
-  screen.on('display-metrics-changed', refitStripWindow);
-  screen.on('display-removed', refitStripWindow);
+  for (const change of ['display-metrics-changed', 'display-removed']) {
+    screen.on(change, refitStripWindow);
+    screen.on(change, () => smallPlayer.refit());
+  }
 
   // Thumbnail protocol: sonus-thumb://art/<sha1(filePath)>.<ext>?v=<contentHash>
   // The ?v= query busts the renderer's HTTP cache when artwork changes; the
@@ -1029,6 +1067,8 @@ app.whenReady().then(async () => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
+    } else if (smallPlayer.reveal()) {
+      // (the small player, hidden or not, is what comes to the front)
     } else if (stripWindow) {
       // Clicking Sonus in the Dock while the strip is up leaves it as it is: the full window
       // comes back only from the strip's cover or Escape (or the File menu).
@@ -1544,6 +1584,7 @@ ipcMain.on('window:drag', (event, phase) => {
       win.setBounds(drop.bounds, false);
       saveStripPosition(display, drop.saved);
     }
+    if (windowDrags.has(win.id) && win === smallPlayer.window()) smallPlayer.settle();
     windowDrags.delete(win.id);
   }
 });

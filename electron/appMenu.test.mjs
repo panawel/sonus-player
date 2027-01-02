@@ -91,6 +91,13 @@ describe('viewMenuTemplate', () => {
     applyMenuState(m, { hasTrack: true, look: 'classic' });
     expect(m.items.get('view-new-design').checked).toBe(false);
   });
+  it('the small sizes have their new names in the new design, and the old ones in the old', () => {
+    const m = fakeMenu(fileMenuTemplate({ send: () => {}, setWindowMode: () => {}, enterChill: () => {} }));
+    applyMenuState(m, { look: 'new' });
+    expect([m.items.get('file-mini').label, m.items.get('file-strip').label]).toEqual(['Small Player', 'Dock Player']);
+    applyMenuState(m, { look: 'classic' });
+    expect([m.items.get('file-mini').label, m.items.get('file-strip').label]).toEqual(['Mini Mode', 'Strip Mode']);
+  });
   it('Chill Mode is off in the new design, which has none yet', () => {
     const m = fakeMenu(fileMenuTemplate({ send: () => {}, setWindowMode: () => {}, enterChill: () => {} }));
     applyMenuState(m, { hasTrack: true, look: 'new' });
