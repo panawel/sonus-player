@@ -5311,6 +5311,17 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(u.is === '3|2345678', `a song from the page, let go above them all, is one you added (${u.is})`);
     await act('removeFromUpNext', `{ added: ${p(3)} }`);
     await waitFor(up, v => v.shown === '|2345678');
+    await settled();
+    { // let go in the same moment as it gets there
+      const a = await box(libRow(3)), b = await box(upRow(2), -25), held = { modifiers: ['leftButtonDown'] };
+      mouse('mouseMove', a); mouse('mouseDown', a); mouse('mouseMove', { x: a.x + 20, y: a.y }, held);
+      await waitFor(`!!document.querySelector('.nx-carried')`, v => v, { timeout: 5000 * SLOW });
+      mouse('mouseMove', b, held); mouse('mouseUp', b);
+    }
+    u = await waitFor(up, v => v.added === '3', { timeout: 2000 });
+    check(u.is === '3|2345678', `also when it is let go the moment it gets there (${u.is})`);
+    await act('removeFromUpNext', `{ added: ${p(3)} }`);
+    await waitFor(up, v => v.shown === '|2345678');
     await carry(upRow(5), upRow(2), -25);
     await waitFor(up, v => v.shown === '|5234678');
     await carry(upRow(7), `document.querySelector('.nx-up-head')`, -14);
