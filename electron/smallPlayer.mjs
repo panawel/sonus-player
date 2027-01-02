@@ -118,9 +118,12 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   // Back to the full window, which was only hidden: it draws first, and then takes this one's place.
   let closing = null; // (a second ask waits for the same one)
   const close = () => (small ? (closing ??= goBack().finally(() => { closing = null; })) : Promise.resolve());
-  const goBack = async () => {
+  // (`quietly`: another window takes over, and the big one stays hidden)
+  const leave = () => { if (small) goBack(true); };
+  const goBack = async (quietly = false) => {
     const win = small, main = getMain();
-    const quitting = isQuitting();
+    const quitting = isQuitting() || quietly;
+    if (quietly && main && !main.isDestroyed()) main.webContents.send('small:open', false);
     if (!quitting && main && !main.isDestroyed()) {
       main.webContents.send('small:open', false);
       await Promise.race([
@@ -142,7 +145,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   // Resolves once the small window is on screen. `glass`: see GLASS (the speed test asks for both).
   // `at`: the big window was made this small (its bounds): the player takes its place there, and the
   // big one gets its bounds `before` back, out of sight.
-  const open = ({ size: wanted, glass: see = GLASS, prefs, at, before } = {}) => new Promise((resolve) => {
+  const open = ({ size: wanted, glass: see = GLASS, prefs, at, before, display: on, lyrics } = {}) => new Promise((resolve) => {
     const main = getMain();
     if (!main || main.isDestroyed()) { resolve(null); return; }
     if (small) { reveal(); resolve(small); return; }
@@ -153,8 +156,9 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     }
     size = isSize(wanted) ? wanted : keep().size;
     if (size !== keep().size) save({ size });
+    if (lyrics) save({ lyrics: true });
     glass = see;
-    const display = screen.getDisplayMatching(main.getBounds());
+    const display = on ?? screen.getDisplayMatching(main.getBounds());
     if (at) remember(display, smallResized(at, size, display.workArea));
     const win = new BrowserWindow({
       ...smallBounds(size, display.workArea, keep().places[display.id]?.[size], glass),
@@ -217,7 +221,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   ipcMain.on('small:menu', (event) => { if (mine(event)) menu().popup({ window: small }); });
 
   return {
-    open, close, hide, reveal, settle, refit, setOnTop, setSize, setLook, toggleLyrics, menu,
+    open, close, leave, hide, reveal, settle, refit, setOnTop, setSize, setLook, toggleLyrics, menu,
     window: () => small,
     isOpen: () => !!small,
     size: () => (small ? size : null), // for the session: what to open next time

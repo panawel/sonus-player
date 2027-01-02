@@ -22,6 +22,9 @@ import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
 import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, applyMenuState } from './appMenu.mjs';
 import { createSmallPlayer } from './smallPlayer.mjs';
+import { createDockPlayer } from './dockPlayer.mjs';
+import { inside } from './dockPlace.mjs';
+import { smallMenuTemplate } from './smallMenu.mjs';
 import { modeBounds, stripBounds, stripDropBounds, stripBoundsAt, clampStripPosition, shrunkTo, SHRINK_HEIGHT, MINI_MIN_HEIGHT, STRIP_RESIZE_MIN_HEIGHT } from './windowModes.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -509,7 +512,7 @@ function createWindow() {
           openTagEditor: createTagEditorWindow,
           getTagEditorWindow: () => tagEditorWindow,
           getStripWindow: () => stripWindow,
-          smallPlayer,
+          smallPlayer, dockMenu,
           prepareMainForQuit: () => prepareMainForQuit(mainWindowState),
           readSession: () => readSessionSync(),
         }))
@@ -715,9 +718,9 @@ function applyWindowMode(mode) {
   const win = mainWindow;
   if (!win || win.isDestroyed()) return;
   // The new design's small player is a window of its own; the old one's is this window made small.
-  if (mode === 'mini' && isNewLook()) { if (stripWindow) exitStripMode(); smallPlayer.open(); return; }
-  if (smallPlayer.isOpen()) { smallPlayer.close().then(() => applyWindowMode(mode)); return; }
+  if (mode === 'mini' && isNewLook()) { if (stripWindow) dockToSmall(); else smallPlayer.open(); return; }
   if (mode === 'strip') { enterStripMode(); return; }
+  if (smallPlayer.isOpen()) { smallPlayer.close().then(() => applyWindowMode(mode)); return; }
   if (stripWindow) exitStripMode(); // back to the normal window first, then resize it
   const apply = () => {
     if (win.isDestroyed()) return;
@@ -752,16 +755,19 @@ async function loadStripPositions() {
   try { stripPositions = JSON.parse(await fs.readFile(stripStatePath(), 'utf8')) || {}; } catch { stripPositions = {}; }
   return stripPositions;
 }
-function saveStripPosition(display, saved) {
-  stripPositions = { ...(stripPositions || {}), [display.id]: saved };
+function saveStripPosition(key, saved) {
+  stripPositions = { ...(stripPositions || {}), [key]: saved };
   fs.writeFile(stripStatePath(), JSON.stringify(stripPositions)).catch(() => {});
 }
+// In the new design this window is the Dock player (src/next/small/DockApp.jsx), with a place of its own.
+const dockPlayer = createDockPlayer({ getWindow: () => stripWindow, places: () => stripPositions, remember: saveStripPosition });
 let stripEntering = false;
 // at: entered by shrinking the window — the strip goes where the window was, and leaving it
 // brings back the mini player at its minimum size there.
 let stripRestoreBounds = null;
 async function enterStripMode({ at = null } = {}) {
   const win = mainWindow;
+  if (stripWindow && !stripWindow.isDestroyed() && !stripWindow.isVisible()) stripWindow.showInactive(); // (hidden: it only has to show)
   if (!win || win.isDestroyed() || stripWindow || stripEntering) return;
   if (win.isFullScreen()) {
     win.once('leave-full-screen', () => setTimeout(() => enterStripMode({ at }), 100));
@@ -770,15 +776,17 @@ async function enterStripMode({ at = null } = {}) {
   }
   stripEntering = true;
   const positions = await loadStripPositions();
+  const isDock = isNewLook();
+  if (isDock) await dockPlayer.start();
   stripEntering = false;
   if (stripWindow || win.isDestroyed()) return;
-  const display = screen.getDisplayMatching(win.getBounds());
-  let bounds = stripBounds(display, positions[display.id] ?? null);
+  const display = screen.getDisplayMatching((smallPlayer.window() ?? win).getBounds());
+  let bounds = isDock ? dockPlayer.bounds(display) : stripBounds(display, positions[display.id] ?? null);
   stripRestoreBounds = null;
   if (at) {
     const placed = stripBoundsAt(display, at);
     bounds = placed.bounds;
-    saveStripPosition(display, placed.saved);
+    saveStripPosition(display.id, placed.saved);
     const frameExtra = at.height - win.getContentSize()[1]; // 0 with hiddenInset, kept honest anyway
     stripRestoreBounds = { ...at, height: MINI_MIN_HEIGHT + frameExtra };
   }
@@ -808,19 +816,26 @@ async function enterStripMode({ at = null } = {}) {
   stripWindow = strip;
   strip.setAlwaysOnTop(true, 'floating');
   if (app.isPackaged || SMOKE || PERF) {
-    strip.loadFile(path.join(__dirname, '../dist/index.html'), { query: SMOKE ? { strip: '1', test: '1' } : { strip: '1' } });
+    strip.loadFile(path.join(__dirname, '../dist/index.html'), { query: { strip: '1', ...(SMOKE ? { test: '1' } : {}), ...(isDock ? { dock: '1' } : {}) } });
   } else {
-    strip.loadURL('http://localhost:5173?strip=1');
+    strip.loadURL(`http://localhost:5173?strip=1${isDock ? '&dock=1' : ''}`);
   }
-  strip.once('ready-to-show', () => {
+  const show = () => {
     if (strip.isDestroyed() || stripWindow !== strip) return;
     strip.show();
     if (!win.isDestroyed()) win.hide();
-  });
+    smallPlayer.leave(); // (opened from the small player: it goes once this one is there)
+  };
+  if (isDock) { // (its page says when it has the song and its colour)
+    const late = setTimeout(show, 1500);
+    strip.webContents.ipc.once('dock:ready', () => { clearTimeout(late); show(); });
+    strip.on('close', (event) => { if (!forceQuit && stripWindow === strip) { event.preventDefault(); strip.hide(); } }); // (as the small player)
+  } else strip.once('ready-to-show', show);
   // Cmd+W on the strip, or anything else that closes it, is leaving strip mode.
   strip.on('closed', () => {
     if (stripWindow !== strip) return;
     stripWindow = null;
+    dockPlayer.stop();
     restoreMainFromStrip();
   });
   win.webContents.setBackgroundThrottling(false);
@@ -853,17 +868,26 @@ function prepareMainForQuit(windowState) {
   if (h < MINI_MIN_HEIGHT) win.setContentSize(w, MINI_MIN_HEIGHT, false);
   windowState?.saveState(win);
 }
-function exitStripMode() {
+function exitStripMode({ toSmall = false } = {}) {
   const strip = stripWindow;
   if (!strip) return;
   stripWindow = null;
+  dockPlayer.stop();
   if (!strip.isDestroyed()) strip.destroy();
-  restoreMainFromStrip();
+  if (toSmall) mainWindow.webContents.send('window:strip-mode', false); // (the big window stays hidden)
+  else restoreMainFromStrip();
+}
+// From the Dock player to another small one: that one shows first.
+async function dockToSmall(size, { lyrics = false } = {}) {
+  const at = screen.getDisplayMatching(stripWindow.getBounds());
+  await smallPlayer.open({ size, lyrics, display: at });
+  exitStripMode({ toSmall: smallPlayer.isOpen() });
 }
 // The Dock moved or resized, autohide changed, a display went away: put the strip back on the
 // spot remembered for the display it's on now (kept whole on screen; the default spot if none).
 function refitStripWindow() {
   if (!stripWindow || stripWindow.isDestroyed()) return;
+  if (dockPlayer.isOn()) { dockPlayer.refit(); return; }
   const display = screen.getDisplayMatching(stripWindow.getBounds());
   stripWindow.setBounds(stripBounds(display, stripPositions?.[display.id] ?? null), false);
 }
@@ -883,10 +907,16 @@ const smallPlayer = createSmallPlayer({
   },
   throttling: !SMOKE,
   file: () => path.join(app.getPath('userData'), 'small-player.json'),
-  toDock: () => applyWindowMode('strip'),
+  toDock: () => enterStripMode(),
   isQuitting: () => forceQuit,
 });
 ipcMain.on('window:strip-exit', () => exitStripMode());
+const toPlayer = (cmd) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('strip:command', { cmd }); };
+const dockMenu = () => Menu.buildFromTemplate(smallMenuTemplate({
+  song: stripLastState, size: 'dock', looks: [], setSize: (size) => dockToSmall(size), toggleLyrics: () => dockToSmall('card', { lyrics: true }),
+  command: toPlayer, full: () => exitStripMode(), hide: () => stripWindow?.hide(),
+}));
+ipcMain.on('dock:menu', (event) => { if (stripWindow && event.sender === stripWindow.webContents) dockMenu().popup({ window: stripWindow }); });
 // The top bar's Chill tab, tapped in a narrow window (Chill mode needs a wide one): the same as
 // File > Chill Mode — fill the screen, then the page opens Now Playing in Chill mode.
 ipcMain.on('window:enter-chill', () => enterChillMode());
@@ -1583,18 +1613,24 @@ ipcMain.on('window:drag', (event, phase) => {
     if (win === stripWindow) {
       // The strip moves like any window, kept whole on the display under the pointer.
       const display = screen.getDisplayNearestPoint(cursor);
+      if (dockPlayer.isOn()) {
+        const p = inside(display, { ...win.getBounds(), x: drag.origin[0] + cursor.x - drag.cursor.x, y: drag.origin[1] + cursor.y - drag.cursor.y });
+        win.setPosition(p.x, p.y, false);
+        return;
+      }
       const p = clampStripPosition(display, drag.origin[0] + cursor.x - drag.cursor.x, drag.origin[1] + cursor.y - drag.cursor.y, win.getBounds().height);
       win.setPosition(p.x, p.y, false);
       return;
     }
     win.setPosition(drag.origin[0] + cursor.x - drag.cursor.x, drag.origin[1] + cursor.y - drag.cursor.y, false);
   } else {
-    if (windowDrags.has(win.id) && win === stripWindow) {
+    if (windowDrags.has(win.id) && win === stripWindow && dockPlayer.isOn()) dockPlayer.drop();
+    else if (windowDrags.has(win.id) && win === stripWindow) {
       // Let go: it settles (snapping into the Dock band when dropped near it) and is remembered.
       const display = screen.getDisplayMatching(win.getBounds());
       const drop = stripDropBounds(display, win.getBounds());
       win.setBounds(drop.bounds, false);
-      saveStripPosition(display, drop.saved);
+      saveStripPosition(display.id, drop.saved);
     }
     if (windowDrags.has(win.id) && win === smallPlayer.window()) smallPlayer.settle();
     windowDrags.delete(win.id);

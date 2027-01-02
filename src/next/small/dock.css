@@ -1,0 +1,44 @@
+/* The Dock player (DockApp.jsx): its window's height is the Dock's, and --u is a hundredth of it. */
+html:has(.dk), body:has(.dk) { background: none; overflow: hidden; }
+.dk { --u: 1vh; position: fixed; inset: 0; box-sizing: border-box; display: flex; align-items: center; gap: max(10px, calc(15 * var(--u))); padding: 0 max(10px, calc(16 * var(--u))) 0 calc(10 * var(--u)); overflow: hidden; border-radius: calc(30 * var(--u)); background: var(--color, #17181d); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28); }
+.dk-cover { position: relative; flex: none; width: calc(80 * var(--u)); height: calc(80 * var(--u)); border-radius: calc(21 * var(--u)); overflow: hidden; display: grid; place-items: center; background: rgba(255, 255, 255, .12); color: var(--nx-text-2); }
+.dk-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dk-cover > .nx-icon { width: 46%; height: 46%; }
+.dk-cover span { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .5); color: #fff; opacity: 0; transition: opacity var(--nx-quick); }
+.dk-cover span .nx-icon { width: 40%; height: 40%; }
+.dk-cover:hover span, :root[data-kbd-nav] .dk-cover:focus-visible span { opacity: 1; }
+
+.dk-song { flex: 1; min-width: 0; }
+.dk h1 { font-size: clamp(12.5px, calc(21 * var(--u)), 17px); line-height: 1.25; font-weight: 700; letter-spacing: -.01em; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk p { font-size: clamp(11.5px, calc(17 * var(--u)), 14px); line-height: 1.3; color: var(--nx-text-2); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk h1[data-slide] { text-overflow: clip; }
+.dk h1[data-slide] span { display: inline-block; animation: dk-slide linear 1 both; }
+@keyframes dk-slide { 0%, 8% { transform: none; } 50%, 60% { transform: translateX(var(--slide)); } 100% { transform: none; } }
+
+/* the song's line; its handle shows when it is pointed at */
+.dk .dk-line.dk-line { appearance: none; display: block; width: 100%; height: 14px; margin: 3px 0 0; background: none; cursor: pointer; outline-offset: 2px; }
+.dk .dk-line.dk-line:disabled { cursor: default; opacity: .5; }
+.dk .dk-line.dk-line::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(90deg, #fff var(--v), rgba(255, 255, 255, .32) var(--v)); }
+.dk .dk-line.dk-line::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; box-shadow: none; transform: none; opacity: 0; transition: opacity var(--nx-quick); }
+.dk .dk-song:hover .dk-line.dk-line:enabled::-webkit-slider-thumb, :root[data-kbd-nav] .dk .dk-line.dk-line:focus-visible::-webkit-slider-thumb { opacity: 1; }
+
+.dk-buttons { flex: none; display: flex; align-items: center; }
+.dk-buttons .nx-b { width: 36px; height: min(40px, 90vh); }
+.dk-buttons .nx-b .nx-icon { width: 24px; height: 24px; }
+.dk-buttons .nx-b[data-play] { width: 42px; height: min(44px, 92vh); }
+.dk-buttons .nx-b[data-play] .nx-icon { width: 29px; height: 29px; }
+.dk-buttons :is(.nx-b--shuffle, .nx-b--repeat) { width: 32px; }
+.dk-buttons :is(.nx-b--shuffle, .nx-b--repeat) .nx-icon { width: 19px; height: 19px; }
+
+.dk-buttons .nx-b--repeat[data-repeat=one]::before { top: 5px; right: 1px; min-width: 12px; height: 12px; font-size: 8.5px; line-height: 12px; }
+
+/* beside a small Dock: the title only */
+@media (max-height: 54px) {
+  .dk p { display: none; }
+  .dk .dk-line.dk-line { height: 11px; margin-top: 1px; }
+}
+/* little room beside the Dock: the cover and the play buttons */
+@media (max-width: 290px) {
+  .dk-song, .dk-buttons :is(.nx-b--shuffle, .nx-b--repeat) { display: none; }
+  .dk { justify-content: space-between; }
+}

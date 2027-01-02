@@ -1214,15 +1214,16 @@ export function usePlayerCore({ look = 'classic' } = {}) {
 
   // Strip mode: tell the strip window what is playing (the time is sent as the <audio> reports
   // it, a few times a second), and carry out what it asks for.
+  const favourite = useFavourite(currentTrack?.filePath);
   React.useEffect(() => {
     if (!isStripMode) return;
     const send = () => window.electronAPI?.sendStripState?.({
-      track: currentTrack ? { title: currentTrack.title, artist: currentTrack.artist, thumb: currentTrack.thumb, filePath: currentTrack.filePath } : null,
+      track: currentTrack ? { title: currentTrack.title, artist: currentTrack.artist, thumb: currentTrack.thumb, filePath: currentTrack.filePath, favourite, lyrics: currentTrack.lyrics } : null,
       isPlaying, currentTime: playbackClock.get().time, duration, artworkRgb, isShuffle, repeatMode,
     });
     send();
     return playbackClock.subscribe(send);
-  }, [isStripMode, currentTrack, isPlaying, duration, artworkRgb, isShuffle, repeatMode]);
+  }, [isStripMode, currentTrack, favourite, isPlaying, duration, artworkRgb, isShuffle, repeatMode]);
   // The new design's small player is told the same way, by a hook of its own.
   const isSmall = useSmallFeed({ audioRef, currentTrack, isPlaying, duration, volume, isShuffle, repeatMode });
   const stripCommandsRef = useRef({});

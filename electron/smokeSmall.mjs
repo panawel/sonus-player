@@ -7,7 +7,7 @@ import { promises as fs } from 'fs';
 import NodeID3 from 'node-id3';
 import { SMALL_MARGIN } from './windowModes.mjs';
 
-export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixture, check, metrics, waitFor, sleep, SLOW }) {
+export async function smokeSmall({ mainWindow, smallPlayer, getStripWindow, dockMenu, parseFilePaths, fixture, check, metrics, waitFor, sleep, SLOW }) {
   const execM = (c) => mainWindow.webContents.executeJavaScript(c, true);
   const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
   const small = () => smallPlayer.window();
@@ -295,6 +295,61 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
     s = await execM(st);
     check(w.small && !w.main && v1.size === size && back === JSON.stringify(before) && !s.paused, `the big window let go of at ${w1}x${h1} becomes the ${size}, and returns at its size from before (${JSON.stringify({ ...w, size: v1.size, back, paused: s.paused })})`);
   }
+  await smallPlayer.open();
+
+  // ── the Dock player: from the small player's menu and back, without the big window ever showing
+  let bigShown = 0;
+  const big = () => { bigShown++; };
+  mainWindow.on('show', big);
+  const dock = () => getStripWindow();
+  const inDock = (c) => dock().webContents.executeJavaScript(c, true);
+  const dockOn = () => ({ dock: !!dock() && dock().isVisible(), small: !!small(), main: mainWindow.isVisible() });
+  const face = `(() => { const q = (x) => document.querySelector(x), all = [...document.querySelectorAll('.dk h1, .dk p, .dk-line, .dk button')].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+    return { title: q('.dk h1')?.textContent, play: q('.dk [data-play]')?.getAttribute('aria-label'), at: Number(q('.dk-line')?.value), color: getComputedStyle(q('.dk')).backgroundColor, out: all.filter((r) => r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight).map((r) => [r.left, r.top, r.right, r.bottom, innerWidth, innerHeight].map(Math.round).join(' ')).join(', ') }; })()`;
+  await execM(`(() => { const a = document.querySelector('audio'); a.loop = true; a.currentTime = 2; return 0; })()`);
+  pick('Dock');
+  w = await until(dockOn, (x) => x.dock && !x.small);
+  let d = await until(() => inDock(face), (x) => x.title && x.at > 0);
+  check(w.dock && !w.small && !w.main && d.title && d.play === 'Pause' && d.color !== 'rgba(0, 0, 0, 0)' && !d.out, `Dock in the menu opens the Dock player in place of the small one, and it shows the song (${JSON.stringify({ ...w, ...d })})`);
+  const dockKey = async (keyCode) => { for (const type of ['keyDown', 'keyUp']) dock().webContents.sendInputEvent({ type, keyCode }); await sleep(60); };
+  await dockKey('Space');
+  s = await waitFor(st, (x) => x.paused);
+  d = await until(() => inDock(face), (x) => x.play === 'Play');
+  check(s.paused && d.play === 'Play', `Space pauses it (${s.paused}, the button says ${d.play})`);
+  await dockKey('Right');
+  const t1 = (await waitFor(st, (x) => x.t > s.t + 4)).t;
+  check(Math.abs(t1 - s.t - 5) < 0.6, `→ moves 5 seconds on (${s.t.toFixed(1)} to ${t1.toFixed(1)})`);
+  await dockKey('Space');
+  await waitFor(st, (x) => !x.paused);
+  // (let go of somewhere else, it stays there)
+  const spot = { x: area.x + 200, y: area.y + 150 };
+  dock().setPosition(spot.x, spot.y);
+  await until(() => dock().getBounds(), (b) => b.x === spot.x && b.y === spot.y);
+  const size0 = dock().getBounds().height;
+  await inDock(`(() => { window.electronAPI.dragWindow('start'); window.electronAPI.dragWindow('end'); return 0; })()`);
+  await sleep(200);
+  const free = dock().getBounds();
+  check(free.x === spot.x && Math.abs(free.y + free.height / 2 - spot.y - size0 / 2) <= 1, `dropped away from the Dock it stays there (${JSON.stringify(free)}, put at ${spot.x},${spot.y})`);
+  dock().close();
+  w = await until(dockOn, (x) => !x.dock);
+  check(!w.dock && !w.main && !!dock(), `Cmd+W hides it, and the big window stays away (${JSON.stringify(w)})`);
+  app.emit('activate');
+  w = await until(dockOn, (x) => x.dock);
+  check(w.dock && !w.main, `a click on Sonus in the Dock shows it again (${JSON.stringify(w)})`);
+  dockMenu().items.find((i) => i.label === 'Compact').click();
+  w = await until(dockOn, (x) => x.small && !x.dock);
+  const back1 = await until(() => inSmall(shape), (x) => x.size === 'compact');
+  s = await execM(st);
+  check(w.small && !w.dock && !w.main && back1.size === 'compact' && bigShown === 0 && !s.paused, `Compact in its menu goes back, the music goes on, and the big window never showed (${JSON.stringify({ ...w, size: back1.size, bigShown, paused: s.paused })})`);
+  pick('Dock');
+  await until(dockOn, (x) => x.dock && !x.small);
+  const again2 = dock().getBounds();
+  check(again2.x === free.x && again2.y === free.y, `the Dock player's place is remembered (${again2.x},${again2.y})`);
+  await until(() => inDock(face), (x) => !!x.title);
+  await dockKey('Escape');
+  w = await until(dockOn, (x) => x.main && !x.dock);
+  check(w.main && !w.dock && !w.small, `Escape brings back the full window (${JSON.stringify(w)})`);
+  mainWindow.removeListener('show', big);
   await smallPlayer.open();
   // ── the old design has no such player: switching to it goes back to the full window
   menuItem('view-new-design').click();
