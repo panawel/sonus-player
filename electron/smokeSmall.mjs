@@ -278,6 +278,24 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
   const again = small().getBounds();
   check(again.x === put.x && again.y === put.y && !small().isAlwaysOnTop(), `opened again it is where it was left, and Keep on Top is still off (${again.x},${again.y}, was ${put.x},${put.y}; on top ${small().isAlwaysOnTop()})`);
   smallPlayer.setOnTop(true);
+  await smallPlayer.close();
+
+  // ── the big window made very short turns into one, where it stood, and comes back as it was before
+  for (const [w1, h1, size] of [[700, 300, 'compact'], [420, 380, 'square']]) {
+    mainWindow.setBounds(before);
+    await until(() => JSON.stringify(mainWindow.getBounds()), (x) => x === JSON.stringify(before));
+    mainWindow.emit('will-resize', { preventDefault() {} }, before, {}); // (what macOS sends at the first move of an edge)
+    mainWindow.setBounds({ ...before, width: w1, height: h1 });
+    await until(() => mainWindow.getBounds().height, (x) => x === h1);
+    mainWindow.emit('resized');
+    w = await until(shown, (x) => x.small && !x.main);
+    const v1 = await until(() => inSmall(shape), (x) => x.size === size);
+    await smallPlayer.close();
+    const back = await until(() => JSON.stringify(mainWindow.getBounds()), (x) => x === JSON.stringify(before));
+    s = await execM(st);
+    check(w.small && !w.main && v1.size === size && back === JSON.stringify(before) && !s.paused, `the big window let go of at ${w1}x${h1} becomes the ${size}, and returns at its size from before (${JSON.stringify({ ...w, size: v1.size, back, paused: s.paused })})`);
+  }
+  await smallPlayer.open();
   // ── the old design has no such player: switching to it goes back to the full window
   menuItem('view-new-design').click();
   w = await until(shown, (x) => x.main && !x.small);

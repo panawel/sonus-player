@@ -189,6 +189,11 @@ export function smallResized(shows, size, workArea) {
   const low = shows.y + shows.height / 2 > workArea.y + workArea.height / 2;
   return { x: right ? shows.x + shows.width - w : shows.x, y: low ? shows.y + shows.height - h : shows.y };
 }
+// The new design's big window, let go of this short, turns into a small player: which one, or null.
+// (420: where its page shows only the song, SHORT_MAX_HEIGHT in src/next/stageLayout.js)
+export const SHRINK_HEIGHT = 420;
+export const shrunkTo = (width, height) => (height > SHRINK_HEIGHT ? null : width > 1.6 * height ? 'compact' : 'square');
+
 // The other way round: what shows of a small player's window.
 export function smallVisible(bounds, glass = false) {
   const m = glass ? SMALL_MARGIN : 0;

@@ -46,14 +46,14 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   const toPlayer = (cmd, value) => { const main = getMain(); if (main && !main.isDestroyed()) main.webContents.send('strip:command', { cmd, value }); };
   const place = (display) => small.setBounds(smallBounds(size, display.workArea, keep().places[display.id]?.[size], glass), false);
 
+  const remember = (display, { x, y }) => { const { places } = keep(); save({ places: { ...places, [display.id]: { ...places[display.id], [size]: { x, y } } } }); };
+
   // Let go of after a drag: whole on its screen, and remembered there.
   const settle = () => {
     if (!alive()) return;
     const at = smallVisible(small.getBounds(), glass);
     const display = screen.getDisplayMatching(at);
-    const places = keep().places;
-    const put = smallVisible(smallBounds(size, display.workArea, at, glass), glass);
-    save({ places: { ...places, [display.id]: { ...places[display.id], [size]: { x: put.x, y: put.y } } } });
+    remember(display, smallVisible(smallBounds(size, display.workArea, at, glass), glass));
     place(display);
   };
   // The displays or the Dock changed: back to its place on the screen it is on now.
@@ -97,9 +97,9 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     if (seen) await fadeTo(0);
     if (!alive() || small !== win) return;
     const shows = smallVisible(win.getBounds(), glass), display = screen.getDisplayMatching(shows);
-    const places = keep().places;
     size = id;
-    save({ size, places: { ...places, [display.id]: { ...places[display.id], [size]: smallResized(shows, size, display.workArea) } } });
+    save({ size });
+    remember(display, smallResized(shows, size, display.workArea));
     place(display);
     const drawn = new Promise((r) => { drawnAgain = r; setTimeout(r, 400); });
     tellShape();
@@ -140,7 +140,9 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   };
 
   // Resolves once the small window is on screen. `glass`: see GLASS (the speed test asks for both).
-  const open = ({ size: wanted, glass: see = GLASS, prefs } = {}) => new Promise((resolve) => {
+  // `at`: the big window was made this small (its bounds): the player takes its place there, and the
+  // big one gets its bounds `before` back, out of sight.
+  const open = ({ size: wanted, glass: see = GLASS, prefs, at, before } = {}) => new Promise((resolve) => {
     const main = getMain();
     if (!main || main.isDestroyed()) { resolve(null); return; }
     if (small) { reveal(); resolve(small); return; }
@@ -153,6 +155,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     if (size !== keep().size) save({ size });
     glass = see;
     const display = screen.getDisplayMatching(main.getBounds());
+    if (at) remember(display, smallResized(at, size, display.workArea));
     const win = new BrowserWindow({
       ...smallBounds(size, display.workArea, keep().places[display.id]?.[size], glass),
       enableLargerThanScreen: true, // or macOS moves it in by its shadow's width at the screen's edge
@@ -172,7 +175,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
       showNow = null;
       if (small !== win || win.isDestroyed()) { resolve(null); return; }
       win.show();
-      if (!main.isDestroyed()) main.hide();
+      if (!main.isDestroyed()) { main.hide(); if (before) main.setBounds(before, false); }
       // The three window buttons are drawn by the page, and show while the pointer is over it. Asked
       // here: a page isn't told of the pointer while another app is in front.
       tracker = createPointerTracker({

@@ -22,7 +22,7 @@ import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
 import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, applyMenuState } from './appMenu.mjs';
 import { createSmallPlayer } from './smallPlayer.mjs';
-import { modeBounds, stripBounds, stripDropBounds, stripBoundsAt, clampStripPosition, MINI_MIN_HEIGHT, STRIP_RESIZE_MIN_HEIGHT } from './windowModes.mjs';
+import { modeBounds, stripBounds, stripDropBounds, stripBoundsAt, clampStripPosition, shrunkTo, SHRINK_HEIGHT, MINI_MIN_HEIGHT, STRIP_RESIZE_MIN_HEIGHT } from './windowModes.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -521,8 +521,19 @@ function createWindow() {
 
   // Shrinking the mini player below its minimum turns it into the strip, where the window was
   // ('resized' comes once, when the user lets go; a window dragged back up before that stays).
+  // The new design's window turns into its small player instead (shrunkTo), and is given back the size
+  // it had before.
+  let before = null;
+  mainWindow.on('will-resize', () => { before ??= mainWindow.getBounds(); });
   mainWindow.on('resized', () => {
+    const was = before ?? mainWindow.getBounds();
+    before = null;
     if (stripWindow || smallPlayer.isOpen() || mainWindow.isFullScreen()) return;
+    if (isNewLook()) {
+      const size = shrunkTo(...mainWindow.getContentSize());
+      if (size) smallPlayer.open({ size, at: mainWindow.getBounds(), before: was.height > SHRINK_HEIGHT ? was : { ...was, height: 700 } });
+      return;
+    }
     if (mainWindow.getContentSize()[1] < MINI_MIN_HEIGHT) enterStripMode({ at: mainWindow.getBounds() });
   });
 
