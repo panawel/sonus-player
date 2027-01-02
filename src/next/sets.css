@@ -32,7 +32,7 @@
 .nx-what h1 .nx-rename { padding-bottom: .14em !important; margin-bottom: -.14em; }
 .nx-what h1 .nx-rename { display: block; width: 100%; font: inherit; letter-spacing: inherit; text-align: left; border-radius: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-what h1 button.nx-rename { width: auto; max-width: 100%; }
-.nx-what h1 input.nx-rename { background: none; border: 0; outline: 0 !important; padding: 0; user-select: text; text-overflow: clip; box-shadow: inset 0 -3px 0 rgba(255, 255, 255, .6) !important; border-radius: 0; text-align: start; }
+.nx-what h1 input.nx-rename { background: linear-gradient(rgba(255, 255, 255, .6), rgba(255, 255, 255, .6)) 0 calc(100% - .07em) / 100% 3px no-repeat; border: 0; outline: 0 !important; padding: 0; user-select: text; text-overflow: clip; box-shadow: none !important; border-radius: 0; text-align: start; }
 .nx-what h1 input.nx-rename::selection { background: rgba(255, 255, 255, .28); }
 .nx-one[data-stack] .nx-none { padding: 20px 12px; }
 .nx-side .nx-places { padding-bottom: 16px; mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
