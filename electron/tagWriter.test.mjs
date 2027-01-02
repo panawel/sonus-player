@@ -8,10 +8,10 @@ import { createTagWriter, readTagFields } from './tagWriter.mjs';
 import { readLyrics } from './lyrics.mjs';
 import { pictureToDataUrl } from './artwork.mjs';
 
-let dir, mp3Audio, jpeg, writeTags;
+let dir, mp3Audio, jpeg, writeTags, undoTags;
 beforeAll(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sonus-tags-'));
-  ({ writeTags } = createTagWriter({ safetyDir: path.join(dir, 'safety') }));
+  ({ writeTags, undoTags } = createTagWriter({ safetyDir: path.join(dir, 'safety') }));
   const fixture = await fs.readFile('test-fixture.mp3');
   mp3Audio = fixture.subarray(10 + fixture.subarray(6, 10).reduce((n, b) => n * 128 + b, 0));
   jpeg = await fs.readFile('scripts/fixture-cover.jpg');
@@ -315,5 +315,51 @@ describe('saving', () => {
 
   it('refuses a format it cannot write', async () => {
     expect(await writeTags(path.join(dir, 'x.ogg'), { title: 'x' })).toBe(false);
+  });
+});
+
+describe('undo', () => {
+  const songs = () => [
+    ['.mp3', Buffer.concat([id3([['TIT2', latin('One')], ['TDRC', latin('2004-05-12')], ['TCON', latin('Rock\0Folk')], ['APIC', apic(3, cover('front'))], ...HIDDEN], { version: 4 }), mp3Audio])],
+    ['.mp3', mp3Audio], // no tag at all
+    ['.wav', wav(id3([['TIT2', latin('One')], ['TYER', latin('2004')]]))],
+    ['.flac', flac(['TITLE=One', 'DATE=2004-05-12', 'GENRE=Rock', 'GENRE=Folk', 'X=1'], [flacPicture(3, cover('front')), flacPicture(4, cover('back'))])],
+  ];
+  const change = async (file, tags) => { let record; await writeTags(file, tags, { keep: async (r) => { record = r; } }); return record; };
+  const edits = { year: '1999', genre: 'Jazz', albumArtist: 'Someone' }, withCover = () => ({ ...edits, picture: dataUrl(cover('new')) });
+
+  it.each([0, 1, 2, 3])('puts the very same file back (%i)', async (i) => {
+    const [ext, bytes] = songs()[i], file = await make(ext, bytes);
+    const record = await change(file, withCover());
+    expect((await parse(file)).common.genre).toEqual(['Jazz']);
+    const fields = await undoTags(file, record);
+    expect(bytes.equals(await fs.readFile(file))).toBe(true);
+    expect(Object.keys(fields).sort()).toEqual(['albumArtist', 'genre', 'picture', 'year']);
+    expect(fields.albumArtist).toBe('');
+  });
+
+  it('keeps little: not the audio, nor a cover that stays', async () => {
+    const [ext, bytes] = songs()[0], file = await make(ext, bytes);
+    const size = (r) => r.pieces.filter(Buffer.isBuffer).reduce((n, b) => n + b.length, 0);
+    expect(size(await change(file, { genre: 'Jazz' }))).toBeLessThan(2000);
+    expect(size(await change(file, { picture: null }))).toBeGreaterThan(jpeg.length);
+  });
+
+  it('after another save, puts back only what was not edited again', async () => {
+    const [ext, bytes] = songs()[0], file = await make(ext, bytes);
+    const record = await change(file, withCover());
+    await writeTags(file, { title: 'Two', genre: 'Blues' });
+    const fields = await undoTags(file, record);
+    const { common } = await parse(file);
+    expect(common).toMatchObject({ title: 'Two', genre: ['Blues'], year: 2004 });
+    expect(common.albumartist).toBeUndefined();
+    expect(Buffer.from(common.picture[0].data).equals(cover('front'))).toBe(true);
+    expect(fields).toMatchObject({ genre: 'Blues', year: 2004, albumArtist: '' });
+  });
+
+  it('leaves the song alone when there is no room for its record', async () => {
+    const [ext, bytes] = songs()[0], file = await make(ext, bytes);
+    await expect(writeTags(file, { genre: 'Jazz' }, { keep: async () => { throw new Error('full'); } })).rejects.toThrow('full');
+    expect(bytes.equals(await fs.readFile(file))).toBe(true);
   });
 });

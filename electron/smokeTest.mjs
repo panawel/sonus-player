@@ -56,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'tags', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'find', 'wall', 'small', 'upnext', 'sets', 'chill', 'addmusic', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'tags', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'find', 'wall', 'small', 'upnext', 'sets', 'chill', 'addmusic', 'care', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -5336,6 +5336,14 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     for (const f of files) await fs.rm(f, { force: true });
   } catch (err) {
     failures.push(`new library error: ${err.stack || err}`);
+  }
+
+  // ── One change for many songs (smokeCare.mjs) ────────────────────────────
+  if (wants('care')) try {
+    const { smokeCare } = await import('./smokeCare.mjs');
+    await smokeCare({ mainWindow, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, parse: parseFilePaths });
+  } catch (err) {
+    failures.push(`care error: ${err.stack || err}`);
   }
 
   // ── The new design's first launch and Add Music (smokeAdd.mjs) ────────────

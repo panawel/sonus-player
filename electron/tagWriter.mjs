@@ -8,6 +8,7 @@
 // erase ReplayGain, MusicBrainz ids, sort names and custom fields.
 import fs from 'fs/promises';
 import path from 'path';
+import crypto from 'crypto';
 import * as mm from 'music-metadata';
 import NodeID3 from 'node-id3';
 import { pictureToDataUrl } from './artwork.mjs';
@@ -435,31 +436,95 @@ async function checkResult(filePath, format, before, after, metadata, changes) {
   if (!sameAudio(filePath, before, after)) throw new Error('The save would change the audio');
 }
 
+// ── Undo ──────────────────────────────────────────────────────────────────────
+
+const hash = (data) => crypto.createHash('sha256').update(data).digest('hex');
+const pictureOf = (metadata) => (metadata.common.picture?.length ? pictureToDataUrl(metadata.common.picture[0]) : null);
+
+// The old file, told by what the new one still has: its audio and the pictures that stay are only
+// pointed at, so this is a few KB (or the old cover, when that is what was changed). Nothing is
+// worked out again from field values, which can't say everything (a full date, a second genre).
+function recordOf(format, before, after, metadata, tags, changes) {
+  const big = [format.audio(before), ...(metadata.common.picture ?? []).map((p) => Buffer.from(p.data))]
+    .filter((b) => b.length > 64).map((b) => ({ b, was: before.indexOf(b), now: after.indexOf(b) }))
+    .filter((x) => x.was >= 0 && x.now >= 0).sort((a, b) => a.was - b.was);
+  const pieces = [];
+  let at = 0;
+  for (const { b, was, now } of big) {
+    if (was < at) continue;
+    pieces.push(Buffer.from(before.subarray(at, was)), [now, b.length]);
+    at = was + b.length;
+  }
+  pieces.push(Buffer.from(before.subarray(at)));
+  const fields = readTagFields(metadata), edited = Object.keys(changes).flatMap((c) => ALTERS[c] ?? [c]).filter((f) => f in fields);
+  return {
+    before: hash(before), after: hash(after), pieces,
+    // For a song that was saved again since: what each field said, and what was put there.
+    fields: Object.fromEntries(edited.map((f) => [f, { was: fields[f], set: tags[f] }])),
+    picture: 'picture' in changes ? { was: pictureOf(metadata), set: tags.picture ?? null } : null,
+  };
+}
+
 // `safetyDir`: a folder of Sonus's own for the copies that guard a save (safeSave.mjs).
 export function createTagWriter({ safetyDir, io }) {
   const saver = createSafeSaver({ dir: safetyDir, sameAudio, io });
   let recovered = null;
   const recover = () => (recovered ??= saver.recover());
 
-  async function write(filePath, tags) {
-    const format = formatOf(filePath);
-    if (!format) return false;
+  async function open(filePath) {
     await recover();
     await saver.settle(filePath);
     const stat = await fs.stat(filePath);
-    const file = await fs.readFile(filePath);
+    return { stat, file: await fs.readFile(filePath) };
+  }
+
+  async function write(filePath, tags, keep) {
+    const format = formatOf(filePath);
+    if (!format) return false;
+    const { stat, file } = await open(filePath);
     const metadata = await parse(format, file);
     const changes = changedFields(metadata, tags);
     if (!Object.keys(changes).length) return true;
     if (changes.lyrics) changes.lyrics = planLyrics(metadata, changes.lyrics, format.lyrics);
     const updated = format.update(file, changes);
     await checkResult(filePath, format, file, updated, metadata, changes);
+    await keep?.(recordOf(format, file, updated, metadata, tags, changes)); // first: no record, no change
     await saver.save(filePath, file, updated, stat);
     return true;
   }
 
+  async function putBack(filePath, record) {
+    const format = formatOf(filePath);
+    const { stat, file } = await open(filePath);
+    if (hash(file) === record.after) {
+      const old = Buffer.concat(record.pieces.map((p) => (Array.isArray(p) ? file.subarray(p[0], p[0] + p[1]) : p)));
+      if (hash(old) !== record.before || !sameAudio(filePath, file, old)) throw new Error('The old details could not be put together');
+      await saver.save(filePath, file, old, stat);
+    } else {
+      // Saved again since, here or in another app: only what still says what was put there goes back.
+      const metadata = await parse(format, file), now = readTagFields(metadata), tags = {};
+      for (const [f, { was, set }] of Object.entries(record.fields)) if (text(now[f]) === text(set)) tags[f] = was;
+      if (record.picture && pictureOf(metadata) === record.picture.set) tags.picture = record.picture.was;
+      if (Object.keys(tags).length) await write(filePath, tags);
+    }
+    const metadata = await parse(format, await fs.readFile(filePath)), fields = readTagFields(metadata);
+    return {
+      ...Object.fromEntries(Object.keys(record.fields).map((f) => [f, fields[f]])),
+      ...(record.picture ? { picture: pictureOf(metadata) } : {}),
+    };
+  }
+
   // One save at a time per file: a second one must not read a half-written file.
   const pending = new Map();
+  const inTurn = async (filePath, work) => {
+    const run = (pending.get(filePath) ?? Promise.resolve()).catch(() => {}).then(work);
+    pending.set(filePath, run);
+    try {
+      return await run;
+    } finally {
+      if (pending.get(filePath) === run) pending.delete(filePath);
+    }
+  };
 
   return {
     // Once, at launch, before songs are read: puts right any save that was cut off.
@@ -470,14 +535,12 @@ export function createTagWriter({ safetyDir, io }) {
 
     // Resolves to false for a format that can't be written; throws if the save failed, and then
     // the song is as it was.
-    async writeTags(filePath, tags) {
-      const run = (pending.get(filePath) ?? Promise.resolve()).catch(() => {}).then(() => write(filePath, tags));
-      pending.set(filePath, run);
-      try {
-        return await run;
-      } finally {
-        if (pending.get(filePath) === run) pending.delete(filePath);
-      }
-    },
+    // `keep(record)` gets what `undoTags` needs, before the song is touched; it isn't called when
+    // nothing differs, and if it fails the song isn't changed.
+    writeTags: (filePath, tags, { keep } = {}) => inTurn(filePath, () => write(filePath, tags, keep)),
+
+    // Puts a song back as it was before that save, byte for byte unless it was saved again since.
+    // Resolves to what the fields say now.
+    undoTags: (filePath, record) => inTurn(filePath, () => putBack(filePath, record)),
   };
 }
