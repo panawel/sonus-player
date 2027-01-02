@@ -5,6 +5,7 @@
 
 import path from 'path';
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import os from 'os';
 import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
@@ -55,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'upnext', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -3737,9 +3738,10 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const heart = async () => execO(`(async () => { const s = (ms) => new Promise(r => setTimeout(r, ms));
       [...document.querySelectorAll('[aria-label="More"]')].find(b => b.offsetParent && b.getBoundingClientRect().width > 0)?.click(); await s(150);
       const it = document.querySelector('[data-menu-favourite]'); const said = it?.textContent; it?.click(); await s(150); return said; })()`);
-    const hearts = async () => { await sleep(200); return Object.keys(JSON.parse(await fs.readFile(path.join(udir, 'favourites.json'), 'utf8')).songs).map(p => path.basename(p)).join(','); };
-    const h1 = await heart(); const f1 = await hearts();
-    const h2 = await heart(); const f2 = await hearts();
+    // (saved a moment after it changed)
+    const hearts = async (want) => { let v; for (let i = 0; i < 40; i++) { v = Object.keys(JSON.parse(await fs.readFile(path.join(udir, 'favourites.json'), 'utf8').catch(() => '{"songs":{}}')).songs).map(p => path.basename(p)).join(','); if (v === want) break; await sleep(50); } return v; };
+    const h1 = await heart(); const f1 = await hearts('open-c.mp3');
+    const h2 = await heart(); const f2 = await hearts('');
     check(h1 === 'Add to Favourites' && f1 === 'open-c.mp3' && h2 === 'Remove from Favourites' && f2 === '', `the menu hearts a song and takes it back (${JSON.stringify({ h1, f1, h2, f2 })})`);
     // half a song heard: a line of history
     await execO(`(() => { const a = document.querySelector('audio'); a.currentTime = a.duration * 0.6; return 0; })()`);
@@ -5058,6 +5060,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     await execL(`localStorage.removeItem('sonus.next'); localStorage.removeItem('sonus.librarySort'); 0`);
     if (!await execL(`!!document.querySelector('.nx')`)) menuItem('view-new-design').click();
     await waitFor(`window.__sonusTest?.look`, v => v === 'new');
+    await execL(`window.__sonusTest.act('heart', window.__sonusTest.getFavourites().map(([p]) => p), false); 0`); // (an earlier section's)
     await execL(`window.__sonusTest.setLibrary(${JSON.stringify(parsed)}); window.__sonusTest.setView('library'); 0`);
     const st = `(() => { const a = document.querySelector('audio'), nx = document.querySelector('.nx'), list = document.querySelector('.nx-list'), rows = [...document.querySelectorAll('.nx-row')];
       return { page: nx?.dataset.page, cur: a ? Number((a.src.match(/smoke-lib-(\\d\\d)/) || [])[1]) : null, paused: !a || a.paused, rows: rows.length, top: Math.round(list?.scrollTop ?? -1), names: rows.slice(0, 5).map(r => r.querySelector('b').textContent.replace('Song ', '')).join(' '),
@@ -5101,7 +5104,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     s = await waitFor(st, v => v.chosen === 4 && v.bar);
     check(s.chosen === 4 && s.bar, `⇧-click chooses a run, and the bar for many songs appears (${s.chosen})`);
     await execL(`[...document.querySelectorAll('.nx-chosen button')].find(b => b.textContent === 'Favourite').click(); 0`);
-    const loved = await waitFor(`window.__sonusTest.getLibrary().filter(t => t.favourite).length`, v => v === 4);
+    const loved = await waitFor(`window.__sonusTest.getFavourites().length`, v => v === 4);
     check(loved === 4, `its Favourite marks them all (${loved})`);
 
     // carrying them: between two rows, and to the sidebar
@@ -5112,7 +5115,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(held === '4 songs' && s.names === '38 37 36 35 40', `songs chosen together are carried together, and dropped before the first ("${held}", ${s.names})`);
     await key('Escape'); await waitFor(st, v => v.chosen === 0);
     await carry(row(5), '[data-place=favourites]');
-    const loved5 = await waitFor(`window.__sonusTest.getLibrary().filter(t => t.favourite).length`, v => v === 5);
+    const loved5 = await waitFor(`window.__sonusTest.getFavourites().length`, v => v === 5);
     check(loved5 === 5 && (await execL(st)).names === '38 37 36 35 40', `a song dropped on Favourites is one, and stays where it was (${loved5})`);
 
     // removing, and Undo on the message
@@ -5179,6 +5182,134 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     failures.push(`new library error: ${err.stack || err}`);
   }
 
+  // ── Up next, Sets and hearts in the new design: what plays follows every change, each can be
+  // undone, the library keeps its order, and all of it is there after a relaunch ─────────────
+  if (wants('upnext')) try {
+    const execU = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+    const udir = app.getPath('userData');
+    const files = [1, 2, 3, 4, 5, 6, 7, 8].map(n => path.join(udir, `smoke-up-${n}.mp3`));
+    for (const f of files) await fs.copyFile(path.join(__dirname, '..', 'test-fixture.mp3'), f);
+    const parsed = (await parseFilePaths(files)).map((t, i) => ({ ...t, title: `Up ${i + 1}`, artist: i % 2 ? 'Odd' : 'Even' }));
+    mainWindow.setContentSize(1200, 760);
+    if (await execU(`window.__sonusTest.getSession().isShuffle`)) menuItem('controls-shuffle').click();
+    for (let i = 0; i < 3 && (await execU(`window.__sonusTest.getSession().repeatMode`)) !== 'off'; i++) { menuItem('controls-repeat').click(); await sleep(100); }
+    await execU(`localStorage.removeItem('sonus.next'); localStorage.removeItem('sonus.librarySort'); 0`);
+    if (!await execU(`!!document.querySelector('.nx')`)) menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v === 'new');
+    await execU(`window.__sonusTest.setLibrary(${JSON.stringify(parsed.slice(0, 7))}); window.__sonusTest.setView('library'); 0`);
+    await waitFor(`document.querySelectorAll('.nx-row').length`, v => v === 7);
+    await execU(`window.__sonusTest.act('heart', window.__sonusTest.getFavourites().map(([p]) => p), false); 0`); // (an earlier section's)
+    const no = `(p) => p ? Number(p.match(/smoke-up-(\\d)/)?.[1]) : null`;
+    const st = `(() => { const no = ${no}; const a = document.querySelector('audio'), q = window.__sonusTest.getQueue(); const seq = q.order ?? q.paths ?? [];
+      return { cur: a ? no(a.src) : null, paused: !a || a.paused, kind: q.kind, added: q.playNext.map(no).join(''), list: seq.slice(seq.indexOf(q.at) + 1).map(no).join(''), lib: window.__sonusTest.getLibrary().map(t => no(t.filePath)).join(''),
+        rows: [...document.querySelectorAll('.nx-row b')].map(b => b.textContent.slice(3)).join(''), hearts: window.__sonusTest.getFavourites().map(([p]) => no(p)).join(''), sets: window.__sonusTest.getSets().map(s => s.name + ':' + s.songs.map(t => no(t.path)).join('')).join(' ') }; })()`;
+    const p = (...n) => JSON.stringify(n.map(i => files[i - 1]));
+    const act = (name, ...args) => execU(`window.__sonusTest.act(${[JSON.stringify(name), ...args].join(', ')})`);
+    const undo = () => mainWindow.webContents.send('menu-command', 'undo'); // (what Edit > Undo sends)
+    const next = async () => { const was = (await execU(st)).cur; menuItem('controls-next').click(); return waitFor(st, v => v.cur !== was); };
+    await sleep(500); // (the page has arrived: rows stand still)
+    await execU(`document.querySelectorAll('.nx-row')[1].dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    let s = await waitFor(st, v => v.cur === 2 && !v.paused);
+    check(s.kind === 'list' && s.list === '34567', `a song picked in the Library makes a fixed list of it (${JSON.stringify(s)})`);
+    // the Library is sorted, then searched: nothing of what comes next changes
+    await execU(`document.querySelector('[data-sort=artist]').click(); 0`);
+    await waitFor(st, v => v.rows === '1357246');
+    await execU(`window.__sonusTest.setQuery('odd'); 0`);
+    s = await waitFor(st, v => v.rows === '246');
+    check(s.rows === '246' && s.list === '34567', `sorting and searching the Library leaves what comes next alone (${JSON.stringify(s)})`);
+    await execU(`window.__sonusTest.setQuery(''); document.querySelector('[data-sort=artist]').click(); document.querySelector('[data-sort=artist]').click(); 0`);
+
+    await act('playNext', p(5)); await act('addToUpNext', p(7)); await act('playNext', p(6, 2)); await act('playNext', p(6));
+    s = await execU(st);
+    check(s.added === '657' && s.lib === '1234567', `Play next goes first, Add to Up next last, no song twice, and the library keeps its order (${JSON.stringify(s)})`);
+    await act('moveInUpNext', `{ paths: ${p(7)}, from: 'list', to: 'list', before: ${JSON.stringify(files[2])} }`);
+    await act('moveInUpNext', `{ paths: ${p(4)}, from: 'list', to: 'added', before: ${JSON.stringify(files[4])} }`);
+    await act('removeFromUpNext', `{ added: ${p(7)}, list: ${p(5)} }`);
+    s = await execU(st);
+    check(s.added === '645' && s.list === '736', `songs move inside Up next and between its parts, and leave it (${s.added} | ${s.list})`);
+    const heard = [];
+    for (let i = 0; i < 4; i++) heard.push((await next()).cur);
+    check(heard.join('') === '6457', `and what plays is what it showed (${heard.join('')})`);
+    await act('clearUpNext');
+    s = await execU(st);
+    check(s.added === '' && s.list === '' && s.cur === 7, `Clear leaves the song playing, and nothing after it (${JSON.stringify(s)})`);
+    undo();
+    s = await waitFor(st, v => v.list === '36');
+    check(s.list === '36', `⌘Z puts it back (${s.list})`);
+    await act('jumpTo', JSON.stringify(files[5]), `'list'`);
+    s = await waitFor(st, v => v.cur === 6);
+    check(s.cur === 6 && s.list === '', `a click on a song goes on from there (song ${s.cur}, then "${s.list}")`);
+    await act('jumpTo', JSON.stringify(files[2]), `'list'`);
+    await waitFor(st, v => v.cur === 3);
+
+    // the song playing is removed from the library: Up next goes on
+    await act('playNext', p(1));
+    await execU(`window.__sonusTest.setView('library'); 0`);
+    await execU(`document.querySelector('.nx-list').focus(); 0`);
+    await execU(`[...document.querySelectorAll('.nx-row')].find(r => r.querySelector('b').textContent === 'Up 3').click(); 0`);
+    await sleep(100);
+    for (const type of ['keyDown', 'keyUp']) mainWindow.webContents.sendInputEvent({ type, keyCode: 'Delete' });
+    s = await waitFor(st, v => v.cur === 1);
+    check(s.cur === 1 && s.list === '6' && s.lib === '124567', `removing the song that plays goes on with Up next (${JSON.stringify(s)})`);
+    undo();
+    s = await waitFor(st, v => v.lib === '1234567');
+    check(s.lib === '1234567' && s.cur === 1, `and ⌘Z brings it back to the library, the music going on (${s.lib}, song ${s.cur})`);
+
+    // from Finder: a new song joins the library at its end, and Up next
+    mainWindow.webContents.send('service-action', { action: 'play-next', tracks: [parsed[7], parsed[3]] });
+    s = await waitFor(st, v => v.added === '84' && v.lib.length === 8);
+    check(s.added === '84' && s.lib === '12345678', `Play Next in Finder only adds: to Up next, and a new song to the library's end (${JSON.stringify(s)})`);
+
+    // hearts: one row draws, the library stays the same object
+    await execU(`window.__upLib = window.__sonusTest.getLibrary(); 0`);
+    await act('heart', p(2, 5), 'true');
+    const lit = await waitFor(`[...document.querySelectorAll('.nx-row')].filter(r => /favourite/.test(r.getAttribute('aria-label'))).map(r => r.querySelector('b').textContent.slice(3)).join('')`, v => v === '25');
+    const sameLib = await execU(`window.__upLib === window.__sonusTest.getLibrary()`);
+    check(lit === '25' && sameLib, `a heart shows on its rows without making the library anew (${lit}, same: ${sameLib})`);
+    await act('heart', p(5), 'false');
+    undo();
+    s = await waitFor(st, v => v.hearts.length === 2);
+    check([...s.hearts].sort().join('') === '25', `and can be undone (${s.hearts})`);
+
+    // a Set
+    const id = JSON.stringify(await act('makeSet', `'שקט'`, p(3, 1, 3)));
+    const added = await act('addToSet', id, p(1, 4));
+    await act('moveInSet', id, p(4), JSON.stringify(files[0]));
+    s = await execU(st);
+    check(added === 1 && s.sets === 'שקט:341', `a Set holds a song once, in the order given to it (${added} added, ${s.sets})`);
+    await act('deleteSet', id);
+    const none = (await execU(st)).sets;
+    undo();
+    s = await waitFor(st, v => v.sets !== '');
+    check(none === '' && s.sets === 'שקט:341', `deleted, it can be brought back (${s.sets})`);
+
+    // a relaunch, shuffled, in the middle of an added song that is in the list too: the same songs come next
+    await act('moveInUpNext', `{ paths: ${p(8)}, from: null, to: 'list' }`);
+    menuItem('controls-shuffle').click();
+    await waitFor(`window.__sonusTest.getSession().isShuffle`, v => v === true);
+    await next(); // (8: an added one, which is not where the list is)
+    await execU(`document.querySelector('audio').pause(); 0`);
+    const was = await waitFor(st, v => v.cur === 8 && v.paused);
+    await execU(`window.__sonusBeforeReload = true; 0`);
+    mainWindow.webContents.reload();
+    await waitFor(`!window.__sonusBeforeReload && window.__sonusTest?.look === 'new' && window.__sonusTest.getLibrary().length`, v => v === 8, { timeout: 15000 });
+    s = await waitFor(st, v => v.cur === 8 && v.paused);
+    check(was.added === '4' && was.list.length > 1 && ['cur', 'added', 'list', 'hearts', 'sets', 'kind'].every(k => s[k] === was[k]), `after a relaunch the same songs come next, and hearts and Sets are there (${JSON.stringify({ was, now: s })})`);
+    const then = [(await next()).cur, (await next()).cur];
+    check(then.join('') === `4${was.list[0]}`, `and they do play (${then.join(', ')})`);
+    const old = JSON.parse(await fs.readFile(path.join(udir, 'session.json'), 'utf8'));
+    check(!('playing' in old) && !('playNext' in old), 'the session no longer carries the lists');
+
+    menuItem('controls-shuffle').click();
+    await execU(`(() => { document.querySelector('audio')?.pause(); window.__sonusTest.act('clearUpNext'); window.__sonusTest.act('deleteSet', ${id}); window.__sonusTest.setLibrary([]); return 0; })()`);
+    menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v !== 'new');
+    for (const f of files) await fs.rm(f, { force: true });
+  } catch (err) {
+    failures.push(`up next error: ${err.stack || err}`);
+  }
+
   // ── The session: reopening comes back exactly as it was ─────────────────
   // Played A then B, B paused at 7s, shuffle on, repeat all, C queued to play next, on Now
   // Playing. The page is then reloaded, which is a relaunch as far as the renderer knows: it
@@ -5209,12 +5340,13 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     await waitFor(`!!document.querySelector('.track-dropdown')`, v => v === true);
     await execX(`[...document.querySelectorAll('.track-dropdown .track-dropdown-item')].find(b => b.textContent.trim() === 'Play Next').click(); 0`);
     await execX(`window.__sonusTest.openNowPlaying(true); 0`); // the song with the Library beside it (the split)
-    const want = await waitFor(`window.__sonusTest.getSession()`, v => v && v.view === 'now_playing' && v.isShuffle && v.repeatMode === 'all' && v.playNext.length === 1);
+    const want = await waitFor(`window.__sonusTest.getSession()`, v => v && v.view === 'now_playing' && v.isShuffle && v.repeatMode === 'all');
+    const upNextFile = () => { try { return JSON.parse(fsSync.readFileSync(path.join(app.getPath('userData'), 'up-next.json'), 'utf8')); } catch { return null; } };
     // what got saved (the 2s save) is what the app was
-    const saved = await (async () => { const deadline = Date.now() + 8000 * SLOW; let v; while (Date.now() < deadline) { v = readSession(); if (v.view === 'now_playing' && v.isShuffle && Math.abs(v.currentTime - 7) < 0.6) return v; await sleep(200); } return v; })();
+    const saved = await (async () => { const deadline = Date.now() + 8000 * SLOW; let v; while (Date.now() < deadline) { v = readSession(); if (v.view === 'now_playing' && v.isShuffle && Math.abs(v.currentTime - 7) < 0.6 && upNextFile()?.added.length) return v; await sleep(200); } return v; })();
     check(saved.currentTrackPath === files[1] && Math.abs(saved.currentTime - 7) < 0.6 && saved.isShuffle && saved.repeatMode === 'all' && saved.view === 'now_playing'
-      && JSON.stringify(saved.playNext) === JSON.stringify([files[2]]) && saved.history[saved.history.length - 1] === files[0],
-      `the session is saved as you go (${JSON.stringify({ t: saved.currentTrackPath && path.basename(saved.currentTrackPath), at: saved.currentTime, sh: saved.isShuffle, rp: saved.repeatMode, view: saved.view, next: saved.playNext.map(p => path.basename(p)), hist: saved.history.map(p => path.basename(p)) })}; the app had ${want && want.view})`);
+      && JSON.stringify(upNextFile()?.added) === JSON.stringify([files[2]]) && upNextFile().queue?.order?.length === 3 && saved.place === files[1] && saved.history[saved.history.length - 1] === files[0],
+      `the session is saved as you go (${JSON.stringify({ t: saved.currentTrackPath && path.basename(saved.currentTrackPath), at: saved.currentTime, sh: saved.isShuffle, rp: saved.repeatMode, view: saved.view, place: saved.place && path.basename(saved.place), next: upNextFile()?.added.map(p => path.basename(p)), hist: saved.history.map(p => path.basename(p)) })}; the app had ${want && want.view})`);
 
     // the list that is playing (the Library, shuffled): its order is saved too
     const queueBefore = await execX(`window.__sonusTest.getQueue()`);
@@ -5223,7 +5355,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     await execX(`window.__sonusBeforeReload = true; 0`);
     mainWindow.webContents.reload();
     await waitFor(`!window.__sonusBeforeReload && !!window.__sonusTest && window.__sonusTest.getLibrary().length === 3`, v => v === true, { timeout: 15000 });
-    const back = await waitFor(`(() => { const a = document.querySelector('audio'); const s = window.__sonusTest.getSession(); return { src: a ? a.src.split('/').pop() : null, paused: a ? a.paused : null, t: a ? a.currentTime : null, view: s.view, sh: s.isShuffle, rp: s.repeatMode, next: s.playNext.map(p => p.split('/').pop()), hist: s.history.map(p => p.split('/').pop()) }; })()`,
+    const back = await waitFor(`(() => { const a = document.querySelector('audio'); const s = window.__sonusTest.getSession(); return { src: a ? a.src.split('/').pop() : null, paused: a ? a.paused : null, t: a ? a.currentTime : null, view: s.view, sh: s.isShuffle, rp: s.repeatMode, next: window.__sonusTest.getQueue().playNext.map(p => p.split('/').pop()), hist: s.history.map(p => p.split('/').pop()) }; })()`,
       v => v && v.src && v.t > 6 && v.view === 'now_playing');
     await sleep(1500); // and it stays paused (nothing starts it a moment later)
     const still = await execX(`(() => { const a = document.querySelector('audio'); return a ? { paused: a.paused, t: a.currentTime } : { paused: null, t: NaN, gone: true, lib: window.__sonusTest.getLibrary().length, s: window.__sonusTest.getSession().currentTrackPath, view: window.__sonusTest.getView(), reloaded: !window.__sonusBeforeReload }; })()`);

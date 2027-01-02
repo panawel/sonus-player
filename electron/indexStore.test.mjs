@@ -143,25 +143,15 @@ describe('damaged files', () => {
   });
 });
 
-describe('favourites and play history', () => {
+describe('play history', () => {
   const open = async () => {
     const s = createIndexStore({
       indexPath: indexPath(), statsPath: statsPath(),
-      favouritesPath: path.join(path.dirname(statsPath()), 'favourites.json'),
       historyPath: path.join(path.dirname(statsPath()), 'play-history.jsonl'),
     });
     await s.load();
     return s;
   };
-
-  it('hearts survive a restart, and can be taken back', async () => {
-    const a = await open();
-    a.setFavourite(['/a.mp3', '/b.mp3'], true, 5);
-    a.setFavourite(['/b.mp3', '/never.mp3'], false);
-    await a.flush();
-    const b = await open();
-    expect([b.isFavourite('/a.mp3'), b.isFavourite('/b.mp3')]).toEqual([true, false]);
-  });
 
   it('every listen adds a line, in order, and older ones stay', async () => {
     const read = async () => (await fs.readFile(path.join(path.dirname(statsPath()), 'play-history.jsonl'), 'utf-8')).trim().split('\n').map((l) => JSON.parse(l));
