@@ -193,7 +193,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     mainWindow.show(); mainWindow.focus();
     await view('now_playing');
     await play(true);
-    result.bigWindow = { playing: await watch(), pace: await js(pace), memoryMb: await memoryMb() };
+    result.bigWindow = { playing: await watch(), pace: await js(pace), memoryMb: await steadyMemoryMb() };
     result.small = {};
     for (const [i, [size, look]] of rounds.entries()) {
       const win = await smallPlayer.open({ size });
@@ -202,7 +202,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       await sleep(2000);
       const out = { shown: win.isVisible() && !mainWindow.isVisible(), playing: await watch(win), pace: await win.webContents.executeJavaScript(pace, true) };
       if (size === 'card') {
-        out.memoryMb = await memoryMb();
+        out.memoryMb = await steadyMemoryMb();
         await play(false);
         await sleep(2000);
         out.paused = await watch(win);
