@@ -5,6 +5,8 @@ import { followSong, stopsOf, versesOf } from './timedLyrics.js';
 
 const LEAD_MS = 150; // the light takes a moment to come up
 const WAIT_MS = 4000; // after scrolling by hand
+const GLIDE_MS = 280;
+const FRAME_MS = 1000 / 60;
 const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
 
 // Lyrics whose lines have their times (useTimedLyrics.js): the whole line being sung is lit, and the
@@ -13,6 +15,9 @@ const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'
 // shared (`.lyrics-spot*`).
 //
 // The song's time never becomes state here: a new line only flips attributes on the old and new ones.
+// Light and glide are moved together by a timer of our own, 60 times a second, not by CSS
+// transitions or smooth scrolling: those draw the whole window at the display's 120, and with a new
+// line every few seconds that was a third more graphics use (measured on an M3 Pro).
 export default function TimedLyrics({ lines, rtl, isPlaying, active, onSeek }) {
   const verses = useMemo(() => versesOf(lines), [lines]);
   const scrollRef = useRef(null);
@@ -28,18 +33,56 @@ export default function TimedLyrics({ lines, rtl, isPlaying, active, onSeek }) {
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     let lit = [], place = null, held = 0;
 
-    const scroll = (jump) => {
+    // ── the movement: where the words are going, and the lines whose light is changing ──
+    const light = new Map(); // place in the list -> { k: how lit now (0..1), from, to }
+    let goal = null, from = 0, began = 0, timer = 0, raf = 0;
+    const paint = (n, k) => { const { style } = els.get(n); style.opacity = k === null ? '' : 0.42 + 0.58 * k; style.transform = k === null ? '' : `scale(${0.95 + 0.05 * k})`; };
+    const halt = () => { clearTimeout(timer); cancelAnimationFrame(raf); timer = raf = 0; };
+    const settle = () => { // (from here the style sheet says how each line looks)
+      halt();
+      for (const n of light.keys()) paint(n, null);
+      light.clear();
+      if (goal !== null) sc.scrollTop = goal;
+      goal = null;
+    };
+    const step = (now) => {
+      raf = 0;
+      began ||= now;
+      const t = (now - began) / GLIDE_MS;
+      if (t >= 1) { settle(); return; }
+      const e = 1 - (1 - t) ** 3;
+      for (const [n, l] of light) { l.k = l.from + (l.to - l.from) * e; paint(n, l.k); }
+      if (goal !== null) sc.scrollTop = from + (goal - from) * e;
+      timer = setTimeout(() => { raf = requestAnimationFrame(step); }, FRAME_MS - 4); // (the rest is the wait for the display)
+    };
+    const move = (jump) => {
+      halt();
+      if (jump || calm || document.hidden) { settle(); return; }
+      for (const l of light.values()) l.from = l.k;
+      from = sc.scrollTop; began = 0;
+      raf = requestAnimationFrame(step);
+    };
+    const aim = () => {
       if (held) return;
-      let top = 0;
+      goal = 0;
       if (place) {
         const first = els.get(place[0]), last = els.get(place.at(-1));
-        top = (first.offsetTop + last.offsetTop + last.offsetHeight) / 2 - sc.clientHeight * SPOT_BAND;
+        goal = Math.max(0, (first.offsetTop + last.offsetTop + last.offsetHeight) / 2 - sc.clientHeight * SPOT_BAND);
       }
-      sc.scrollTo({ top, behavior: jump || calm || document.hidden ? 'instant' : 'smooth' });
     };
+    const scroll = (jump) => { aim(); move(jump); };
+    const turn = (n, on) => {
+      const el = els.get(n), now = light.get(n)?.k ?? (on ? 0 : 1);
+      light.set(n, { k: now, to: on ? 1 : 0 });
+      el.dataset.spot = on ? 'lit' : 'dim';
+      if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+      paint(n, now);
+    };
+
     const free = () => { clearTimeout(held); held = 0; };
     const hold = () => {
       clearTimeout(held);
+      goal = null; // (a glide under way lets go)
       // (a paused song stays where it was put, until it plays on)
       held = setTimeout(() => { held = 0; if (live.current.isPlaying) scroll(); }, WAIT_MS);
     };
@@ -48,8 +91,8 @@ export default function TimedLyrics({ lines, rtl, isPlaying, active, onSeek }) {
     let started = false;
     const onStop = (i) => {
       const next = stops[i]?.lines ?? [];
-      for (const n of lit) if (!next.includes(n)) { const el = els.get(n); el.dataset.spot = 'dim'; el.removeAttribute('aria-current'); }
-      for (const n of next) { const el = els.get(n); el.dataset.spot = 'lit'; el.setAttribute('aria-current', 'true'); }
+      for (const n of lit) if (!next.includes(n)) turn(n, false);
+      for (const n of next) if (!lit.includes(n)) turn(n, true);
       lit = next;
       // (in a pause the words stay with the line just sung)
       let p = i;
@@ -74,7 +117,8 @@ export default function TimedLyrics({ lines, rtl, isPlaying, active, onSeek }) {
     return () => {
       follow.stop(); free(); resized.disconnect();
       followRef.current = null;
-      for (const n of lit) { const el = els.get(n); el.dataset.spot = 'dim'; el.removeAttribute('aria-current'); }
+      for (const n of lit) turn(n, false);
+      goal = null; settle();
       sc.removeEventListener('wheel', hold);
       sc.removeEventListener('pointerdown', hold);
       sc.removeEventListener('keydown', onKey);

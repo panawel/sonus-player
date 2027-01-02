@@ -62,7 +62,8 @@
 .nx-lyrics [dir=rtl] .lyrics-spot-line { transform-origin: 100% 50%; letter-spacing: -.01em; }
 .nx-lyrics .lyrics-spot-line[data-spot=near] { opacity: .68; }
 .nx-lyrics .lyrics-spot-line[data-spot=lit] { opacity: 1; transform: none; }
-/* (timed: a line is a button, and only the one being sung is lit) */
+/* (timed: a line is a button, and only the one being sung is lit; TimedLyrics.jsx moves the light) */
+.nx-lyrics [data-timed] .lyrics-spot-line { transition: none; }
 .nx-lyrics button.lyrics-spot-line { width: 100%; padding: 0; border: 0; background: none; font-family: inherit; text-align: start; cursor: pointer; }
 .nx-lyrics button.lyrics-spot-line[data-spot=dim]:hover { opacity: .68; }
 @media (prefers-reduced-motion: reduce) { .nx-lyrics [data-timed] .lyrics-spot-line { transform: none; } }

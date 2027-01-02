@@ -6,11 +6,11 @@ import { useTimedLyrics } from './useTimedLyrics.js';
 
 const lines = [{ time: 1000, text: 'one' }, { time: 3000, text: 'two' }, { time: 5000, text: '' }, { time: 9000, text: 'three' }];
 const lit = () => [...document.querySelectorAll('[data-spot=lit]')].map((e) => e.textContent);
-const scrollTo = vi.fn();
+const at = () => document.querySelector('.lyrics-spot-scroll').scrollTop;
 
 beforeEach(() => {
   globalThis.ResizeObserver ??= class { observe() {} disconnect() {} };
-  Element.prototype.scrollTo = scrollTo; scrollTo.mockClear();
+  Object.defineProperty(HTMLElement.prototype, 'offsetTop', { configurable: true, get() { return 100 * (Number(this.dataset.line) + 1 || 0); } });
   act(() => playbackClock.jump(0));
 });
 
@@ -30,7 +30,8 @@ describe('TimedLyrics', () => {
     playbackClock.jump(3.5);
     render(show());
     expect(lit()).toEqual(['two']);
-    expect(scrollTo.mock.calls[0][0].behavior).toBe('instant');
+    expect(at()).toBe(200);
+    expect(screen.getByText('two').style.opacity).toBe('');
   });
   it('goes to a line that is clicked', () => {
     const onSeek = vi.fn();
@@ -45,18 +46,29 @@ describe('TimedLyrics', () => {
     it('stays put for four seconds, still lighting, then follows again', () => {
       const { container } = render(show({ isPlaying: true }));
       fireEvent.wheel(container.querySelector('.lyrics-spot-scroll'));
-      scrollTo.mockClear();
       playbackClock.jump(3);
       expect(lit()).toEqual(['two']);
-      vi.advanceTimersByTime(3900); expect(scrollTo).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(200); expect(scrollTo).toHaveBeenCalled();
+      vi.advanceTimersByTime(3900); expect(at()).toBe(0);
+      vi.advanceTimersByTime(600); expect(at()).toBe(200);
     });
     it('leaves a paused song where it was put', () => {
       const { container, rerender } = render(show());
       fireEvent.wheel(container.querySelector('.lyrics-spot-scroll'));
-      scrollTo.mockClear();
-      vi.advanceTimersByTime(9000); expect(scrollTo).not.toHaveBeenCalled();
-      rerender(show({ isPlaying: true })); expect(scrollTo).toHaveBeenCalled();
+      playbackClock.jump(3);
+      vi.advanceTimersByTime(9000); expect(at()).toBe(0);
+      rerender(show({ isPlaying: true }));
+      vi.advanceTimersByTime(600); expect(at()).toBe(200);
+    });
+    it('moves light and words together, and leaves nothing running or styled by hand', () => {
+      render(show());
+      const two = screen.getByText('two');
+      playbackClock.jump(3);
+      expect(Number(two.style.opacity)).toBeCloseTo(0.42);
+      vi.advanceTimersByTime(120);
+      expect(Number(two.style.opacity)).toBeGreaterThan(0.5); expect(at()).toBeGreaterThan(20); expect(at()).toBeLessThan(200);
+      vi.advanceTimersByTime(400);
+      expect(two.style.opacity).toBe(''); expect(at()).toBe(200);
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

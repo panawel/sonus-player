@@ -4971,7 +4971,14 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(from >= 0 && want.every(([text], i) => heard[i]?.[0] === text && heard[i][2] <= 1), `each line lights alone, in turn, and none in the pause (${JSON.stringify(moments)})`);
     check(off.every((o) => o > -0.45 * SLOW && o < 0.1 * (SLOW - 1)), `before the voice, and not long before (${off.map((o) => Math.round(o * 1000)).join(', ')} ms)`);
 
+    // light and glide are ours, 60 a second: a CSS transition or a smooth scroll draws at the display's full rate
     await execY(`document.querySelector('audio').loop = true; 0`);
+    await seek(8.5);
+    const motion = await execY(`new Promise((done) => { const a = document.querySelector('audio'), names = new Set(); let steps = 0; const t0 = performance.now();
+      const o = new MutationObserver((l) => { if (l.some(m => m.target.style.opacity)) steps++; }); o.observe(document.querySelector('.nx-lyrics'), { attributes: true, attributeFilter: ['style'], subtree: true });
+      (function look() { for (const x of document.getAnimations()) if (x.playState === 'running' && x.effect?.target?.closest?.('.lyrics-spot')) names.add(x.transitionProperty || x.animationName); if (performance.now() - t0 > 3000) { o.disconnect(); done({ names: [...names], steps, t: a.currentTime }); } else setTimeout(look, 15); })(); })`);
+    metrics.lyricsStepsPerLine = Math.round(motion.steps / 3);
+    check(motion.names.length === 0 && motion.steps > 6 && motion.steps <= 90, `three or four new lines take about 17 frames each, and no CSS transition (${JSON.stringify(motion)})`);
     await seek(12.3);
     s = await waitFor(st, v => v.lit === 'Line 13' && Math.abs(v.at - 0.42) < 0.04);
     check(s.lit === 'Line 13' && Math.abs(s.at - 0.42) < 0.04, `after a jump the words glide to the line, a little above the middle (${JSON.stringify(s)})`);
