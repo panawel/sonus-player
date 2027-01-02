@@ -22,7 +22,8 @@ document.addEventListener('pointerdown', () => { delete document.documentElement
 
 const render = (page) => createRoot(document.getElementById('root')).render(<StrictMode>{page}</StrictMode>);
 
-if (isTagEditorWindow) render(<TagEditorWindow />);
+if (isTagEditorWindow && params.get('look') === 'new') import('./next/tags/TagEditor.jsx').then(({ default: TagEditor }) => render(<TagEditor />));
+else if (isTagEditorWindow) render(<TagEditorWindow />);
 else if (isStripWindow) render(<StripApp />);
 // The new design's small player: a window of its own too (?small=card, electron/smallPlayer.mjs).
 else if (params.has('small')) import('./next/small/SmallApp.jsx').then(({ default: SmallApp }) => render(<SmallApp />));

@@ -21,7 +21,8 @@ import { usePlaybackTime } from './playbackClock.js';
 // part they share:
 //   * framing the photo in a window of any shape (chillGeometry.js);
 //   * the artwork crossfade between tracks;
-//   * the bottom bar, the invisible drag band along the top, Escape.
+//   * the bottom bar, the invisible drag band along the top, Escape. The new design brings its
+//     own `controls` instead of the bar (src/next/Chill.jsx).
 //
 // Whether the chrome is up (this bar, and — from App.jsx — the title strip's
 // buttons) comes in as `chromeVisible` from one shared idle clock
@@ -85,7 +86,7 @@ export default function ChillScene({
   duration,
   onSeekChange, onSeekMouseDown, onSeekMouseUp,
   formatTime, renderTransport, marqueeFadeMask,
-  onTogglePlay, onExit, exitOnEscape, chromeVisible, onOpenMenu, onLoadingChange,
+  onTogglePlay, onExit, exitOnEscape, chromeVisible, onOpenMenu, onLoadingChange, controls,
 }) {
   const rootRef = useRef(null);
 
@@ -187,50 +188,52 @@ export default function ChillScene({
 
       <div className="chill-drag-strip" />
 
-      <div className="chill-bar" data-chill-chrome inert={!chromeVisible}>
-        <div className="chill-bar-top">
-          <div className="chill-meta">
-            {currentTrack ? (
-              <>
-                <MarqueeLine text={currentTrack.title} fadeMask={marqueeFadeMask} style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3 }} />
-                <MarqueeLine text={currentTrack.artist || 'Unknown artist'} fadeMask={marqueeFadeMask} style={{ fontSize: 14, lineHeight: 1.3, color: 'var(--chrome-text-dim)' }} />
-              </>
-            ) : null}
+      {controls ?? (
+        <div className="chill-bar" data-chill-chrome inert={!chromeVisible}>
+          <div className="chill-bar-top">
+            <div className="chill-meta">
+              {currentTrack ? (
+                <>
+                  <MarqueeLine text={currentTrack.title} fadeMask={marqueeFadeMask} style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3 }} />
+                  <MarqueeLine text={currentTrack.artist || 'Unknown artist'} fadeMask={marqueeFadeMask} style={{ fontSize: 14, lineHeight: 1.3, color: 'var(--chrome-text-dim)' }} />
+                </>
+              ) : null}
+            </div>
+            <div className="chill-transport">{renderTransport()}</div>
+            {/* The track menu (Start Mix, Edit Tags, Reveal in Finder, Search in YouTube) — the SAME one
+                the pill and Now Playing's own ⋮ open (App.jsx renders it once, at the root, above this
+                layer). Without it Chill mode would be the one place you can't reach the menu. */}
+            {onOpenMenu && (
+              <button
+                className="player-control-button chill-menu-btn clickable"
+                title="More"
+                aria-label="More"
+                data-chill-menu-btn
+                onClick={(e) => { e.stopPropagation(); onOpenMenu(e); }}
+              >
+                <MoreVertical size={20} />
+              </button>
+            )}
           </div>
-          <div className="chill-transport">{renderTransport()}</div>
-          {/* The track menu (Start Mix, Edit Tags, Reveal in Finder, Search in YouTube) — the SAME one
-              the pill and Now Playing's own ⋮ open (App.jsx renders it once, at the root, above this
-              layer). Without it Chill mode would be the one place you can't reach the menu. */}
-          {onOpenMenu && (
-            <button
-              className="player-control-button chill-menu-btn clickable"
-              title="More"
-              aria-label="More"
-              data-chill-menu-btn
-              onClick={(e) => { e.stopPropagation(); onOpenMenu(e); }}
-            >
-              <MoreVertical size={20} />
-            </button>
-          )}
+          <div className="chill-seek-row">
+            <span style={{ minWidth: 34 }}>{formatTime(shown)}</span>
+            <input
+              type="range"
+              min="0"
+              max={duration || 100}
+              value={shown}
+              onChange={onSeekChange}
+              onMouseDown={onSeekMouseDown}
+              onMouseUp={onSeekMouseUp}
+              onTouchStart={onSeekMouseDown}
+              onTouchEnd={onSeekMouseUp}
+              className="clickable mini-seek-bar chill-seek-bar"
+              style={{ flex: 1, '--progress': `${progressPct}%` }}
+            />
+            <span style={{ minWidth: 40, textAlign: 'right' }}>-{formatTime(remaining)}</span>
+          </div>
         </div>
-        <div className="chill-seek-row">
-          <span style={{ minWidth: 34 }}>{formatTime(shown)}</span>
-          <input
-            type="range"
-            min="0"
-            max={duration || 100}
-            value={shown}
-            onChange={onSeekChange}
-            onMouseDown={onSeekMouseDown}
-            onMouseUp={onSeekMouseUp}
-            onTouchStart={onSeekMouseDown}
-            onTouchEnd={onSeekMouseUp}
-            className="clickable mini-seek-bar chill-seek-bar"
-            style={{ flex: 1, '--progress': `${progressPct}%` }}
-          />
-          <span style={{ minWidth: 40, textAlign: 'right' }}>-{formatTime(remaining)}</span>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

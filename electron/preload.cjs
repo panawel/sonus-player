@@ -43,6 +43,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onTagEditorLoad: (callback) => subscribe('tag-editor:load', callback),
   onTagSaved: (callback) => subscribe('tag-editor:saved', callback),
   resizeTagEditor: (contentHeight) => ipcRenderer.send('tag-editor:resize', contentHeight),
+  // The new design's Tag Editor (electron/tagEditorLink.mjs).
+  readTags: (filePath) => ipcRenderer.invoke('tags:read', filePath),
+  editorTell: (what, value) => ipcRenderer.send('editor:tell', what, value), // 'ready', 'shown', 'dirty', 'close', 'watch', 'play', 'seek'
+  onEditorAskClose: (callback) => subscribe('editor:ask-close', callback),
+  onEditorSong: (callback) => subscribe('editor:song', callback),
+  // ...and the main window's side of it: which song to report on, and where that one is.
+  getEditorWatch: () => ipcRenderer.invoke('editor:watched'),
+  onEditorWatch: (callback) => subscribe('editor:watch', callback),
+  onEditorCommand: (callback) => subscribe('editor:command', callback),
+  tellEditorSong: (state) => ipcRenderer.send('editor:song', state),
   setMiniChromeTracking: (enabled) => ipcRenderer.send('window:mini-chrome-tracking', enabled),
   onPointerInside: (callback) => subscribe('window:pointer-inside', callback),
   restoreFromMini: (size) => ipcRenderer.send('window:restore-from-mini', size),
