@@ -5499,7 +5499,8 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(u.played.startsWith('41') && again.cur === 4 && again.is === '2|74', `Played has the last songs, newest first, and playing one leaves what comes next (${u.played}, song ${again.cur}, then ${again.is})`);
     await execU(`document.querySelectorAll('.nx-up [role=tab]')[0].click(); document.querySelector('audio').loop = true; 0`);
     const notes = [];
-    for (let i = 0; i < 3; i++) { menuItem('controls-repeat').click(); await sleep(150); notes.push((await execU(up)).note); }
+    let note = (await execU(up)).note;
+    for (let i = 0; i < 3; i++) { const was = note; menuItem('controls-repeat').click(); note = (await waitFor(up, v => v.note !== was)).note; notes.push(note); } // (each press changes it)
     check(notes.join() === 'Then the list starts again,This song repeats. Next goes on to these.,The music stops here', `its line follows Repeat (${notes.join(' / ')})`);
 
     // ⌘D
