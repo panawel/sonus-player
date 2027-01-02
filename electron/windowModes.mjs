@@ -159,6 +159,11 @@ export function stripCapsuleHeight(windowHeight) {
 
 // ── The new design's small players (smallPlayer.mjs) ──
 export const SMALL_SIZES = { card: [304, 486], square: [320, 320], compact: [400, 156] };
+export const SMALL_LOOKS = {
+  card: ['full', 'half', 'framed', 'vinyl', 'minimal'],
+  square: ['full', 'half', 'framed', 'vinyl', 'minimal'],
+  compact: ['full', 'vinyl'],
+};
 export const SMALL_MARGIN = 44;  // a see-through window's empty edge, for the shadow its page draws
 export const SMALL_GAP = 24;     // the first time: this far from the screen's bottom right corner
 
@@ -175,6 +180,14 @@ export function smallBounds(size, workArea, saved = null, glass = false) {
     width: w + 2 * m,
     height: h + 2 * m,
   };
+}
+// Another size in the same place: the corner nearest a corner of the screen stays where it is.
+// `shows`: what shows of it now.
+export function smallResized(shows, size, workArea) {
+  const [w, h] = SMALL_SIZES[size];
+  const right = shows.x + shows.width / 2 > workArea.x + workArea.width / 2;
+  const low = shows.y + shows.height / 2 > workArea.y + workArea.height / 2;
+  return { x: right ? shows.x + shows.width - w : shows.x, y: low ? shows.y + shows.height - h : shows.y };
 }
 // The other way round: what shows of a small player's window.
 export function smallVisible(bounds, glass = false) {

@@ -147,6 +147,15 @@ const kill = (pid) => { if (alive(pid)) try { process.kill(pid, 'SIGKILL'); } ca
       check(saved() === 'card', `small: and it is still remembered (saved ${saved()})`);
       const st = JSON.parse(fs.readFileSync(path.join(p, 'window-state.json'), 'utf8'));
       check(st.width === 900 && st.height === 640, `small: the window behind it keeps its size (${st.width}x${st.height})`);
+      fs.writeFileSync(path.join(p, 'session.json'), JSON.stringify({ smallPlayer: 'compact' }));
+      pid = launch(p, ['--look=new']);
+      await sleep(6000);
+      wins = windowsOf(pid);
+      check(wins.length === 1 && wins[0].w === 400 + 88 && wins[0].h === 156 + 88, `small: Compact opens as Compact (${JSON.stringify(wins)})`);
+      quit(pid);
+      check(await waitExit(pid), 'small: and one Quit exits it');
+      kill(pid);
+      check(saved() === 'compact', `small: and Compact is remembered (saved ${saved()})`);
     }
   } catch (err) {
     failures.push(`error: ${err.stack || err}`);
