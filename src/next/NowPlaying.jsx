@@ -3,6 +3,7 @@ import { SongSeek, Volume } from './ui/Lines.jsx';
 import { Transport } from './PlayerBar.jsx';
 import LyricsSpotlight from '../LyricsSpotlight.jsx';
 import TimedLyrics from './TimedLyrics.jsx';
+import './lyrics.css';
 import { useFavourite } from '../player/favourites.js';
 import { isRTL } from '../audioUtils.js';
 

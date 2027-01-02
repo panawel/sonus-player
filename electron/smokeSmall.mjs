@@ -4,6 +4,7 @@
 import { app, screen, Menu } from 'electron';
 import path from 'path';
 import { promises as fs } from 'fs';
+import NodeID3 from 'node-id3';
 import { SMALL_MARGIN } from './windowModes.mjs';
 
 export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixture, check, metrics, waitFor, sleep, SLOW }) {
@@ -24,6 +25,8 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
   const songFile = async (n) => { const f = path.join(app.getPath('userData'), `smoke-small-${n}.mp3`); await fs.copyFile(fixture, f); return f; };
 
   const files = [await songFile(1), await songFile(2), await songFile(3)];
+  const sung = ['[00:00.00]One', '[00:04.00]Two', '[00:09.00]Three', '[00:14.00]שורה ארבע'].join('\n');
+  NodeID3.update({ unsynchronisedLyrics: { language: 'eng', text: sung } }, files[1]); // (song 2 has lyrics, with times)
   const parsed = (await parseFilePaths(files)).map((t, i) => ({ ...t, title: `Small ${i + 1}`, favourite: false }));
   mainWindow.setContentSize(1000, 700);
   if (!await execM(`!!document.querySelector('.nx')`)) menuItem('view-new-design').click();
@@ -184,6 +187,38 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
   await inPlace('card', 'full', [304, 486]);
   const s1 = await execM(st);
   check(s1.same && s1.stops - s0.stops <= 1 && !s1.paused, `and the music went on through all of it (${s0.stops} stops before, ${s1.stops} after, one is the pause above)`);
+
+  // ── lyrics: inside the Card and the Square; Compact's button opens the Card with them
+  const words = `(() => { const q = (x) => document.querySelector(x), b = q('.sm .nx-b--lyrics'), l = q('.sm .nx-lyrics')?.getBoundingClientRect(), title = q('.sm h1').getBoundingClientRect(), line = q('.sm .nx-seek').getBoundingClientRect();
+    return { size: q('.sm').dataset.size, title: q('.sm h1').textContent, off: b.disabled, on: b.getAttribute('aria-pressed'), lit: q('.sm .lyrics-spot-line[data-spot=lit]')?.textContent ?? null, fits: !!l && l.top >= title.bottom && l.bottom <= line.top && l.height > 90 }; })()`;
+  v = await inSmall(words);
+  check(v.off && v.on === 'false', `a song without lyrics has its button off (${JSON.stringify(v)})`);
+  await click('.sm .nx-b--next');
+  await until(() => inSmall(words), (x) => x.title === 'Small 2' && !x.off);
+  pick('Compact');
+  await until(() => inSmall(shape), (x) => x.size === 'compact' && x.w === 400 && small().getOpacity() === 1);
+  await click('.sm .nx-b--lyrics');
+  await until(() => inSmall(shape), (x) => x.size === 'card' && x.h === 486 && small().getOpacity() === 1);
+  v = await until(() => inSmall(words), (x) => x.fits && x.lit);
+  check(v.size === 'card' && v.fits && v.on === 'true' && v.lit, `from Compact the lyrics button opens the Card with its lyrics, between the title and the song's line (${JSON.stringify(v)})`);
+  await execM(`document.querySelector('audio').currentTime = 5; 0`);
+  v = await until(() => inSmall(words), (x) => x.lit === 'Two');
+  check(v.lit === 'Two', `the line being sung is lit (${v.lit}, at about 5s)`);
+  await inSmall(`[...document.querySelectorAll('.sm .lyrics-spot-line')].find((e) => e.textContent === 'Three').click()`);
+  s = await waitFor(st, (x) => x.t >= 8.9);
+  check(s.t >= 8.9 && s.t < 13, `a click on a line goes there (${s.t.toFixed(1)}s, the line is at 9)`);
+  pick('Square');
+  await until(() => inSmall(shape), (x) => x.size === 'square' && x.h === 320 && small().getOpacity() === 1);
+  v = await until(() => inSmall(words), (x) => x.fits);
+  check(v.size === 'square' && v.fits, `they stay on in the Square (${JSON.stringify(v)})`);
+  await smallPlayer.close(); await smallPlayer.open();
+  v = await until(() => inSmall(words), (x) => x.fits);
+  check(v.fits, 'and when the player opens again');
+  await click('.sm .nx-b--lyrics');
+  v = await until(() => inSmall(words), (x) => x.on === 'false' && !x.fits);
+  check(v.on === 'false' && !v.fits && smallPlayer.menu().items.find((i) => i.label === 'Lyrics')?.checked === false, `pressed again they go (${JSON.stringify(v)})`);
+  pick('Card');
+  await until(() => inSmall(shape), (x) => x.size === 'card' && x.h === 486 && small().getOpacity() === 1);
 
   // ── hidden is not closed: its own red button, then Cmd+W (on a Mac, what the menu really sends)
   await inSmall(`document.querySelector('[aria-label="Hide the player"]').click()`);

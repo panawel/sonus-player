@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { smallMenuTemplate } from './smallMenu.mjs';
 
 const make = (song, onTop = true) => {
-  const on = { setSize: vi.fn(), setLook: vi.fn(), dock: vi.fn(), command: vi.fn(), setOnTop: vi.fn(), full: vi.fn(), hide: vi.fn() };
+  const on = { setSize: vi.fn(), setLook: vi.fn(), toggleLyrics: vi.fn(), dock: vi.fn(), command: vi.fn(), setOnTop: vi.fn(), full: vi.fn(), hide: vi.fn() };
   const items = smallMenuTemplate({ song, size: 'compact', look: 'vinyl', looks: ['full', 'vinyl'], onTop, ...on });
   return { on, item: (label) => items.find((i) => i.label === label) };
 };
@@ -23,6 +23,13 @@ describe('smallMenuTemplate', () => {
     expect(on.setSize).toHaveBeenCalledWith('card');
     expect(on.setLook).toHaveBeenCalledWith('full');
     expect(on.dock).toHaveBeenCalledTimes(1);
+  });
+  it('Lyrics is there for a song that has some', () => {
+    const { on, item } = make({ track: { lyrics: 'la la' } });
+    expect(item('Lyrics').enabled).toBe(true);
+    item('Lyrics').click();
+    expect(on.toggleLyrics).toHaveBeenCalledTimes(1);
+    expect(make({ track: { lyrics: ' ' } }).item('Lyrics').enabled).toBe(false);
   });
   it('with nothing playing, what needs a song is off', () => {
     const { item } = make(undefined);

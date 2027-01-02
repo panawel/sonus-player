@@ -1,12 +1,12 @@
 // The small player's right-click menu: the Mac's own, because a menu drawn in the page would be cut
 // off at the edge of such a small window. Electron-free: a plain template, so vitest covers it.
 //
-// size, look, looks (those this size has): what is chosen, and setSize / setLook to change it. dock: to
-// the Dock player. song: what the player last told the small window (useSmallFeed.js). command: to the player.
+// size, look, looks (those this size has): what is chosen, and setSize / setLook to change it. lyrics: they
+// show now. dock: to the Dock player. song: what the player last told the small window (useSmallFeed.js). command: to the player.
 const SIZES = { card: 'Card', square: 'Square', compact: 'Compact' };
 const LOOKS = { full: 'Full Cover', half: 'Half Cover', framed: 'Framed', vinyl: 'Vinyl', minimal: 'Minimal' };
 
-export function smallMenuTemplate({ song, size, look, looks, setSize, setLook, dock, onTop, command, setOnTop, full, hide }) {
+export function smallMenuTemplate({ song, size, look, looks, setSize, setLook, lyrics, toggleLyrics, dock, onTop, command, setOnTop, full, hide }) {
   const has = !!song?.track;
   const repeat = song?.repeatMode ?? 'off';
   return [
@@ -17,6 +17,7 @@ export function smallMenuTemplate({ song, size, look, looks, setSize, setLook, d
     { type: 'separator' },
     { label: 'Shuffle', type: 'checkbox', checked: !!song?.isShuffle, click: () => command('shuffle') },
     { label: repeat === 'one' ? 'Repeat This Song' : 'Repeat', type: 'checkbox', checked: repeat !== 'off', click: () => command('repeat') },
+    { label: 'Lyrics', type: 'checkbox', checked: lyrics, enabled: !!song?.track?.lyrics?.trim(), click: toggleLyrics },
     { label: song?.track?.favourite ? 'Remove from Favourites' : 'Add to Favourites', enabled: has, click: () => command('favourite') },
     { label: 'Edit Tags…', enabled: has, click: () => command('edit-tags') },
     { type: 'separator' },

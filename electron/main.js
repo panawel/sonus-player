@@ -1680,6 +1680,7 @@ ipcMain.handle('fs:writeTag', async (event, filePath, tags) => {
     // eslint-disable-next-line no-unused-vars
     const { picture, ...savedFields } = tags;
     sendToRenderer('tag-editor:saved', { filePath, ...savedFields, thumb });
+    smallPlayer.window()?.webContents.send('tag-editor:saved', { filePath }); // (it reads the song's lyrics again)
     return { success: true, thumb };
   } catch (err) {
     console.error('Error writing tags:', err.message, err.stack);

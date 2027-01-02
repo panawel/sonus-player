@@ -1,0 +1,16 @@
+/* How the lines of a song's lyrics look, in every window that shows them; where they stand is each
+   window's own (next.css, small/small.css). On index.css's `.lyrics-spot*`. */
+.nx-lyrics .lyrics-spot-scroll { scrollbar-width: none; }
+.nx-lyrics .lyrics-spot-scroll::-webkit-scrollbar { display: none; }
+.nx-lyrics .lyrics-spot-head { display: none; }
+.nx-lyrics .lyrics-spot-body { max-width: none; margin: 0; text-align: start; }
+.nx-lyrics .lyrics-spot-verse { margin-bottom: 1.6em; }
+.nx-lyrics .lyrics-spot-line { font-size: clamp(24px, 2.7vw, 40px); line-height: 1.14; font-weight: 750; letter-spacing: -.022em; margin-bottom: .55em; text-wrap: pretty; transform-origin: 0 50%; opacity: .42; transform: scale(.95); text-shadow: none; }
+.nx-lyrics [dir=rtl] .lyrics-spot-line { transform-origin: 100% 50%; letter-spacing: -.01em; }
+.nx-lyrics .lyrics-spot-line[data-spot=near] { opacity: .68; }
+.nx-lyrics .lyrics-spot-line[data-spot=lit] { opacity: 1; transform: none; }
+/* (timed: a line is a button, and only the one being sung is lit; TimedLyrics.jsx moves the light) */
+.nx-lyrics [data-timed] .lyrics-spot-line { transition: none; }
+.nx-lyrics button.lyrics-spot-line { width: 100%; padding: 0; border: 0; background: none; font-family: inherit; text-align: start; cursor: pointer; }
+.nx-lyrics button.lyrics-spot-line[data-spot=dim]:hover { opacity: .68; }
+@media (prefers-reduced-motion: reduce) { .nx-lyrics [data-timed] .lyrics-spot-line { transform: none; } }

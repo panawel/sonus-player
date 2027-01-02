@@ -29,13 +29,13 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   let tracker = null;
   let showNow = null;
 
-  // ── What is remembered: { size, looks: { [size] }, onTop, places: { [displayId]: { [size]: { x, y } } } } ──
+  // ── What is remembered: { size, looks: { [size] }, lyrics, onTop, places: { [displayId]: { [size]: { x, y } } } } ──
   let kept = null;
   const keep = () => {
     if (kept) return kept;
     let raw = null;
     try { raw = JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { /* the first time, or unreadable: as new */ }
-    kept = { ...(raw && typeof raw === 'object' ? raw : {}), size: isSize(raw?.size) ? raw.size : 'card', onTop: raw?.onTop !== false, looks: raw?.looks && typeof raw.looks === 'object' ? raw.looks : {}, places: raw?.places && typeof raw.places === 'object' ? raw.places : {} };
+    kept = { ...(raw && typeof raw === 'object' ? raw : {}), size: isSize(raw?.size) ? raw.size : 'card', onTop: raw?.onTop !== false, lyrics: raw?.lyrics === true, looks: raw?.looks && typeof raw.looks === 'object' ? raw.looks : {}, places: raw?.places && typeof raw.places === 'object' ? raw.places : {} };
     return kept;
   };
   const save = (patch) => { kept = { ...keep(), ...patch }; fs.promises.writeFile(file(), JSON.stringify(kept)).catch(() => {}); };
@@ -69,7 +69,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   };
   const setOnTop = (on) => { save({ onTop: on }); if (alive()) small.setAlwaysOnTop(on, 'floating'); };
 
-  const tellShape = () => { const [w, h] = SMALL_SIZES[size]; tell('shape', { size, look: look(), w, h }); };
+  const tellShape = () => { const [w, h] = SMALL_SIZES[size]; tell('shape', { size, look: look(), lyrics: keep().lyrics, w, h }); };
   const setLook = (id) => {
     if (!alive() || !SMALL_LOOKS[size].includes(id)) return;
     save({ looks: { ...keep().looks, [size]: id } });
@@ -106,6 +106,14 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     await drawn;
     if (seen && alive() && small === win) await fadeTo(1);
   }).catch(() => {}));
+
+  // The lyrics stand in the Card and the Square. Compact has no room for them: there they open the Card.
+  const lyricsOn = () => keep().lyrics && size !== 'compact';
+  const toggleLyrics = () => {
+    if (!alive()) return;
+    save({ lyrics: !lyricsOn() });
+    if (size === 'compact') setSize('card'); else tellShape();
+  };
 
   // Back to the full window, which was only hidden: it draws first, and then takes this one's place.
   let closing = null; // (a second ask waits for the same one)
@@ -154,7 +162,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     });
     small = win;
     win.setAlwaysOnTop(keep().onTop, 'floating');
-    load(win, { small: size, look: look(), ...(glass ? { glass: '1' } : {}) });
+    load(win, { small: size, look: look(), ...(keep().lyrics ? { lyrics: '1' } : {}), ...(glass ? { glass: '1' } : {}) });
     main.webContents.setBackgroundThrottling(false);
     main.webContents.send('small:open', true);
     // Shown when its page has the song and its cover ('small:ready'), never empty.
@@ -198,14 +206,15 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     if (what === 'full') close();
     else if (what === 'hide') hide();
     else if (what === 'minimize') small.minimize();
+    else if (what === 'lyrics') toggleLyrics();
   });
   const menu = () => Menu.buildFromTemplate(smallMenuTemplate({
-    size, look: look(), looks: SMALL_LOOKS[size], setSize, setLook, dock: toDock, song: told.song, onTop: keep().onTop, command: toPlayer, setOnTop, full: close, hide,
+    size, look: look(), looks: SMALL_LOOKS[size], setSize, setLook, lyrics: lyricsOn(), toggleLyrics, dock: toDock, song: told.song, onTop: keep().onTop, command: toPlayer, setOnTop, full: close, hide,
   }));
   ipcMain.on('small:menu', (event) => { if (mine(event)) menu().popup({ window: small }); });
 
   return {
-    open, close, hide, reveal, settle, refit, setOnTop, setSize, setLook, menu,
+    open, close, hide, reveal, settle, refit, setOnTop, setSize, setLook, toggleLyrics, menu,
     window: () => small,
     isOpen: () => !!small,
     size: () => (small ? size : null), // for the session: what to open next time
