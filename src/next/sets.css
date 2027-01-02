@@ -1,0 +1,49 @@
+/* Sets: their sign, their page's top (SongPage.jsx with `stack`), and how they are made. */
+.nx-mini, .nx-place .nx-mini { position: relative; flex: none; width: 34px; height: 34px; margin-left: -4px; overflow: visible; }
+.nx-mini > * { position: absolute; left: 0; bottom: 0; width: 28px; height: 28px; border-radius: 7px; object-fit: cover; box-shadow: 0 2px 6px rgba(0, 0, 0, .4); z-index: 2; }
+.nx-mini > :nth-child(2) { left: 7px; bottom: 4px; width: 25px; height: 25px; z-index: 1; filter: brightness(.82); }
+.nx-mini > :nth-child(3) { left: 13px; bottom: 8px; width: 22px; height: 22px; z-index: 0; filter: brightness(.64); }
+.nx-mini > i { display: grid; place-items: center; background: rgba(255, 255, 255, .13); box-shadow: none; }
+.nx-mini .nx-icon { width: 14px; height: 14px; }
+.nx-place:has(.nx-mini) { height: 46px; }
+.nx-picker [role=option]:has(.nx-mini) { height: 46px; padding-left: 12px; }
+.nx-picker .nx-mini img { width: 28px; height: 28px; border-radius: 7px; }
+.nx-picker .nx-mini img:nth-child(2) { width: 25px; height: 25px; }
+.nx-picker .nx-mini img:nth-child(3) { width: 22px; height: 22px; }
+.nx-picker [role=option] span.nx-mini { overflow: visible; }
+.nx-picker h2 { padding: 8px 8px 10px; font-size: 14px; font-weight: 700; }
+.nx-picker small { margin-left: auto; padding-left: 10px; flex: none; font-size: 12.5px; color: var(--nx-text-3); font-variant-numeric: tabular-nums; }
+
+/* the page's top: the covers, and the name beside them */
+.nx-one[data-stack] .nx-what { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: calc(var(--stack) * .05 + 26px); row-gap: 16px; align-content: end; padding-bottom: 24px; }
+.nx-one[data-stack] .nx-stack { grid-row: 1 / 3; align-self: end; position: relative; width: calc(var(--stack) * 1.28); height: calc(var(--stack) * 1.1); }
+.nx-one[data-stack] .nx-words-of { align-self: end; min-width: 0; }
+.nx-one[data-stack] .nx-acts { align-self: start; padding: 0; }
+.nx-stack > * { position: absolute; }
+.nx-stack > .nx-hero { left: 0; bottom: 0; z-index: 2; border-radius: 16px; box-shadow: 0 16px 44px rgba(0, 0, 0, .5); }
+.nx-stack > .nx-hero .nx-cover { border-radius: 16px; }
+.nx-stack > .nx-cover { left: 15%; bottom: 8%; width: calc(var(--stack) * .94); border-radius: 15px; z-index: 1; filter: brightness(.7); }
+.nx-stack > .nx-cover ~ .nx-cover { left: 31%; bottom: 16%; width: calc(var(--stack) * .86); z-index: 0; filter: brightness(.48); }
+.nx-stack > .nx-stack-none { left: 0; bottom: 0; width: var(--stack); filter: none; display: grid; place-items: center; color: rgba(255, 255, 255, .55); }
+.nx-stack-none .nx-icon { width: 30%; height: 30%; }
+/* (the name is a button, and a line of text while it is changed: the same letters in the same place) */
+/* (room for the tails of letters like y: both boxes cut off what is outside them) */
+.nx-one[data-stack] .nx-what h1 { padding-bottom: .16em; margin-bottom: -.1em; }
+.nx-what h1 .nx-rename { padding-bottom: .14em !important; margin-bottom: -.14em; }
+.nx-what h1 .nx-rename { display: block; width: 100%; font: inherit; letter-spacing: inherit; text-align: left; border-radius: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-what h1 button.nx-rename { width: auto; max-width: 100%; }
+.nx-what h1 input.nx-rename { background: linear-gradient(rgba(255, 255, 255, .6), rgba(255, 255, 255, .6)) 0 calc(100% - .07em) / 100% 3px no-repeat; border: 0; outline: 0 !important; padding: 0; user-select: text; text-overflow: clip; box-shadow: none !important; border-radius: 0; text-align: start; }
+.nx-what h1 input.nx-rename::selection { background: rgba(255, 255, 255, .28); }
+.nx-one[data-stack] .nx-none { padding: 20px 12px; }
+.nx-side .nx-places { padding-bottom: 16px; mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
+/* (a narrow window: the name may take two lines, the buttons have their own) */
+.nx[data-kind=column] .nx-one[data-stack] .nx-what { column-gap: 20px; }
+.nx[data-kind=column] .nx-one[data-stack] .nx-stack { grid-row: 1; }
+.nx[data-kind=column] .nx-one[data-stack] .nx-acts { grid-column: 1 / 3; }
+.nx[data-kind=column] .nx-one[data-stack] .nx-what h1 { font-size: clamp(24px, 5.4vw, 46px); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.nx[data-kind=column] .nx-one[data-stack] .nx-what h1 button.nx-rename { white-space: normal; }
+
+/* kept: covers on their way */
+.nx-gather { position: fixed; left: 0; top: 0; z-index: 40; border-radius: 14px; object-fit: cover; transform-origin: 0 0; pointer-events: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.nx-up > header > .nx-button { margin-left: auto; align-self: center; height: 34px; padding: 0 15px; font-size: 13.5px; -webkit-app-region: no-drag; }
+.nx-up.nx-right > header > .nx-button { height: 30px; padding: 0 12px; font-size: 13px; }

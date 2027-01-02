@@ -3,13 +3,15 @@ import { useDroppable } from '@dnd-kit/core';
 import { Button } from './ui/Button.jsx';
 import Icon from './ui/Icon.jsx';
 
-// The places, as plain data: groups of { title, items: [{ id, label, image, onDrop }] }. A narrow window
-// shows the same ones as a menu (placeItems). `onDrop(paths)`: songs can be dropped on it.
+// The places, as plain data: groups of { title, items: [{ id, label, mark, onDrop, onPick, onMenu }] }. A
+// narrow window shows the same ones as a menu (placeItems). `mark`: what stands before its name.
+// `onDrop(paths)`: songs can be dropped on it. `onPick`: it is a button, not a place to go. `onMenu(at)`.
 function Place({ place, here, onGo }) {
   const { setNodeRef, isOver } = useDroppable({ id: `place-${place.id}`, disabled: !place.onDrop, data: { onDrop: place.onDrop } });
   return (
-    <button ref={setNodeRef} className="nx-place" data-place={place.id} data-over={isOver || undefined} aria-current={here ? 'page' : undefined} onClick={() => onGo(place.id)}>
-      {place.image && <img src={place.image} alt="" />}<span dir="auto">{place.label}</span>
+    <button ref={setNodeRef} className="nx-place" data-place={place.id} data-over={isOver || undefined} aria-current={here ? 'page' : undefined} onClick={() => (place.onPick ? place.onPick() : onGo(place.id))}
+      onContextMenu={place.onMenu && ((e) => { e.preventDefault(); place.onMenu({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }); })}>
+      {place.mark}<span dir="auto">{place.label}</span>
     </button>
   );
 }

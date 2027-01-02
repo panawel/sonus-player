@@ -104,6 +104,13 @@ export function useTrackSelection(tracks) {
     return next;
   }, [selectRange]);
 
+  // The song under the cursor now stands at `index` (it was moved): the cursor goes along.
+  const followFocus = useCallback((index) => {
+    if (focusedIndex === null || index === focusedIndex) return;
+    if (anchorIndexRef.current !== null) anchorIndexRef.current += index - focusedIndex;
+    setFocusedIndex(index);
+  }, [focusedIndex]);
+
   const prune = useCallback((removedPaths) => {
     if (!removedPaths || removedPaths.length === 0) return;
     setSelected(prev => {
@@ -126,6 +133,7 @@ export function useTrackSelection(tracks) {
     clear,
     moveFocus,
     focusIndex,
+    followFocus,
     prune,
   };
 }

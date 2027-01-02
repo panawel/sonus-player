@@ -55,6 +55,17 @@ export default function SongList({ songs, label = 'Songs', current, isPlaying, s
     onRevealed?.();
   }, [reveal, songs]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The keyboard's place is a song, not a row number: moved, it is still the one that Return plays.
+  const focusRef = useRef({});
+  useLayoutEffect(() => {
+    const was = focusRef.current, i = selection.focusedIndex;
+    if (was.songs !== songs && was.path && i === was.i && songs[i]?.filePath !== was.path) {
+      const now = songs.findIndex((t) => t.filePath === was.path);
+      if (now >= 0) { selection.followFocus(now); focusRef.current = { songs, i: now, path: was.path }; return; }
+    }
+    focusRef.current = { songs, i, path: i === null ? null : songs[i]?.filePath };
+  }, [songs, selection]);
+
   const at = useRef(null);
   at.current = { songs, current, selection, onPlay, onTogglePlay, onMenu, onHeart, onMove, size };
   // The next song starts: the list goes along only if the one before was in sight, so it never
@@ -87,7 +98,10 @@ export default function SongList({ songs, label = 'Songs', current, isPlaying, s
     let i = null;
     if (el && p) {
       const r = el.getBoundingClientRect();
-      if (p.x > r.left && p.x < r.right && p.y > r.top - 20 && p.y < r.bottom + 20) i = Math.max(0, Math.min(at.current.songs.length, Math.round((p.y - r.top + el.scrollTop - 12) / at.current.size)));
+      if (p.x > r.left && p.x < r.right && p.y > r.top - 20 && p.y < r.bottom + 20) {
+        const first = el.querySelector('.nx-rows')?.getBoundingClientRect().top ?? r.top; // (below what stands above the songs)
+        i = Math.max(0, Math.min(at.current.songs.length, Math.round((p.y - first - 4) / at.current.size)));
+      }
     }
     if (i !== insertRef.current) { insertRef.current = i; setInsert(i); }
   }, []);

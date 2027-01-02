@@ -107,13 +107,13 @@ export const qualitiesOf = sharing((t) => some(snapToTier(t.bitrate)), tierLabel
 export const languagesOf = sharing((t) => [detectScript(t.title)], (s) => SCRIPTS[s] ?? s, most);
 export const lackingOf = sharing((t) => LACKS.filter(([, , lacks]) => lacks(t)).map(([id]) => id), (id) => LACKS.find((l) => l[0] === id)[1], (a, b) => LACKS.findIndex((l) => l[0] === a.id) - LACKS.findIndex((l) => l[0] === b.id));
 
-// ── pages of one thing: 'album:…', 'artist:…', 'decade:…' ────────────────────
+// ── pages of one thing: 'album:…', 'artist:…', 'decade:…', 'set:…' (sets.js), 'mix:…' ────────────────────
 export const ONE = { album: albumsOf, artist: artistsOf, genre: genresOf, decade: decadesOf, year: yearsOf, quality: qualitiesOf, language: languagesOf, missing: lackingOf };
 export const pageKey = (type, id) => `${type}:${id}`;
 /** { type, id } of a page's key; `id` is null for a page that is a place ('songs'). */
 export function readPage(key) {
   const i = key.indexOf(':'), type = key.slice(0, i);
-  return i > 0 && (ONE[type] || type === 'mix') ? { type, id: key.slice(i + 1) } : { type: key, id: null };
+  return i > 0 && (ONE[type] || type === 'mix' || type === 'set') ? { type, id: key.slice(i + 1) } : { type: key, id: null };
 }
 /** What that page shows, or null (a mix is not worked out from the library: useMixes.js). `was`: what it showed before: an album whose name was just corrected is still the same page. */
 export function findOne(library, { type, id }, was = null) {
