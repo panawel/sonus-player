@@ -43,10 +43,11 @@
   .nx-buttons-l { display: none !important; }
   .nx-buttons-c { margin-left: -11px; }
 }
+@container (max-width: 400px) { .nx-buttons-r .nx-b { width: 32px; } }
 @container (max-width: 370px) {
   .nx-b { width: 36px; }
   .nx-b[data-play] { width: 50px; }
-  .nx-buttons-r .nx-b { width: 31px; }
+  .nx-buttons-r .nx-b { width: 29px; }
   .nx-buttons-r .nx-icon, .nx-b--shuffle .nx-icon, .nx-b--repeat .nx-icon { width: 20px; height: 20px; }
   .nx-b--previous .nx-icon, .nx-b--next .nx-icon { width: 28px; height: 28px; }
 }
@@ -181,9 +182,20 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 .nx-bar .nx-volume input { flex: 0 0 64px; }
 .nx-bar .nx-seek { position: absolute; left: 84px; right: 20px; bottom: 6px; }
 @container (max-width: 720px) {
+  .nx-who { width: calc(100% - 84px - 326px); }
+  .nx-bar-c { left: auto; right: 94px; transform: none; }
+  .nx-bar .nx-volume { display: none; }
+}
+@container (max-width: 560px) {
+  .nx-who { width: calc(100% - 84px - 240px); }
+  .nx-bar :is(.nx-b--shuffle, .nx-b--repeat) { display: none; }
+}
+
+/* (no room for both: the song's name opens the song too) */
+@container (max-width: 480px) {
   .nx-who { width: calc(100% - 84px - 200px); }
-  .nx-bar-c { left: auto; right: 54px; transform: none; }
-  .nx-bar :is(.nx-volume, .nx-b--shuffle, .nx-b--repeat) { display: none; }
+  .nx-bar-c { right: 54px; }
+  .nx-bar .nx-b--grow { display: none; }
 }
 
 /* ── the wall: the covers are drawn by wall.js, this is what stands over them ─ */
@@ -253,4 +265,4 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 .nx[data-kind=short] .nx-buttons { margin-top: 0; }
 .nx[data-kind=short] .nx-b { height: 40px; }
 .nx[data-kind=short] .nx-b[data-play] { height: 50px; }
-.nx[data-kind=short] .nx-now :is(.nx-b--lyrics, .nx-b--songs) { display: none; }
+.nx[data-kind=short] .nx-now :is(.nx-b--lyrics, .nx-b--upnext, .nx-b--songs) { display: none; }

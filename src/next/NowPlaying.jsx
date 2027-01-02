@@ -7,8 +7,9 @@ import { useFavourite } from '../player/favourites.js';
 import { isRTL } from '../audioUtils.js';
 
 // The song itself: its name on its own picture (useStage.js draws that), the controls under it, and
-// its lyrics beside it (`timed`: useTimedLyrics.js's). `welcome`: there is no music yet.
-export default function NowPlaying({ song, duration, transport, volume, panel, hasLyrics, timed, active, welcome, textRef, on }) {
+// its lyrics beside it (`timed`: useTimedLyrics.js's) or Up next (`children`). `welcome`: there is no
+// music yet.
+export default function NowPlaying({ song, duration, transport, volume, panel, hasLyrics, timed, active, welcome, textRef, on, children }) {
   const title = song?.title || (welcome ? 'Your music goes here' : 'Nothing playing');
   const artist = song ? song.artist || 'Unknown artist' : welcome ? 'Drop songs or folders on this window' : 'Pick a song, or press play';
   // Long titles are set smaller, so they stay whole in two or three lines.
@@ -32,6 +33,7 @@ export default function NowPlaying({ song, duration, transport, volume, panel, h
           <div className="nx-buttons-r">
             <IconButton name="heart" label={loved ? 'Remove from Favourites' : 'Add to Favourites'} on={loved} disabled={!song} onClick={on.heart} />
             <IconButton name="lyrics" label={hasLyrics ? 'Lyrics' : 'This song has no lyrics'} on={panel === 'lyrics'} disabled={!hasLyrics} onClick={on.lyrics} />
+            {!welcome && <IconButton name="upnext" label="Up next" on={panel === 'next'} onClick={on.upNext} />}
             {!welcome && <IconButton name="songs" label="Library" onClick={on.library} />}
             <IconButton name="more" label="More" disabled={!song} aria-haspopup="menu" onClick={(e) => on.more(e.currentTarget.getBoundingClientRect())} />
           </div>
@@ -44,5 +46,6 @@ export default function NowPlaying({ song, duration, transport, volume, panel, h
           : !timed.waiting && <LyricsSpotlight text={song.lyrics} rtl={isRTL(song.lyrics)} scrollClassName="scrollable" />}
       </section>
     )}
+    {children}
   </>;
 }

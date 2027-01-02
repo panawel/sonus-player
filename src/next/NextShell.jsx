@@ -26,11 +26,14 @@ import SongsPage from './SongsPage.jsx';
 import WallPage from './WallPage.jsx';
 import Sidebar from './Sidebar.jsx';
 import { placeItems } from './places.js';
-import PlayerBar from './PlayerBar.jsx';
+import PlayerBar, { UpNextButton } from './PlayerBar.jsx';
+import UpNext from './UpNext.jsx';
 import SongDrag from './SongDrag.jsx';
 import Menu from './ui/Menu.jsx';
 import Toast from './ui/Toast.jsx';
 
+// From this width Up next fits beside a Library page; below it, its button opens it on Now Playing.
+const UP_NEXT_BESIDE_PAGE = 1040;
 const PAGES = { wall: 'Wall', songs: 'Songs', favourites: 'Favourites' };
 const oldSort = () => { try { return JSON.parse(localStorage.getItem('sonus.librarySort')); } catch { return null; } };
 
@@ -59,7 +62,7 @@ export default function NextShell() {
     startList, playTracksNext, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
     visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, switchLook,
-    addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo,
+    addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, playbackHistory, queueSource, showToast,
   } = usePlayer();
   const size = useWindowSize();
   const kind = layoutKind(size.w, size.h);
@@ -87,11 +90,14 @@ export default function NextShell() {
   const pageRef = useRef(page);
   pageRef.current = page;
 
-  // ── Beside the song: its lyrics, or nothing (its cover whole) ──────────────
-  const [lyricsOn, setLyricsOn] = useSaved('panel', (p) => p === 'lyrics' || p === undefined);
+  // ── Beside the song: its lyrics, Up next, or nothing (its cover whole) ─────
+  // Up next also stands beside a Library page, where that leaves the page enough room.
+  const [beside, setBeside] = useSaved('panel', (p) => (p === 'next' || p === 'lyrics' ? p : p === undefined || p === true ? 'lyrics' : null));
   const timed = useTimedLyrics(path);
   const hasLyrics = !!currentTrack?.lyrics?.trim() || !!timed.lines;
-  const panel = page === 'now' && kind !== 'short' && lyricsOn && hasLyrics ? 'lyrics' : null;
+  const panel = page === 'now' && kind !== 'short' && library.length > 0 && (beside === 'next' || (beside === 'lyrics' && hasLyrics)) ? beside : null;
+  const roomBeside = size.w >= UP_NEXT_BESIDE_PAGE;
+  const nextBeside = page !== 'now' && beside === 'next' && roomBeside;
 
   // ── The songs of this page: in order, then searched ────────────────────────
   const [sort, setSort] = useSaved('sort', (s) => readSort(s) ?? readSort(oldSort()) ?? MY_ORDER);
@@ -157,12 +163,16 @@ export default function NextShell() {
 
   // ── Menus ──────────────────────────────────────────────────────────────────
   const [menu, setMenu] = useState(null); // { at, items }
-  const openSongMenu = (paths, at, inList, { first = [], more } = {}) => {
+  const queueUp = (paths, first) => {
+    const n = first ? playTracksNext(paths) : addToUpNext(paths);
+    if (n && !(panel === 'next' || nextBeside)) showToast(n === 1 ? (first ? 'Plays next' : 'Added to Up next') : `${n.toLocaleString('en-US')} songs ${first ? 'play next' : 'added to Up next'}`);
+  };
+  const openSongMenu = (paths, at, inList, more, first = []) => {
     const byPath = new Map([...library, ...visitors, ...(currentTrack ? [currentTrack] : [])].map((t) => [t.filePath, t]));
     setMenu({ at, items: [...first, ...songMenu({
       songs: paths.map((p) => byPath.get(p)).filter(Boolean), inList, visitors, more,
       on: {
-        playNext: playTracksNext, addToLibrary, favourite: setFavourite, remove: removeTracks, show: showSong,
+        playNext: (p) => queueUp(p, true), addToUpNext: (p) => queueUp(p, false), addToLibrary, favourite: setFavourite, remove: removeTracks, show: showSong,
         editTags: (t) => window.electronAPI?.openTagEditor(t),
         reveal: (p) => window.electronAPI?.revealInFolder(p),
         youtube: (t) => window.electronAPI?.openExternalUrl(`https://www.youtube.com/results?search_query=${encodeURIComponent([t.artist, t.title].filter(Boolean).join(' '))}`),
@@ -174,9 +184,8 @@ export default function NextShell() {
     if (a.songs.length === 1) { showSong(a.songs[0].filePath); return; }
     go('songs'); setQuery([a.title, a.artist === 'Various artists' ? '' : a.artist].filter(Boolean).join(' '));
   };
-  const openWallMenu = (a, at) => openSongMenu(a.songs.map((t) => t.filePath), at, true, {
-    first: [{ label: 'Play', onPick: () => wallRef.current?.play(a) }], more: [{ label: a.songs.length > 1 ? 'Show its songs' : 'Show in Songs', onPick: () => openAlbum(a) }],
-  });
+  const openWallMenu = (a, at) => openSongMenu(a.songs.map((t) => t.filePath), at, true,
+    [{ label: a.songs.length > 1 ? 'Show its songs' : 'Show in Songs', onPick: () => openAlbum(a) }], [{ label: 'Play', onPick: () => wallRef.current?.play(a) }]);
   const openWallSort = (at) => setMenu({ at, items: WALL_SORTS.map((s) => ({ label: `${s.label}${wallSort.field === s.id && wallSort.dir !== s.first ? ' (reversed)' : ''}`, checked: wallSort.field === s.id, onPick: () => setWallSort(pickWallSort(wallSort, s.id)) })) });
   const openSortMenu = (at) => setMenu({ at, items: [
     ...SORTS.flatMap((s) => [{ label: `${s.label}${sort.field === s.id && sort.dir !== s.first ? ' (reversed)' : ''}`, checked: sort.field === s.id, onPick: () => setSort(pickSort(sort, s.id)) }, s.id === 'manual' && '-']),
@@ -231,7 +240,7 @@ export default function NextShell() {
     window.__sonusTest = {
       look: 'new', switchLook,
       setLibrary, getLibrary: () => libraryRef.current,
-      setView: (v) => { test.show(v === 'library' ? 'songs' : PAGES[v] ? v : 'now'); setLyricsOn(v === 'now_playing' ? 'lyrics' : null); }, // (speed measurements)
+      setView: (v) => { test.show(v === 'library' ? 'songs' : PAGES[v] ? v : 'now'); setBeside(v === 'now_playing' ? 'lyrics' : null); }, // (speed measurements)
       getView: () => pageRef.current, setQuery,
       patchCurrentTrack: (patch) => setCurrentTrack((t) => (t ? { ...t, ...patch } : t)),
       openAddDialog: setPending,
@@ -242,19 +251,24 @@ export default function NextShell() {
       getQueue: () => ({ ...(playQueueRef.current || {}), playNext: [...forcedNextQueueRef.current] }),
     };
     return () => { delete window.__sonusTest; };
-  }, [buildSession, forcedNextQueueRef, libraryRef, playQueueRef, setCurrentTrack, setLibrary, switchLook, setLyricsOn, test]);
+  }, [buildSession, forcedNextQueueRef, libraryRef, playQueueRef, setCurrentTrack, setLibrary, switchLook, setBeside, test]);
   if (window.__sonusRenders) window.__sonusRenders.app++;
 
   const on = useLatest({
     shuffle: toggleShuffle, previous: playPrev, play: togglePlay, next: () => playNext(false), repeat: toggleRepeat,
     seek: handleSeekChange, seekDown: handleSeekMouseDown, seekUp: handleSeekMouseUp, seekTo, volume: setVolume, mute: toggleMute,
     grow: () => go('now'), library: () => go(lastLibraryRef.current), add: askForFiles,
-    lyrics: () => setLyricsOn(panel ? null : 'lyrics'),
+    lyrics: () => setBeside(panel === 'lyrics' ? null : 'lyrics'),
+    upNext: () => {
+      if (page === 'now') setBeside(panel === 'next' ? null : 'next');
+      else if (roomBeside) setBeside(nextBeside ? null : 'next');
+      else { setBeside('next'); go('now'); }
+    },
     heart: () => setFavourite([path], !isFavourite(path)),
     more: (at) => openSongMenu([path], at, false),
   });
   const onList = useLatest({
-    play: (list) => play(list, null), playFrom: (t) => play(songs, t), playNext: playTracksNext, heart: setFavourite,
+    play: (list) => play(list, null), playFrom: (t) => play(songs, t), playNext: (p) => queueUp(p, true), heart: setFavourite, queue: (paths) => queueUp(paths, false),
     menu: (paths, at) => openSongMenu(paths, at, true), clear: () => selection.clear(),
     move: (paths, before) => setLibrary((lib) => moveSongs(lib, paths, before)),
   });
@@ -262,6 +276,13 @@ export default function NextShell() {
     play: (a) => { const started = startList(a.songs, { start: null }); if (started) go('now'); return !!started; },
     open: openAlbum, menu: openWallMenu,
   });
+  const onNext = useLatest({
+    jump: jumpTo, move: moveInUpNext, remove: removeFromUpNext, heart: setFavourite,
+    menu: ({ part, path: p }, at) => openSongMenu([p], at, false, part === 'played'
+      ? [p !== path && { label: 'Play next', onPick: () => queueUp([p], true) }, p !== path && { label: 'Add to Up next', onPick: () => queueUp([p], false) }]
+      : [{ label: 'Play next', onPick: () => moveInUpNext({ paths: [p], from: part, to: 'added', before: forcedNextQueueRef.current[0] ?? null }) }, { label: 'Remove from Up next', onPick: () => removeFromUpNext({ [part]: [p] }) }]),
+  });
+  const upNext = <UpNext songs={library} visitors={visitors} current={path} history={playbackHistory} repeatMode={repeatMode} from={queueSource?.label} side={page !== 'now'} on={onNext} />;
   const shared = { song: currentTrack, duration, volume, on, transport: { hasTrack: !!currentTrack, isPlaying, isShuffle, repeatMode, on } };
   const wide = kind === 'wide';
 
@@ -270,21 +291,24 @@ export default function NextShell() {
       <canvas ref={canvasRef} className="nx-stage" aria-hidden="true" />
       {!drawn && currentTrack?.thumb && <img className="nx-plain" src={currentTrack.thumb} alt="" />}
 
-      {page === 'now' ? <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode} welcome={!library.length} textRef={textRef} /> : (
-        <SongDrag chosen={() => selection.selectedPathsRef.current}>
+      <SongDrag chosen={() => selection.selectedPathsRef.current}>
+        {page === 'now' ? (
+          <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode} welcome={!library.length} textRef={textRef}>{panel === 'next' && upNext}</NowPlaying>
+        ) : <>
           {wide && <Sidebar groups={places} here={page} onGo={go} onAdd={askForFiles} />}
           {onWall ? (
-            <WallPage apiRef={wallRef} albums={albums} query={query} onQuery={setQuery} searchRef={searchRef} sort={wallSort} onSortMenu={openWallSort} size={size} left={wide ? 238 : 0}
+            <WallPage apiRef={wallRef} albums={albums} query={query} onQuery={setQuery} searchRef={searchRef} sort={wallSort} onSortMenu={openWallSort} size={size} left={wide ? 238 : 0} right={nextBeside ? 300 : 0}
               onPlaces={wide ? null : (at) => setMenu({ at, items: placeItems(places, page, go, askForFiles) })} stageRef={stageRef} setLight={setLight} fly={fly} current={path}
               at={(scrolls.wall || 0) / 100} onScroll={(x) => saveScroll('wall', x * 100)} on={onAlbum} />
           ) : <SongsPage key={page} title={PAGES[page]} all={all} songs={songs} query={query} onQuery={setQuery} searchRef={searchRef} sort={sort} onSort={setSort} onSortMenu={openSortMenu}
-            onPlaces={wide ? null : (at) => setMenu({ at, items: placeItems(places, page, go, askForFiles) })} width={size.w - (wide ? 238 : 0)} selection={selection} on={onList}
+            onPlaces={wide ? null : (at) => setMenu({ at, items: placeItems(places, page, go, askForFiles) })} width={size.w - (wide ? 238 : 0) - (nextBeside ? 300 : 0)} selection={selection} on={onList}
             empty="Press the heart on a song to keep it here"
             listProps={{ current: path, isPlaying, rows, words, resetKey: `${sort.field} ${sort.dir} ${query.trim()}`, scrollTop: scrolls[page] || 0, onScroll: (top) => { if (!query) saveScroll(page, top); },
               onTogglePlay: togglePlay, onRemove: removeTracks, onMove: canMove ? onList.move : null, reveal, onRevealed: () => setReveal(null), followRef }} />}
-          <PlayerBar {...shared} />
-        </SongDrag>
-      )}
+          <PlayerBar {...shared}><UpNextButton on={nextBeside} onClick={on.upNext} onDrop={onList.queue} /></PlayerBar>
+          {nextBeside && upNext}
+        </>}
+      </SongDrag>
 
       {menu && <Menu at={menu.at} items={menu.items} onClose={() => setMenu(null)} />}
       {pending && (

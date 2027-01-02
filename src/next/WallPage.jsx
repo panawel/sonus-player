@@ -27,7 +27,7 @@ function Ruler({ marks, railRef, onJump, onKey }) {
 
 // The wall of covers (wall.js draws it, on the stage): this is its pointer, its keys and its words.
 // `albums`: in order, after the search. `fly`: see useStage.
-export default function WallPage({ apiRef, albums, query, onQuery, searchRef, sort, onSortMenu, onPlaces, size, left, stageRef, setLight, fly, current, at, onScroll, on }) {
+export default function WallPage({ apiRef, albums, query, onQuery, searchRef, sort, onSortMenu, onPlaces, size, left, right, stageRef, setLight, fly, current, at, onScroll, on }) {
   const wallRef = useRef(null), tagRef = useRef(null), railRef = useRef(null), roomRef = useRef(null);
   const [pointed, setPointed] = useState(-1);
   const [railWidth, setRailWidth] = useState(0);
@@ -73,19 +73,18 @@ export default function WallPage({ apiRef, albums, query, onQuery, searchRef, so
     if (!searching && was.query.trim() && was.back !== null && was.order === order) { wall.goTo(was.back); shownRef.current.back = null; } else wall.goTo(-1e9);
   }, [albums, query, order, searching]);
 
-  const geometry = useMemo(() => wallLayout({ w: size.w, h: size.h, left, top: TOP, bottom: BOTTOM, count: albums.length }), [size, left, albums.length]);
+  const geometry = useMemo(() => wallLayout({ w: size.w, h: size.h, left, right, top: TOP, bottom: BOTTOM, count: albums.length }), [size, left, right, albums.length]);
   const long = geometry.last > geometry.first; // (too few covers to travel along: no line)
   // The room: the window without the sidebar and the bars, and where the glass is.
   const placed = useRef('');
   useLayoutEffect(() => {
     const panes = [...document.querySelectorAll(PANES)].map((el) => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight, r: 22 }));
-    const right = document.querySelector('.nx-right') ? 300 : 0;
     const place = { w: size.w, h: size.h, left, right, top: TOP, bottom: BOTTOM }, key = JSON.stringify([place, panes]);
     if (key === placed.current) return;
     placed.current = key;
     wallRef.current?.setPlace(place, panes);
     setRailWidth(railRef.current?.offsetWidth ?? 0);
-  }, [size, left, long]);
+  }, [size, left, right, long]);
   const marks = useMemo(() => (railWidth ? rulerMarks(albums, sort, geometry, railWidth) : []), [albums, sort, geometry, railWidth]);
 
   const album = albums[pointed] ?? null;

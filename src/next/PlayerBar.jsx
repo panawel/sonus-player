@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { useDroppable } from '@dnd-kit/core';
 import { IconButton } from './ui/Button.jsx';
 import { SongSeek, Volume } from './ui/Lines.jsx';
 import { Thumb } from './SongRow.jsx';
@@ -15,6 +16,12 @@ export const Transport = memo(function Transport({ hasTrack, isPlaying, isShuffl
     <IconButton name="repeat" label={REPEAT[repeatMode]} on={repeatMode !== 'off'} data-repeat={repeatMode} onClick={on.repeat} />
   </>;
 });
+
+// Opens Up next, and takes songs dropped on it.
+export function UpNextButton({ on, onClick, onDrop }) {
+  const { setNodeRef, isOver } = useDroppable({ id: 'up-next-button', data: { onDrop } });
+  return <IconButton ref={setNodeRef} name="upnext" label="Up next" on={on} data-over={isOver || undefined} onClick={onClick} />;
+}
 
 // The player at the foot of every Library page.
 export default function PlayerBar({ song, duration, transport, volume, on, children }) {

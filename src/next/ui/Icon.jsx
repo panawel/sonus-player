@@ -11,6 +11,7 @@ const PATHS = {
   lyrics: <path fillRule="evenodd" d="M5.5 3.500h13a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5.300L9 21.200c-.7.6-1.7.1-1.7-.8v-2.900H5.500a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3zM7 8.200v3h2c0 1-.5 1.6-1.4 1.900l.5 1.200c1.7-.5 2.7-1.7 2.7-3.800V8.200zm6.3 0v3h2c0 1-.5 1.6-1.4 1.900l.5 1.200c1.7-.5 2.7-1.7 2.7-3.800V8.200z" />,
   songs: <><rect x="3" y="4" width="4.6" height="4.6" rx="1.3" /><rect x="3" y="10.5" width="4.6" height="4.6" rx="1.3" /><rect x="3" y="17" width="4.6" height="4.6" rx="1.3" /><path className="nx-line" d="M11.5 6.300H20M11.5 12.800H20M11.5 19.300H17" /></>,
   open: <path className="nx-line" d="M9 5.5 15.500 12 9 18.500" />,
+  upnext: <><rect x="3" y="4" width="18" height="8.4" rx="2.6" /><path className="nx-line" d="M4.3 16.2h15.4M4.3 20.5h9.4" /></>,
   more: <><circle cx="5" cy="12" r="2.3" /><circle cx="12" cy="12" r="2.3" /><circle cx="19" cy="12" r="2.3" /></>,
   search: <path d="M10.5 3a7.5 7.5 0 1 0 4.6 13.400l4.2 4.200a1.3 1.3 0 0 0 1.8-1.800l-4.2-4.200A7.5 7.5 0 0 0 10.5 3zm0 2.600a4.9 4.9 0 1 1 0 9.8 4.9 4.9 0 0 1 0-9.800z" />,
   plus: <path className="nx-line" d="M12 4.500v15M4.5 12h15" />,

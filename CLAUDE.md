@@ -68,7 +68,7 @@ Repeat the Gatekeeper instructions *inline* in the release notes. People arrive 
 
 ## Architecture
 
-**The new design** (`src/next/`, View > New Design) is being built beside the old one and replaces it in 2.0. `src/look.js` picks the look and loads only that one; `App.jsx` is the old shell. So far it is Now Playing and the Library's frame with its wall of covers and its Songs page. Its rules are in [The new design](docs/ARCHITECTURE.md#the-new-design-srcnext): read them before adding a screen.
+**The new design** (`src/next/`, View > New Design) is being built beside the old one and replaces it in 2.0. `src/look.js` picks the look and loads only that one; `App.jsx` is the old shell. So far it is Now Playing, Up next, and the Library's frame with its wall of covers and its Songs page. Its rules are in [The new design](docs/ARCHITECTURE.md#the-new-design-srcnext): read them before adding a screen.
 
 **Three layers, strict separation:**
 - `electron/main.js` — the main process. Owns `BrowserWindow` creation/lifecycle, all `ipcMain` handlers (file dialogs, metadata parsing, MP3/FLAC/WAV tag writes), and OS integration (`open-file` for double-click-to-open, Finder Services, `electron-window-state` for remembered window geometry). **There are no native context menus** — every menu in the app is rendered in the renderer.
