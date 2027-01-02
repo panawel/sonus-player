@@ -18,6 +18,7 @@ import { execFile } from 'child_process';
 import { installFinderServices } from './finderServices.mjs';
 import { readClipboardImage, writeClipboardImage } from './clipboardImage.mjs';
 import { expandToFiles } from './folderScan.mjs';
+import { createAddMusic } from './addMusic.mjs';
 import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
 import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, searchEverythingItem, applyMenuState } from './appMenu.mjs';
@@ -1281,21 +1282,35 @@ async function verifyLibraryInBackground(trackPaths) {
 // without a defaultPath always opens in Downloads instead of remembering.
 const addMusicFolderPath = () => path.join(app.getPath('userData'), 'add-music-folder.txt');
 
+// The files and folders picked, or none. `first`: where it opens the first time ever.
+async function askForMusic(first) {
+  const lastFolder = await fs.readFile(addMusicFolderPath(), 'utf8').catch(() => '') || first;
+  const result = await dialog.showOpenDialog({
+    ...(lastFolder && { defaultPath: lastFolder }),
+    properties: ['openFile', 'openDirectory', 'multiSelections'],
+    filters: [{ name: 'Audio Files', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac'] }]
+  });
+  if (result.canceled) return [];
+  if (result.filePaths.length > 0) {
+    fs.writeFile(addMusicFolderPath(), path.dirname(result.filePaths[0])).catch(() => {});
+  }
+  return result.filePaths;
+}
+
+// The new design: songs arrive in groups on 'add:songs' while the rest is read (addMusic.mjs).
+const addMusic = createAddMusic({
+  expand: expandToFiles,
+  isSong: (file) => SUPPORTED_EXTS.includes(path.extname(file).toLowerCase()),
+  parse: parseFilePaths,
+  send: (message) => sendToRenderer('add:songs', message),
+});
+ipcMain.handle('add:choose', async () => addMusic.add(await askForMusic(app.getPath('music'))));
+ipcMain.on('add:paths', (event, paths) => addMusic.add(paths));
+ipcMain.on('add:stop', () => addMusic.stop());
+
 ipcMain.handle('fs:readFiles', async () => {
   try {
-    const lastFolder = await fs.readFile(addMusicFolderPath(), 'utf8').catch(() => '');
-    const result = await dialog.showOpenDialog({
-      ...(lastFolder && { defaultPath: lastFolder }),
-      properties: ['openFile', 'openDirectory', 'multiSelections'],
-      filters: [{ name: 'Audio Files', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac'] }]
-    });
-
-    if (result.canceled) return [];
-    if (result.filePaths.length > 0) {
-      fs.writeFile(addMusicFolderPath(), path.dirname(result.filePaths[0])).catch(() => {});
-    }
-
-    const allFiles = await expandToFiles(result.filePaths);
+    const allFiles = await expandToFiles(await askForMusic());
     return await parseFilePaths(allFiles);
   } catch (err) {
     console.error('Error reading files:', err);
