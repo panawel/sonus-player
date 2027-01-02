@@ -6,7 +6,8 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import os from 'os';
-import { app, screen, powerMonitor } from 'electron';
+import fs from 'fs';
+import { app, contentTracing, screen, powerMonitor } from 'electron';
 
 const run = promisify(execFile);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,7 +30,7 @@ async function gpuPercent() {
 async function memoryMb() {
   const procs = app.getAppMetrics();
   const workingSet = round(procs.reduce((s, p) => s + p.memory.workingSetSize, 0) / 1024, 0);
-  if (process.platform !== 'darwin') return { footprint: null, workingSet };
+  if (process.platform !== 'darwin') return { footprint: null, workingSet, byProcess: Object.fromEntries(procs.map((p) => [p.type, round(p.memory.workingSetSize / 1024, 0)])) };
   const unit = { B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 };
   let footprint = 0;
   const byProcess = {}; // which part of the app holds it: the page (Tab), the GPU process, the main one
@@ -44,6 +45,62 @@ async function memoryMb() {
     } catch { return { footprint: null, workingSet }; }
   }
   return { footprint: round(footprint, 0), workingSet, byProcess };
+}
+
+// What holds it, in Chromium's own words (its memory-infra report), in MB, by process: the parts over
+// 1 MB, two names deep. The same memory can be named twice (the page's pictures are also the GPU's),
+// so compare a part with itself, before and after, and never add them up.
+async function memoryParts() {
+  await contentTracing.startRecording({ recording_mode: 'record-until-full', included_categories: ['disabled-by-default-memory-infra'], excluded_categories: ['*'],
+    memory_dump_config: { triggers: [{ mode: 'detailed', periodic_interval_ms: 2000, min_time_between_dumps_ms: 2000, type: 'periodic_interval' }] } });
+  await sleep(5000);
+  const file = await contentTracing.stopRecording();
+  const trace = fs.readFileSync(file);
+  fs.rmSync(file, { force: true });
+  // (Perfetto's own format: each field is its number and its value. Packet 73 is a memory report, its 3 a
+  // process, and there 1 is the pid, 2 a part: 2 its name, 4 its size)
+  function* fields(b) {
+    let p = 0;
+    const number = () => { let r = 0n; for (let s = 0n; ; s += 7n) { const c = b[p++]; r |= BigInt(c & 127) << s; if (c < 128) return r; } };
+    while (p < b.length) {
+      const key = Number(number()), kind = key & 7;
+      if (kind === 0) yield [key >> 3, number()];
+      else if (kind === 2) { const l = Number(number()); yield [key >> 3, b.subarray(p, p += l)]; }
+      else if (kind === 1 || kind === 5) yield [key >> 3, b.subarray(p, p += kind === 1 ? 8 : 4)];
+      else return;
+    }
+  }
+  const types = Object.fromEntries(app.getAppMetrics().map((p) => [p.pid, p.type]));
+  const out = {};
+  for (const [n, packet] of fields(trace)) if (n === 1) for (const [m, report] of fields(packet)) if (m === 73) for (const [k, proc] of fields(report)) if (k === 3) {
+    let pid = 0;
+    const sizes = {};
+    for (const [f, v] of fields(proc)) {
+      if (f === 1) pid = Number(v);
+      if (f !== 2) continue;
+      let name = '', size = 0;
+      for (const [i, x] of fields(v)) { if (i === 2) name = x.toString().replace(/0x[\da-f]+/gi, '#'); if (i === 4) size = Number(x) / 1048576; }
+      if (name.split('/').length <= 4 && !name.startsWith('global/')) sizes[name] = (sizes[name] ?? 0) + size;
+    }
+    const big = Object.entries(sizes).filter(([, s]) => s >= 1).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([name, s]) => [name, round(s, 0)]);
+    if (big.length) out[types[pid] ?? pid] = Object.fromEntries(big); // (the last report stands)
+  }
+  return out;
+}
+
+// The Mac's own account of one process, in MB: graphics memory goes by IOSurface and IOAccelerator there.
+async function kindsOfMemory() {
+  if (process.platform !== 'darwin') return null;
+  const out = {};
+  for (const p of app.getAppMetrics()) {
+    try {
+      const { stdout } = await run('/usr/bin/footprint', [String(p.pid)]);
+      const unit = { B: 1 / 1048576, KB: 1 / 1024, MB: 1, GB: 1024 };
+      const rows = [...stdout.matchAll(/^\s*([\d.]+) ([KMG]?B)\s+[\d.]+ [KMG]?B\s+[\d.]+ [KMG]?B\s+\d+\s+(.+)$/gm)].map(([, n, u, name]) => [name.trim(), round(n * unit[u], 1)]);
+      out[p.type] = rows.length ? Object.fromEntries(rows.filter(([, n]) => n >= 1).slice(0, 14)) : stdout.slice(0, 400);
+    } catch (err) { out[p.type] = String(err.message).slice(0, 200); }
+  }
+  return out;
 }
 
 export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow, smallPlayer }) {
@@ -264,6 +321,31 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       for (let k = 0; k < 10; k++) { await sleep(500); const g = await gpuPercent(); if (g !== null) gpu.push(g); }
       result.lyrics.push({ gpu: gpu.length ? round(gpu.reduce((s, v) => s + v, 0) / gpu.length) : null, ...(await memoryMb()) });
     }
+    print();
+    return;
+  }
+
+  // What holds the memory, page by page (measure-speed.mjs --memory).
+  if (mode === 'memory') {
+    app.focus({ steal: true });
+    result.memory = {};
+    const mb = (n) => round(n / 1048576, 0);
+    const only = process.argv.find((a) => a.startsWith('--perf-pages='))?.split('=')[1].split(',');
+    const note = async (name) => {
+      if (only && !only.includes(name)) return;
+      const main = process.memoryUsage(), page = await js('({ used: performance.memory.usedJSHeapSize, kept: performance.memory.totalJSHeapSize })');
+      result.memory[name] = { ...(await steadyMemoryMb()), picture: await js(`(({ width, height }) => width + 'x' + height)(document.querySelector('.nx-stage'))`),
+        mainScript: { used: mb(main.heapUsed), kept: mb(main.heapTotal), outside: mb(main.external), all: mb(main.rss) }, pageScript: { used: mb(page.used), kept: mb(page.kept) },
+        kinds: await kindsOfMemory(), parts: await memoryParts() };
+    };
+    const scrolled = `(() => { const el = document.querySelector('.nx-list'); el.scrollTop = 0; return window.__perf.frames(5000, () => { el.scrollTop += 60; }); })()`;
+    await play(true);
+    await view('library'); await note('songs');
+    await view('now_playing'); await note('now playing');
+    await view('wall'); await sleep(2000); await note('wall');
+    await view('albums'); await js(scrolled); await note('albums, scrolled');
+    await view('genre:rock'); await js(scrolled); await note('a genre, scrolled');
+    await view('now_playing'); await note('now playing again');
     print();
     return;
   }

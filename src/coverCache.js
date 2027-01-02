@@ -7,46 +7,50 @@
 
 export const COVER_CACHE_SIZE = 6;
 
+// A cover that an <img> will show is decoded first (a 3000px one takes 36 MB decoded). `{ show: false }`
+// asks only for the file's picture: the new design's moving picture decodes its own, smaller.
 export function createCoverCache({ load, decode, size = COVER_CACHE_SIZE }) {
-  const ready = new Map();     // filePath -> url (decoded), in LRU order
-  const inflight = new Map();  // filePath -> Promise<url|null>
+  const ready = new Map();     // filePath -> { url, decoded }, in LRU order
+  const inflight = new Map();  // filePath -> Promise<entry|null>, one for reading and one for decoding
 
-  const remember = (key, url) => {
+  const remember = (key, entry) => {
     ready.delete(key);
-    ready.set(key, url);
+    ready.set(key, entry);
     while (ready.size > size) ready.delete(ready.keys().next().value);
   };
+  const once = (name, work) => {
+    if (!inflight.has(name)) inflight.set(name, work().finally(() => inflight.delete(name)));
+    return inflight.get(name);
+  };
+  const read = (key) => (ready.has(key) ? Promise.resolve(ready.get(key)) : once(key, async () => {
+    try {
+      const url = (await load(key)) ?? null;
+      const entry = { url, decoded: !url };
+      remember(key, entry);
+      return entry;
+    } catch { return null; }
+  }));
 
-  return {
-    // The decoded cover if it is ready now (refreshes its place), else undefined.
-    peek(key) {
-      if (!ready.has(key)) return undefined;
-      const url = ready.get(key);
-      remember(key, url);
-      return url;
+  const cache = {
+    // The cover if it is ready now (refreshes its place), else undefined.
+    peek(key, { show = true } = {}) {
+      const entry = ready.get(key);
+      if (!entry || (show && !entry.decoded)) return undefined;
+      remember(key, entry);
+      return entry.url;
     },
-    // Resolves with the decoded cover (or null when the file has none). Concurrent calls share one load.
-    get(key) {
-      if (ready.has(key)) return Promise.resolve(this.peek(key));
-      if (inflight.has(key)) return inflight.get(key);
-      const p = (async () => {
-        try {
-          const url = await load(key);
-          if (url) await decode(url);
-          remember(key, url ?? null);
-          return url ?? null;
-        } catch {
-          return null;
-        } finally {
-          inflight.delete(key);
-        }
-      })();
-      inflight.set(key, p);
-      return p;
+    // Resolves with the cover (or null when the file has none). Concurrent calls share one load.
+    async get(key, { show = true } = {}) {
+      const entry = await read(key);
+      if (!entry) return null;
+      if (show && !entry.decoded) await once(`${key}\ndecode`, async () => { try { await decode(entry.url); } catch { /* shown as it comes */ } entry.decoded = true; });
+      if (ready.has(key)) remember(key, entry);
+      return entry.url;
     },
-    prefetch(keys) { for (const k of keys) if (k && !ready.has(k) && !inflight.has(k)) this.get(k); },
+    prefetch(keys, how) { for (const k of keys) if (k && !ready.has(k) && !inflight.has(k)) cache.get(k, how); },
     clear() { ready.clear(); },
   };
+  return cache;
 }
 
 // A cover is identified by its file AND its thumbnail URL, so a changed cover (Tag Editor) is re-read.

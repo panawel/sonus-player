@@ -8,6 +8,8 @@
 //
 //   node scripts/measure-speed.mjs [same] --new-design --lyrics   Now Playing alone, its timed lyrics moving
 //   node scripts/measure-speed.mjs [same] --new-design --looks   Now Playing in each look
+//   node scripts/measure-speed.mjs [same] --new-design --memory[=songs,wall] [--cover=big.jpg]   what holds the memory,
+//     page by page; every song then has that picture, as large as real ones are (the fixture's is 300px)
 //
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus
 // and leave the Mac alone while it runs (~2 min), on power: the GPU number includes every app. The
@@ -43,6 +45,8 @@ function makeLibrary() {
   // A line every two and a half seconds: the new design's lyrics light and glide while it measures.
   const timed = Array.from({ length: 40 }, (_, i) => `[${String(Math.floor(i * 2.5 / 60)).padStart(2, '0')}:${((i * 2.5) % 60).toFixed(2).padStart(5, '0')}]Line ${i + 1} of a made-up song for measuring`).join('\n');
   NodeID3.update({ unsynchronisedLyrics: { language: 'eng', text: timed } }, source);
+  const cover = args.find((a) => a.startsWith('--cover='))?.slice(8);
+  if (cover) NodeID3.update({ image: { mime: 'image/jpeg', type: { id: 3 }, description: '', imageBuffer: fs.readFileSync(cover) } }, source);
   const { mtimeMs } = fs.statSync(source);
   const genres = ['Rock', 'Jazz', 'Pop', 'Electronic', 'Classical', 'Soul', 'Folk', 'Metal'];
   const lyrics = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a made-up song for measuring`).join('\n');
@@ -77,7 +81,7 @@ function launch(mode) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-started=${Date.now()}`, ...(newDesign ? ['--look=new'] : []), ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
+    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-started=${Date.now()}`, ...(newDesign ? ['--look=new'] : []), ...args.filter((a) => a.startsWith('--memory=')).map((a) => a.replace('--memory=', '--perf-pages=')), ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -103,6 +107,9 @@ try {
   } else if (args.includes('--looks')) {
     const { idle, looks, paused } = await launch('looks');
     console.log(JSON.stringify({ idle, looks, paused }, null, 1));
+  } else if (args.some((a) => a.startsWith('--memory'))) {
+    await launch('launch');
+    console.log(JSON.stringify((await launch('memory')).memory, null, 1));
   } else if (args.includes('--lyrics')) {
     console.log(JSON.stringify((await launch('lyrics')).lyrics));
   } else {

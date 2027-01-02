@@ -234,7 +234,7 @@ export default function NextShell() {
     const t = setTimeout(() => {
       const q = playQueueRef.current, live = visiblePathsRef.current;
       const near = new Set([forcedNextQueueRef.current[0], ...(q ? [neighbour(q, live, path, 1, { wrap: true }), neighbour(q, live, path, -1)] : [])].filter(Boolean));
-      coverCache.prefetch(libraryRef.current.filter((s) => near.has(s.filePath) && s.thumb).map((s) => coverKey(s.filePath, s.thumb)));
+      coverCache.prefetch(libraryRef.current.filter((s) => near.has(s.filePath) && s.thumb).map((s) => coverKey(s.filePath, s.thumb)), { show: false });
     }, 1500);
     return () => clearTimeout(t);
   }, [path, visiblePathsRef, forcedNextQueueRef, libraryRef, playQueueRef]);

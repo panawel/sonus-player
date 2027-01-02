@@ -4929,6 +4929,17 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
       await sleep(1000);
       s = await execN(st);
       check(s.state === 'still' && s.frames === before, `paused, nothing is drawn (${s.state}, ${s.frames - before} frames in a second)`);
+      // Behind a page there is only soft light: a quarter of the pixels, until a cover shows again.
+      const wide = () => execN(`document.querySelector('.nx-stage').width`);
+      const whole = await wide();
+      await execN(`window.__sonusTest.setView('library'); 0`);
+      await waitFor(st, v => v.page !== 'now' && v.state === 'still', { timeout: 20000 });
+      const behind = await wide();
+      const back = await execN(`new Promise((done) => { const c = document.querySelector('.nx-stage'), out = [], until = performance.now() + 5000; let n = Number(c.dataset.frames); window.__sonusTest.setView('now_playing');
+        const look = () => { const f = Number(c.dataset.frames); if (document.querySelector('.nx').dataset.page === 'now' && f !== n) { n = f; out.push([c.width, c.dataset.state]); } if (out.length < 4 && performance.now() < until) requestAnimationFrame(look); else done(out); }; look(); })`);
+      check(behind === Math.ceil(whole / 2) && back.length === 4 && back.every(([w]) => w === whole), `behind a page the light is half as wide, and whole again from the cover's first frame (${whole}, ${behind}, ${back.map(([w]) => w)})`);
+      check(back.length === 4 && back.slice(1).every(([, state]) => state === 'moving'), `and the cover still glides in (${back.map(([, state]) => state)})`);
+      await waitFor(st, v => v.state === 'still', { timeout: 20000 });
       // The graphics card can lose everything (sleep, a driver's restart): the cover is read again.
       const light = async () => { const b = (await mainWindow.webContents.capturePage({ x: 420, y: 60, width: 200, height: 200 })).toBitmap(); let n = 0; for (let i = 0; i < b.length; i += 4) n += b[i] + b[i + 1] + b[i + 2]; return n / (b.length / 4) / 3; };
       const lit = await light();
