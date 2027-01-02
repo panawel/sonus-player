@@ -68,18 +68,18 @@ export default function SongPage({ title, by, facts = [], album, covers = [], fr
       <div>
         <h1 dir="auto" data-long={long} title={title}>{title}</h1>
         {by && <button className="nx-by" dir="auto" disabled={!by.onOpen} onClick={by.onOpen}>{by.name}</button>}
-        <p>{[...facts, songsIn(all.length), formatTotalDuration(seconds)].filter(Boolean).join(', ')}</p>
+        <p>{[...facts, ...(all.length ? [songsIn(all.length), formatTotalDuration(seconds)] : [])].filter(Boolean).join(', ')}</p>
       </div>
       <div className="nx-acts">
         <Button kind="main" disabled={!songs.length} onClick={() => on.play(songs)}>Play</Button>
         <Button disabled={!songs.length} onClick={() => on.shuffle(songs)}>Shuffle</Button>
-        <IconButton name="more" label="More" aria-haspopup="menu" onClick={(e) => on.more(e.currentTarget.getBoundingClientRect())} />
+        <IconButton name="more" label="More" aria-haspopup="menu" disabled={!all.length} onClick={(e) => on.more(e.currentTarget.getBoundingClientRect())} />
       </div>
     </div>
   );
   const songList = (top) => (
     <SongList {...listProps} label={title} songs={songs} columns={columns} numbers={!!album} owner={album?.artist} breaks={searching ? null : breaks} selection={selection} onPlay={on.playFrom} onMenu={on.menu} onHeart={on.heart} top={top}
-      onScroll={(y) => { listProps.onScroll(y); if (!album) settle(y); }} empty={<p className="nx-none">{searching ? `Nothing matches “${query.trim()}”` : empty}</p>} />
+      onScroll={(y) => { listProps.onScroll(y); if (!album) settle(y); }} empty={<p className="nx-none" role="status">{searching ? `Nothing matches “${query.trim()}”` : empty}</p>} />
   );
   return (
     <main className="nx-page nx-one" aria-label={title} data-of={album ? 'album' : 'list'} data-choosing={chosen.length > 1 || undefined} style={{ '--cover': `${cover}px`, '--left': `${Math.max(cover, 228)}px`, '--row': `${tall}px` }}>

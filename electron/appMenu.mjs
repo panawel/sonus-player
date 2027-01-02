@@ -24,6 +24,7 @@ export const MENU_COMMANDS = [
   'cycle-repeat',
   'toggle-favourite',
   'go-to-current',
+  'search-everything', // the new design's ⌘K
   'enter-chill',
   'exit-chill',
   'toggle-new-design', // View > New Design: the other look (src/player/PlayerHost.jsx)
@@ -55,6 +56,9 @@ export function fileMenuTemplate({ send, setWindowMode, enterChill }) {
     { role: 'close' },
   ];
 }
+
+// Edit > Search Everything, under Find (main.js).
+export const searchEverythingItem = ({ send }) => ({ id: 'edit-search-everything', label: 'Search Everything', accelerator: 'CommandOrControl+K', enabled: false, click: () => send('search-everything') });
 
 // The View menu: macOS's own items, and the switch between the two looks while the new one is built.
 export function viewMenuTemplate({ send }) {
@@ -104,6 +108,7 @@ export function applyMenuState(menu, state) {
   set('controls-previous', { enabled: hasTrack });
   set('controls-favourite', { enabled: hasTrack, label: state.isFavourite ? 'Remove from Favourites' : 'Add to Favourites' });
   set('controls-go-to-current', { enabled: hasTrack });
+  set('edit-search-everything', { enabled: state.look === 'new' });
   set('view-new-design', { checked: state.look === 'new' });
   // (the new design's own names and small player)
   set('file-mini', { label: state.look === 'new' ? 'Small Player' : 'Mini Mode' });
