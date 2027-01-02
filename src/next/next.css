@@ -114,20 +114,7 @@
 
 /* ── the words ────────────────────────────────────────────────────────────── */
 .nx-lyrics { position: absolute; top: 44px; bottom: 0; left: max(56%, calc(var(--nx-edge) + var(--nx-col) + 40px)); right: 0; }
-.nx-lyrics .lyrics-spot-scroll { padding: 22cqh 56px 46cqh 12px; mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 72%, transparent 96%); scrollbar-width: none; }
-.nx-lyrics .lyrics-spot-scroll::-webkit-scrollbar { display: none; }
-.nx-lyrics .lyrics-spot-head { display: none; }
-.nx-lyrics .lyrics-spot-body { max-width: none; margin: 0; text-align: start; }
-.nx-lyrics .lyrics-spot-verse { margin-bottom: 1.6em; }
-.nx-lyrics .lyrics-spot-line { font-size: clamp(24px, 2.7vw, 40px); line-height: 1.14; font-weight: 750; letter-spacing: -.022em; margin-bottom: .55em; text-wrap: pretty; transform-origin: 0 50%; opacity: .42; transform: scale(.95); text-shadow: none; }
-.nx-lyrics [dir=rtl] .lyrics-spot-line { transform-origin: 100% 50%; letter-spacing: -.01em; }
-.nx-lyrics .lyrics-spot-line[data-spot=near] { opacity: .68; }
-.nx-lyrics .lyrics-spot-line[data-spot=lit] { opacity: 1; transform: none; }
-/* (timed: a line is a button, and only the one being sung is lit; TimedLyrics.jsx moves the light) */
-.nx-lyrics [data-timed] .lyrics-spot-line { transition: none; }
-.nx-lyrics button.lyrics-spot-line { width: 100%; padding: 0; border: 0; background: none; font-family: inherit; text-align: start; cursor: pointer; }
-.nx-lyrics button.lyrics-spot-line[data-spot=dim]:hover { opacity: .68; }
-@media (prefers-reduced-motion: reduce) { .nx-lyrics [data-timed] .lyrics-spot-line { transform: none; } }
+.nx-lyrics .lyrics-spot-scroll { padding: 22cqh 56px 46cqh 12px; mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 72%, transparent 96%); }
 
 /* ── the Library: the sidebar, the page, the player bar ───────────────────── */
 .nx-side { position: absolute; left: var(--nx-gap); top: var(--nx-gap); bottom: var(--nx-gap); width: var(--nx-side); padding: 56px 12px 12px; display: flex; flex-direction: column; gap: 2px; }
