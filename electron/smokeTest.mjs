@@ -56,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'wall', 'small', 'upnext', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'wall', 'small', 'upnext', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -5298,7 +5298,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     }
     await execL(`document.querySelector('h1 .nx-drop').click(); 0`);
     const places = await waitFor(`[...document.querySelectorAll('.nx-menu button')].map(b => b.textContent).join(', ')`, v => !!v);
-    check(/^(Wall, )?Songs, Favourites, Add music…$/.test(places), `in a narrow window the page's name is the menu of places (${places})`);
+    check(/^(Wall, )?Songs, Albums, Artists, Genres, Favourites, Add music…$/.test(places), `in a narrow window the page's name is the menu of places (${places})`);
     await key('Escape');
     mainWindow.setContentSize(1200, 760);
     await sleep(300);
@@ -5319,6 +5319,175 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   } catch (err) {
     failures.push(`small error: ${err.stack || err}`);
     await smallPlayer.close();
+  }
+
+  // ── Albums, artists and genres in the new design: every cover and name opens its page, and the way
+  // back leads to the same spot. (The row of covers on an artist's page needs the graphics card.) ──
+  if (wants('pages')) try {
+    const execP = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+    const two = (n) => String(n).padStart(2, '0');
+    const N = 90; // 40 albums of two songs, then 10 single songs
+    const files = Array.from({ length: N }, (_, n) => path.join(app.getPath('userData'), `smoke-pg-${two(n)}.mp3`));
+    for (const f of files) await fs.copyFile(path.join(__dirname, '..', 'test-fixture.mp3'), f);
+    const one = (await parseFilePaths(files.slice(0, 1)))[0];
+    // (an album's second song comes first in the library; album 00 has two discs; every fourth artist is the same one)
+    const parsed = files.map((filePath, n) => {
+      const a = n >> 1, song = { ...one, filePath, title: `Song ${two(n)}`, thumb: n % 4 ? one.thumb : null, year: String(2000 + (a % 20)) };
+      return n < 80
+        ? { ...song, album: `Album ${two(a)}`, albumArtist: '', artist: a % 4 ? `Artist ${two(a)}` : 'The Fourths', genre: a % 2 ? 'Rock, Jazz' : 'Jazz', trackNumber: n % 2 ? '1' : '2', discNumber: a ? '' : n ? '2' : '1' }
+        : { ...song, album: '', albumArtist: '', artist: 'Loner', genre: '' };
+    });
+    mainWindow.setContentSize(1100, 700);
+    if (await execP(`window.__sonusTest.getSession().isShuffle`)) menuItem('controls-shuffle').click();
+    await execP(`localStorage.removeItem('sonus.next'); 0`);
+    if (!await execP(`!!document.querySelector('.nx')`)) menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v === 'new');
+    await execP(`window.__sonusTest.setLibrary(${JSON.stringify(parsed)}); window.__sonusTest.setView('albums'); 0`);
+    const st = `(() => { const a = document.querySelector('audio'), q = (s) => document.querySelector(s), all = (s) => [...document.querySelectorAll(s)];
+      return { page: q('.nx')?.dataset.page, top: Math.round(q('.nx-list')?.scrollTop ?? -1), tiles: all('.nx-album').length, first: q('.nx-album > b')?.textContent ?? null, count: q('.nx-count')?.textContent, query: q('.nx-field input')?.value,
+        names: all('.nx-big > b').map(b => b.textContent), head: q('.nx-what h1')?.textContent ?? null, facts: q('.nx-what p')?.textContent ?? null, rows: all('.nx-row .nx-name b').map(b => b.textContent.replace('Song ', '')), discs: all('.nx-disc').map(h => h.textContent),
+        chosen: q('.nx-album[aria-selected=true] > b')?.textContent ?? q('.nx-big[aria-selected=true] > b')?.textContent ?? null, room: q('.nx-wall-room')?.getAttribute('aria-label') ?? null, small: q('.nx-count b')?.textContent ?? null,
+        cur: a ? Number((a.src.match(/smoke-pg-(\\d\\d)/) || [])[1]) : null, lit: q('.nx-place[aria-current]')?.dataset.place, moving: document.getAnimations().some(x => x.playState === 'running') }; })()`;
+    const key = async (keyCode, modifiers = []) => { for (const type of ['keyDown', ...(keyCode.length === 1 && !modifiers.length ? ['char'] : []), 'keyUp']) mainWindow.webContents.sendInputEvent({ type, keyCode, modifiers }); await sleep(80); };
+    const mouse = (type, p) => mainWindow.webContents.sendInputEvent({ type, x: p.x, y: p.y, button: 'left', clickCount: 1 });
+    const click = async (sel) => {
+      const p = await execP(`(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null; })()`);
+      if (!p) throw new Error(`nothing to click: ${sel}`);
+      mouse('mouseMove', p); mouse('mouseDown', p); mouse('mouseUp', p); await sleep(80);
+    };
+    const settled = (ok) => (v) => ok(v) && !v.moving;
+
+    // the grid
+    let s = await waitFor(st, settled(v => v.page === 'albums' && v.tiles > 7));
+    check(s.page === 'albums' && s.count === '40' && s.first === 'Album 00' && s.tiles < 40, `Albums shows each album of two songs or more, and only the covers in sight exist (${s.count}, ${s.tiles} there, first ${s.first})`);
+    await execP(`document.querySelectorAll('.nx-switch button')[1].click(); 0`);
+    s = await waitFor(st, v => v.count === '10');
+    check(s.count === '10', `its switch shows the single songs instead (${s.count})`);
+    await execP(`document.querySelectorAll('.nx-switch button')[0].click(); 0`);
+    await waitFor(st, v => v.count === '40');
+    await execP(`document.querySelector('.nx-list').scrollTop = 620; 0`);
+    await waitFor(st, settled(v => v.top === 620 && v.tiles > 7));
+    await sleep(350);
+    const aim = await execP(`(() => { const top = document.querySelector('.nx-list').getBoundingClientRect().top; const e = [...document.querySelectorAll('.nx-album')].find(x => x.getBoundingClientRect().top > top + 10); return { id: e.id, name: e.querySelector('b').textContent }; })()`);
+    await click(`#${aim.id} .nx-cover`);
+    s = await waitFor(st, settled(v => v.page === 'album'));
+    const nth = Number(aim.name.slice(6));
+    check(s.page === 'album' && s.head === aim.name && s.rows.join() === `${two(nth * 2 + 1)},${two(nth * 2)}` && s.lit === 'albums', `a click on a cover opens the album, its songs in the record's order (${s.head}, ${s.rows})`);
+    await execP(`document.querySelector('[aria-label=Back]').click(); 0`);
+    s = await waitFor(st, settled(v => v.page === 'albums' && v.top === 620));
+    check(s.page === 'albums' && s.top === 620 && s.chosen === aim.name, `and back is the same spot, on the cover that was opened (${s.top}, ${s.chosen})`);
+
+    // keys: arrows over the grid, ⌘Return opens, Return plays and stays
+    await execP(`document.querySelector('.nx-list').focus(); 0`);
+    await key('Home'); await waitFor(st, v => v.top === 0 || v.top === 8);
+    await key('Right'); await key('Down');
+    const across = await execP(`[...document.querySelectorAll('.nx-album')].filter((e, _, all) => Math.abs(e.getBoundingClientRect().top - all[0].getBoundingClientRect().top) < 4).length`);
+    s = await waitFor(st, v => v.chosen === `Album ${two(across + 1)}`);
+    check(s.chosen === `Album ${two(across + 1)}`, `the arrows go from cover to cover (${s.chosen}, ${across} in a row)`);
+    await key('Home'); await key('Return');
+    s = await waitFor(st, v => v.cur === 0);
+    check(s.cur === 0 && s.page === 'albums', `Return plays the album and stays on the page (song ${s.cur}, ${s.page})`);
+    await execP(`document.querySelector('audio').pause(); 0`);
+    await key('Return', ['meta']);
+    s = await waitFor(st, settled(v => v.page === 'album'));
+    check(s.head === 'Album 00' && s.discs.join() === 'Disc 1,Disc 2', `⌘Return opens it; an album of two discs says where each starts (${s.head}: ${s.discs})`);
+
+    // from the album to its artist
+    await click('.nx-by');
+    s = await waitFor(st, settled(v => v.page === 'artist'));
+    check(s.page === 'artist' && s.head === 'The Fourths' && /^10 albums, 20 songs/.test(s.facts) && s.lit === 'artists', `the artist's name opens the artist (${s.head}: ${s.facts})`);
+    const drawn = await execP(`!!document.querySelector('[data-place=wall]')`);
+    if (drawn) {
+      check(s.room === 'Albums, 10', `with a row of its covers (${s.room})`);
+      const seen = await waitFor(`Number(document.querySelector('.nx-stage').dataset.covers || 0)`, v => v >= 6, { timeout: 20000 * SLOW });
+      check(seen >= 6, `which are on the graphics card (${seen})`);
+      await execP(`document.querySelector('.nx-wall-room').focus(); 0`);
+      await key('Home');
+      const at = await waitFor(`document.querySelector('#nx-wall-at')?.getAttribute('aria-label') ?? null`, v => !!v);
+      await key('Return', ['meta']);
+      s = await waitFor(st, settled(v => v.page === 'album'));
+      check(at.startsWith(s.head), `and each opens its album (${at}: ${s.head})`);
+      await key('[', ['meta']);
+      await waitFor(st, settled(v => v.page === 'artist'));
+    }
+    await execP(`document.querySelector('.nx-list').scrollTop = 460; 0`);
+    s = await waitFor(st, v => v.small === 'The Fourths');
+    check(s.small === 'The Fourths', `further down, the top says whose songs these are (${s.small})`);
+    await execP(`document.querySelector('.nx-list').focus(); 0`);
+    await key('End');
+    s = await waitFor(`(() => { const r = [...document.querySelectorAll('.nx-row')].at(-1).getBoundingClientRect(), b = document.querySelector('.nx-bar').getBoundingClientRect(); return { n: document.querySelector('.nx-row[aria-selected=true]')?.getAttribute('aria-posinset'), clear: r.bottom <= b.top }; })()`, v => v.n === '20' && v.clear);
+    check(s.n === '20' && s.clear, `End brings the last song up clear of the player (${JSON.stringify(s)})`);
+
+    // the names
+    await click('[data-place=artists]');
+    s = await waitFor(st, settled(v => v.page === 'artists' && v.names.length > 4));
+    check(s.count === '32' && s.names[0] === 'Artist 01', `Artists names each once, A to Z (${s.count}, first ${s.names[0]})`);
+    await execP(`document.querySelector('.nx-list').focus(); 0`);
+    for (const c of 'four') await key(c);
+    s = await waitFor(st, v => v.names.length === 1);
+    check(s.query === 'four' && s.names[0] === 'The Fourths', `typing finds one ("${s.query}", ${s.names})`);
+    await key('Return');
+    s = await waitFor(st, settled(v => v.page === 'artist'));
+    check(s.head === 'The Fourths', `and Return opens it (${s.head})`);
+    await key('[', ['meta']);
+    s = await waitFor(st, settled(v => v.page === 'artists'));
+    check(s.query === 'four' && s.names.length === 1, `back is the same search ("${s.query}", ${s.names.length})`);
+    await click('[data-place=genres]');
+    s = await waitFor(st, settled(v => v.page === 'genres' && v.names.length > 0));
+    check(s.names.join() === 'Jazz,Rock', `Genres has each genre of a song that names two (${s.names})`);
+    await click('.nx-big');
+    s = await waitFor(st, settled(v => v.page === 'genre'));
+    check(s.head === 'Jazz' && /^40 albums, 80 songs/.test(s.facts), `and its page (${s.head}: ${s.facts})`);
+
+    // a song's menu leads to them too, and a page whose album changed or went is no dead end
+    await execP(`window.__sonusTest.setView('library'); 0`);
+    await waitFor(st, settled(v => v.page === 'songs' && v.rows.length > 3));
+    await execP(`document.querySelector('.nx-row').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 500, clientY: 200 })); 0`);
+    await waitFor(`!!document.querySelector('.nx-menu')`, v => v);
+    await execP(`[...document.querySelectorAll('.nx-menu button')].find(x => x.textContent === 'Go to album')?.click(); 0`);
+    s = await waitFor(st, settled(v => v.page === 'album'));
+    check(s.head === 'Album 00', `a song's menu goes to its album (${s.head})`);
+    await execP(`window.__sonusTest.setLibrary(window.__sonusTest.getLibrary().map(t => t.album === 'Album 00' ? { ...t, album: 'Renamed' } : t)); 0`);
+    s = await waitFor(st, v => v.head === 'Renamed');
+    check(s.page === 'album' && s.head === 'Renamed', `an album renamed while it is open stays open (${s.head})`);
+    await execP(`window.__sonusTest.setLibrary(window.__sonusTest.getLibrary().filter(t => t.album !== 'Renamed')); 0`);
+    s = await waitFor(st, settled(v => v.page === 'albums'));
+    check(s.page === 'albums' && s.count === '39', `and once its songs are gone, Albums is there instead (${s.page}, ${s.count})`);
+
+    // On the Mac a drag area never gives the page the pointer: covers must not be one, the glass and the
+    // window's top must. (The last element at a point that says anything wins: document order.)
+    const region = `((x, y) => [...document.querySelectorAll('.nx, .nx *')].filter(e => { const r = e.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }).map(e => getComputedStyle(e).getPropertyValue('-webkit-app-region').trim()).filter(r => r === 'drag' || r === 'no-drag').at(-1) ?? 'drag')`;
+    for (const [view, free, held] of [
+      ['albums', [[500, 300]], [[150, 15], [600, 10]]],
+      ['artist:the fourths', [[500, 420], ...(drawn ? [[500, 170]] : [])], [[150, 15], [600, 10]]],
+      ...(drawn ? [['wall', [[500, 300], [900, 500]], [[150, 15], [600, 13]]]] : []),
+    ]) {
+      await execP(`window.__sonusTest.setView('${view}'); 0`);
+      await waitFor(st, settled(v => v.page === view.split(':')[0]));
+      const got = await execP(`({ free: ${JSON.stringify(free)}.map(p => ${region}(...p)), held: ${JSON.stringify(held)}.map(p => ${region}(...p)) })`);
+      check(got.free.every(r => r === 'no-drag') && got.held.every(r => r === 'drag'), `on ${view.split(':')[0]} the covers and songs take the pointer, and the top moves the window (${JSON.stringify(got)})`);
+    }
+
+    // nothing runs off the window, or onto something else, as it gets narrower or lower
+    const albumKey = `album:folder\nalbum 07\n${path.dirname(files[0])}`;
+    for (const [w, h] of [[1100, 500], [861, 640], [860, 640], [561, 640], [380, 640]]) for (const view of ['albums', 'artists', albumKey, 'artist:the fourths']) {
+      mainWindow.setContentSize(w, h);
+      await execP(`window.__sonusTest.setView(${JSON.stringify(view)}); 0`);
+      const kind = view.split(':')[0];
+      const there = await waitFor(`innerWidth === ${w} && document.querySelector('.nx').dataset.page === '${kind}' && !document.getAnimations().some(a => a.playState === 'running')`, v => v, { timeout: 2500 * SLOW });
+      const bad = await execP(`(() => { const all = [...document.querySelectorAll('.nx-page > header > *, .nx-what h1, .nx-by, .nx-acts button, .nx-hero, .nx-bar button')].filter(e => e.checkVisibility({ visibilityProperty: true })).map(e => [e.className || e.tagName, e.getBoundingClientRect()]).filter(([n, r]) => r.width && !/count/.test(n));
+        const out = all.filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5).map(([n]) => n);
+        for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) { const a = all[i][1], b = all[k][1]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4) out.push(all[i][0] + ' on ' + all[k][0]); } return out; })()`);
+      check(there && bad.length === 0, `${kind} at ${w}x${h}: everything is inside the window and off the rest (${there ? bad.join(', ') : 'it did not open'})`);
+    }
+    mainWindow.setContentSize(1200, 760);
+    await execP(`document.querySelector('audio')?.pause(); window.__sonusTest.setView('library'); window.__sonusTest.setLibrary([]); 0`);
+    menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v !== 'new');
+    for (const f of files) await fs.rm(f, { force: true });
+  } catch (err) {
+    failures.push('pages: ' + String(err?.stack || err));
   }
 
   // ── Up next, Sets and hearts in the new design: what plays follows every change, each can be

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '../ui/ui.css';
 import './small.css';
 import { useStage } from '../useStage.js';
@@ -17,8 +17,8 @@ const VOLUME_MS = 4000; // the volume line stays this long after it was last use
 const SEEK_STEP = 5, VOLUME_STEP = 0.05;
 const EMPTY = { track: null, isPlaying: false, duration: 0, volume: 1, isShuffle: false, repeatMode: 'off' };
 const params = new URLSearchParams(window.location.search);
-const size = params.get('small') || 'card';
 const glass = params.has('glass');
+const OPENED = { size: params.get('small') || 'card', look: params.get('look') || 'full' };
 const api = window.electronAPI;
 const send = (cmd, value) => api?.smallCommand?.(cmd, value);
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -26,11 +26,13 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 export default function SmallApp() {
   const [song, setSong] = useState(EMPTY);
   const [inside, setInside] = useState(false); // the pointer is over the window (main watches it)
+  const [shape, setShape] = useState(OPENED); // the size and the look, both chosen in the right-click menu
+  const { size, look } = shape;
   const beat = useRef(0);
   useEffect(() => {
     const take = {
       song: (s) => setSong({ ...EMPTY, ...s, heard: true }), time: (t) => playbackClock.report(t),
-      level: (l) => { beat.current = l; }, inside: (on) => setInside(!!on),
+      level: (l) => { beat.current = l; }, inside: (on) => setInside(!!on), shape: setShape,
     };
     const off = api?.onSmallTold?.((kind, value) => take[kind]?.(value));
     api?.getSmallTold?.().then((told) => { for (const [kind, value] of Object.entries(told)) take[kind]?.(value); }).catch(() => {});
@@ -42,15 +44,24 @@ export default function SmallApp() {
   // ── The picture ────────────────────────────────────────────────────────────
   const cardRef = useRef(null), canvasRef = useRef(null), textRef = useRef(null);
   const [box, setBox] = useState(null);
-  useEffect(() => { const c = cardRef.current; setBox({ w: c.clientWidth, h: c.clientHeight }); }, []);
+  useEffect(() => {
+    const c = cardRef.current, measure = () => setBox((b) => (b?.w === c.clientWidth && b.h === c.clientHeight ? b : { w: c.clientWidth, h: c.clientHeight }));
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(c);
+    return () => watch.disconnect();
+  }, []);
   // The window opens once its picture has the song's cover (or has none to wait for).
   const ready = () => requestAnimationFrame(() => requestAnimationFrame(() => api?.smallReady?.()));
   const { ok: drawn } = useStage({
     canvasRef, textRef, track, isPlaying, active: !!box, panel: null, page: false, size: useMemo(() => box ?? { w: 1, h: 1 }, [box]),
-    layout: smallLayout, level: () => beat.current, coverPx: COVER_PX, onCover: ready,
+    layout: useCallback((at) => smallLayout({ ...at, size, look }), [size, look]), level: () => beat.current, coverPx: COVER_PX, onCover: ready,
   });
   const nothingToDraw = !drawn || (song.heard && !track);
   useEffect(() => { if (nothingToDraw) ready(); }, [nothingToDraw]);
+  // (a new size: the window is out of sight until this page has drawn itself in it)
+  const fits = !!shape.w && box?.w === shape.w && box.h === shape.h;
+  useEffect(() => { if (fits) ready(); }, [fits, size]);
 
   // ── The volume takes the song's line for a few seconds ─────────────────────
   const [volumeOn, setVolumeOn] = useState(0); // a new number each time it is used
@@ -93,19 +104,19 @@ export default function SmallApp() {
   const title = track?.title || (track ? 'Unknown title' : 'Nothing playing');
   const percent = Math.round(volume * 100);
   return (
-    <main ref={cardRef} className="sm nx-ui" data-size={size} data-glass={glass || undefined} data-inside={inside || undefined} {...drag}
+    <main ref={cardRef} className="sm nx-ui" data-size={size} data-look={look} data-glass={glass || undefined} data-inside={inside || undefined} {...drag}
       // A pressed button doesn't keep the keyboard: Space right after it still plays and pauses.
       onMouseDown={(e) => { if (e.target.closest('button')) e.preventDefault(); }}
       onContextMenu={(e) => { e.preventDefault(); api?.smallMenu?.(); }}>
       <canvas ref={canvasRef} className="sm-stage" aria-hidden="true" />
       {!drawn && track?.thumb && <img className="sm-plain" src={track.thumb} alt="" draggable={false} />}
-      <div className="sm-lights">
+      {size !== 'compact' && <div className="sm-lights">
         <button aria-label="Hide the player" title="Hide the player" onClick={() => api?.smallWindow?.('hide')} />
         <button aria-label="Minimise" title="Minimise" onClick={() => api?.smallWindow?.('minimize')} />
         <button aria-label="Full window" title="Full window" onClick={() => api?.smallWindow?.('full')} />
-      </div>
+      </div>}
       <section className="sm-song" aria-label="Now playing">
-        <div ref={textRef} className="sm-words">
+        <div key={`${size} ${look}`} ref={textRef} className="sm-words" data-long={title.length > 34 ? 'l' : title.length > 16 ? 'm' : undefined}>
           <h1 dir="auto" title={title}>{title}</h1>
           <p dir="auto">{track ? track.artist || 'Unknown artist' : 'Pick a song in the full window'}</p>
         </div>

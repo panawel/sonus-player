@@ -8,7 +8,7 @@
 // shows it again. Closed is going back to the full window.
 import fs from 'fs';
 import { BrowserWindow, Menu, ipcMain, screen } from 'electron';
-import { SMALL_SIZES, smallBounds, smallVisible } from './windowModes.mjs';
+import { SMALL_SIZES, SMALL_LOOKS, smallBounds, smallResized, smallVisible } from './windowModes.mjs';
 import { smallMenuTemplate } from './smallMenu.mjs';
 import { createPointerTracker } from './pointerTracker.mjs';
 
@@ -16,28 +16,31 @@ const BACK = '#0b0c10'; // as .sm in src/next/small/small.css
 // A see-through window, for rounder corners than macOS gives. Measured on an M3 Pro (--small): this
 // small it costs the same as a solid one, unlike the big window (main.js, NEW_LOOK_BACK).
 const GLASS = true;
+const FADE_MS = 90;
 const SHOW_LATEST_MS = 1500; // a page that never says it is ready is shown anyway
 const isSize = (s) => Object.hasOwn(SMALL_SIZES, s);
 
 // getMain: the main window. load(win, query): loads the app's page. webPreferences: as every window's.
-// file(): where the size, the places and Keep on Top are kept. isQuitting(): the app is on its way out.
-export function createSmallPlayer({ getMain, load, webPreferences, throttling = true, file, isQuitting = () => false }) {
+// file(): where the size, its look, the places and Keep on Top are kept. toDock(): goes to the Dock
+// player. isQuitting(): the app is on its way out.
+export function createSmallPlayer({ getMain, load, webPreferences, throttling = true, file, toDock, isQuitting = () => false }) {
   let small = null, glass = GLASS, size = 'card';
   let told = {}; // the last of each kind, for a page that has just loaded
   let tracker = null;
   let showNow = null;
 
-  // ── What is remembered: { size, onTop, places: { [displayId]: { [size]: { x, y } } } } ──
+  // ── What is remembered: { size, looks: { [size] }, onTop, places: { [displayId]: { [size]: { x, y } } } } ──
   let kept = null;
   const keep = () => {
     if (kept) return kept;
     let raw = null;
     try { raw = JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { /* the first time, or unreadable: as new */ }
-    kept = { ...(raw && typeof raw === 'object' ? raw : {}), size: isSize(raw?.size) ? raw.size : 'card', onTop: raw?.onTop !== false, places: raw?.places && typeof raw.places === 'object' ? raw.places : {} };
+    kept = { ...(raw && typeof raw === 'object' ? raw : {}), size: isSize(raw?.size) ? raw.size : 'card', onTop: raw?.onTop !== false, looks: raw?.looks && typeof raw.looks === 'object' ? raw.looks : {}, places: raw?.places && typeof raw.places === 'object' ? raw.places : {} };
     return kept;
   };
   const save = (patch) => { kept = { ...keep(), ...patch }; fs.promises.writeFile(file(), JSON.stringify(kept)).catch(() => {}); };
 
+  const look = () => (SMALL_LOOKS[size].includes(keep().looks[size]) ? keep().looks[size] : 'full'); // (each size has its own)
   const alive = () => !!small && !small.isDestroyed();
   const tell = (kind, value) => { if (alive()) small.webContents.send('small:tell', kind, value); };
   const toPlayer = (cmd, value) => { const main = getMain(); if (main && !main.isDestroyed()) main.webContents.send('strip:command', { cmd, value }); };
@@ -65,6 +68,44 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     return true;
   };
   const setOnTop = (on) => { save({ onTop: on }); if (alive()) small.setAlwaysOnTop(on, 'floating'); };
+
+  const tellShape = () => { const [w, h] = SMALL_SIZES[size]; tell('shape', { size, look: look(), w, h }); };
+  const setLook = (id) => {
+    if (!alive() || !SMALL_LOOKS[size].includes(id)) return;
+    save({ looks: { ...keep().looks, [size]: id } });
+    tellShape();
+  };
+
+  // Another size: it fades out, changes while nothing of it shows, and comes back once its page has
+  // drawn the new one. (Animating the window's own size would draw every step of it.)
+  let fade = null, drawnAgain = null;
+  const fadeTo = (to) => new Promise((resolve) => {
+    clearInterval(fade);
+    const win = small, from = win.getOpacity(), t0 = Date.now();
+    fade = setInterval(() => {
+      const k = Math.min(1, (Date.now() - t0) / FADE_MS);
+      if (win.isDestroyed()) { clearInterval(fade); resolve(); return; }
+      win.setOpacity(from + (to - from) * k);
+      if (k === 1) { clearInterval(fade); resolve(); }
+    }, 16);
+  });
+  let sizing = Promise.resolve();
+  const setSize = (id) => (sizing = sizing.then(async () => {
+    const win = small;
+    if (!alive() || !isSize(id) || id === size) return;
+    const seen = win.isVisible();
+    if (seen) await fadeTo(0);
+    if (!alive() || small !== win) return;
+    const shows = smallVisible(win.getBounds(), glass), display = screen.getDisplayMatching(shows);
+    const places = keep().places;
+    size = id;
+    save({ size, places: { ...places, [display.id]: { ...places[display.id], [size]: smallResized(shows, size, display.workArea) } } });
+    place(display);
+    const drawn = new Promise((r) => { drawnAgain = r; setTimeout(r, 400); });
+    tellShape();
+    await drawn;
+    if (seen && alive() && small === win) await fadeTo(1);
+  }).catch(() => {}));
 
   // Back to the full window, which was only hidden: it draws first, and then takes this one's place.
   let closing = null; // (a second ask waits for the same one)
@@ -101,6 +142,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
       return;
     }
     size = isSize(wanted) ? wanted : keep().size;
+    if (size !== keep().size) save({ size });
     glass = see;
     const display = screen.getDisplayMatching(main.getBounds());
     const win = new BrowserWindow({
@@ -112,7 +154,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     });
     small = win;
     win.setAlwaysOnTop(keep().onTop, 'floating');
-    load(win, { small: size, ...(glass ? { glass: '1' } : {}) });
+    load(win, { small: size, look: look(), ...(glass ? { glass: '1' } : {}) });
     main.webContents.setBackgroundThrottling(false);
     main.webContents.send('small:open', true);
     // Shown when its page has the song and its cover ('small:ready'), never empty.
@@ -149,7 +191,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   ipcMain.handle('small:told', () => told);
   ipcMain.handle('small:is-open', () => !!small);
   ipcMain.on('small:show', (event) => { if (event.sender === getMain()?.webContents) open(); });
-  ipcMain.on('small:ready', (event) => { if (mine(event)) showNow?.(); });
+  ipcMain.on('small:ready', (event) => { if (mine(event)) { showNow?.(); drawnAgain?.(); } });
   ipcMain.on('small:command', (event, cmd, value) => { if (mine(event)) toPlayer(cmd, value); });
   ipcMain.on('small:window', (event, what) => {
     if (!mine(event)) return;
@@ -157,11 +199,13 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     else if (what === 'hide') hide();
     else if (what === 'minimize') small.minimize();
   });
-  const menu = () => Menu.buildFromTemplate(smallMenuTemplate({ song: told.song, onTop: keep().onTop, command: toPlayer, setOnTop, full: close, hide }));
+  const menu = () => Menu.buildFromTemplate(smallMenuTemplate({
+    size, look: look(), looks: SMALL_LOOKS[size], setSize, setLook, dock: toDock, song: told.song, onTop: keep().onTop, command: toPlayer, setOnTop, full: close, hide,
+  }));
   ipcMain.on('small:menu', (event) => { if (mine(event)) menu().popup({ window: small }); });
 
   return {
-    open, close, hide, reveal, settle, refit, setOnTop, menu,
+    open, close, hide, reveal, settle, refit, setOnTop, setSize, setLook, menu,
     window: () => small,
     isOpen: () => !!small,
     size: () => (small ? size : null), // for the session: what to open next time

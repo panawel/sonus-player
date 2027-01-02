@@ -2,14 +2,14 @@ import { useMemo } from 'react';
 import { summarizeTracks, formatTotalDuration } from '../trackUtils.js';
 import { useFavourites } from '../player/favourites.js';
 import { Button, IconButton } from './ui/Button.jsx';
-import Field from './ui/Field.jsx';
+import PageHeader from './PageHeader.jsx';
 import SongList, { Headings } from './SongList.jsx';
 import { columnsFor, sortLabel } from './songs.js';
 
 const count = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'song' : 'songs'}`;
 
 // Two or more chosen: what can be done with them, in the header's place.
-function Chosen({ songs, on }) {
+export function Chosen({ songs, on }) {
   const seconds = songs.reduce((s, t) => s + (Number(t.duration) || 0), 0);
   const favourites = useFavourites();
   const loved = songs.every((t) => favourites.has(t.filePath));
@@ -34,16 +34,10 @@ export default function SongsPage({ title, all, songs, query, onQuery, searchRef
   const toList = () => { selection.selectSingle(0); document.querySelector('.nx-list')?.focus({ preventScroll: true }); };
   return (
     <main className="nx-page nx-page-in" aria-label={title} data-choosing={chosen.length > 1 || undefined}>
-      <header>
-        <h1>{onPlaces ? <button className="nx-drop" aria-haspopup="menu" onClick={(e) => onPlaces(e.currentTarget.getBoundingClientRect())}>{title}</button> : title}</h1>
-        <span className="nx-count" role="status">{query.trim() ? `${songs.length.toLocaleString('en-US')} of ${count(all.length)}` : summarizeTracks(all)}</span>
+      <PageHeader title={title} count={query.trim() ? `${songs.length.toLocaleString('en-US')} of ${count(all.length)}` : summarizeTracks(all)} onPlaces={onPlaces} query={query} onQuery={onQuery} searchRef={searchRef}
+        onLeave={() => document.querySelector('.nx-list')?.focus({ preventScroll: true })} onDown={(play) => { if (!songs.length) return false; toList(); if (play) on.playFrom(songs[0]); return true; }}>
         <button className="nx-drop nx-drop--sort" aria-haspopup="menu" title="Sort" onClick={(e) => onSortMenu(e.currentTarget.getBoundingClientRect())}>{sortLabel(sort)}</button>
-        <Field search label="Search" value={query} onChange={onQuery} inputRef={searchRef} onLeave={() => document.querySelector('.nx-list')?.focus({ preventScroll: true })}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown' && songs.length) { e.preventDefault(); toList(); }
-            if (e.key === 'Enter' && songs.length && query.trim()) { e.preventDefault(); toList(); on.playFrom(songs[0]); }
-          }} />
-      </header>
+      </PageHeader>
       {chosen.length > 1 && <Chosen songs={chosen} on={on} />}
       {songs.length > 0 && <Headings sort={sort} onSort={onSort} columns={columns} />}
       <SongList {...listProps} label={title} songs={songs} columns={columns} selection={selection} onPlay={on.playFrom} onMenu={on.menu} onHeart={on.heart}

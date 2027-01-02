@@ -2,8 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { smallMenuTemplate } from './smallMenu.mjs';
 
 const make = (song, onTop = true) => {
-  const on = { command: vi.fn(), setOnTop: vi.fn(), full: vi.fn(), hide: vi.fn() };
-  const items = smallMenuTemplate({ song, onTop, ...on });
+  const on = { setSize: vi.fn(), setLook: vi.fn(), dock: vi.fn(), command: vi.fn(), setOnTop: vi.fn(), full: vi.fn(), hide: vi.fn() };
+  const items = smallMenuTemplate({ song, size: 'compact', look: 'vinyl', looks: ['full', 'vinyl'], onTop, ...on });
   return { on, item: (label) => items.find((i) => i.label === label) };
 };
 
@@ -14,6 +14,15 @@ describe('smallMenuTemplate', () => {
     expect(item('Repeat This Song').checked).toBe(true);
     expect(item('Remove from Favourites').enabled).toBe(true);
     expect(item('Keep on Top').checked).toBe(false);
+  });
+  it('offers every size and only the looks this size has, with the ones chosen ticked', () => {
+    const { on, item } = make({ track: {} });
+    expect(['Card', 'Square', 'Compact', 'Full Cover', 'Vinyl'].map((l) => item(l).checked)).toEqual([false, false, true, false, true]);
+    expect(item('Framed')).toBeUndefined();
+    item('Card').click(); item('Full Cover').click(); item('Dock').click();
+    expect(on.setSize).toHaveBeenCalledWith('card');
+    expect(on.setLook).toHaveBeenCalledWith('full');
+    expect(on.dock).toHaveBeenCalledTimes(1);
   });
   it('with nothing playing, what needs a song is off', () => {
     const { item } = make(undefined);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { modeBounds, NARROW_WIDTH, NARROW_HEIGHT, MINI_WIDTH, MINI_HEIGHT, smallBounds, smallVisible, SMALL_SIZES, SMALL_MARGIN, SMALL_GAP } from './windowModes.mjs';
+import { modeBounds, NARROW_WIDTH, NARROW_HEIGHT, MINI_WIDTH, MINI_HEIGHT, smallBounds, smallResized, smallVisible, SMALL_SIZES, SMALL_MARGIN, SMALL_GAP } from './windowModes.mjs';
 
 const wa = { x: 0, y: 25, width: 1440, height: 875 };
 const min = [380, 180];
@@ -164,5 +164,13 @@ describe('smallBounds', () => {
     const glass = smallBounds('card', area, { x: 1440, y: 25 }, true);
     expect(glass).toEqual({ x: 1440 - SMALL_MARGIN, y: 25 - SMALL_MARGIN, width: 304 + 2 * SMALL_MARGIN, height: 486 + 2 * SMALL_MARGIN });
     expect(smallVisible(glass, true)).toEqual({ x: 1440, y: 25, width: 304, height: 486 });
+  });
+});
+
+describe('smallResized', () => {
+  const area = { x: 0, y: 25, width: 1440, height: 800 };
+  it('keeps the corner nearest the edge of the screen', () => {
+    expect(smallResized({ x: 1112, y: 315, width: 304, height: 486 }, 'compact', area)).toEqual({ x: 1016, y: 645 });
+    expect(smallResized({ x: 24, y: 40, width: 304, height: 486 }, 'square', area)).toEqual({ x: 24, y: 40 });
   });
 });

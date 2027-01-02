@@ -65,7 +65,7 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
 
   // The cover: the song's own full-size one, as soon as it is read and decoded.
   const path = track?.filePath ?? null, thumb = track?.thumb ?? null, name = track ? `${track.title} ${track.artist}` : 'Sonus';
-  const lightOn = page === 'wall' ? light : null;
+  const lightOn = page ? light : null;
   useEffect(() => {
     if (!lightOn || stageRef.current?.cover === lightOn.id) return undefined;
     let on = true;

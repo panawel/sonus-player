@@ -8,12 +8,12 @@ const FLOATS = 10;
 // i: column, row, layer, light   k: colour before the cover is there, how much of the cover   j: pointed at, playing
 const VERT = `#version 300 es
 layout(location=0)in vec4 i;layout(location=1)in vec4 k;layout(location=2)in vec2 j;
-uniform vec2 R,C;uniform vec4 G;uniform vec3 V;out vec2 u;flat out float L,play;flat out vec4 K;out float sh,al;
+uniform vec2 R,C;uniform vec4 G;uniform vec3 V;uniform float D;out vec2 u;flat out float L,play;flat out vec4 K;out float sh,al;
 void main(){vec2 q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*1.05;u=q;float a=(i.x-V.x)*G.x,c=cos(a),n=sin(a);
  float s=G.y*(1.+${(GROW - 1).toFixed(2)}*j.x);vec3 P=vec3(n*G.z+c*q.x*s,(i.y-V.y)*G.y*2.24+q.y*s,c*G.z-n*q.x*s-46.*j.x);
  float e=clamp(V.z*2.2-.75*abs(a)-.13*abs(i.y)-.1*fract(i.x*.37+i.y*.61),0.,1.);e=1.-pow(1.-e,3.);P.y+=(1.-e)*120.;
  float z=(P.z+G.w)/(G.z+G.w);vec2 p=C+P.xy/z;gl_Position=abs(a)>${MAX_ANGLE}||z<.15||e<=0.?vec4(3,3,0,1):vec4(p.x/R.x*2.-1.,1.-p.y/R.y*2.,0,1);
- L=i.z;K=k;play=j.y;al=e;sh=i.w*mix(mix(.96,.26,smoothstep(.12,.95,abs(a))),1.1,j.x);}`;
+ L=i.z;K=k;play=j.y;al=e*D;sh=i.w*mix(mix(.96,.26,smoothstep(.12,.95,abs(a))),1.1,j.x);}`;
 const FRAG = `#version 300 es
 precision highp float;precision highp sampler2DArray;
 in vec2 u;flat in float L,play;flat in vec4 K;in float sh,al;out vec4 O;uniform sampler2DArray t;
@@ -66,12 +66,13 @@ export function createWall({ onPoint, onMove, calm = false, at = 0 }) {
   let albums = [], place = { w: 1, h: 1 }, g = wallLayout({ w: 1, h: 1, count: 0 }), panes = [], playing = null;
   let rot = at, to = at, rate = 12, lean = 0, leanTo = 0, entered = calm ? 1 : 0, glass = calm ? 1 : 0;
   let pointed = -1, byKeys = false, pointer = null, drag = null, near = new Map(), hidden = null;
+  let sunk = 0, seen = 1;
   let gl = null, covers = null, tiles, pane, buffer, vao, bare, small = null, data = new Float32Array(0);
   let wake = () => {}, closing = false, done = false;
 
   const point = (i, keys = false) => { byKeys = keys; if (i === pointed) return; pointed = i; if (i >= 0 && !near.has(i)) near.set(i, 0); onPoint(i); wake(); };
-  const look = () => { if (!pointer || drag?.moved || byKeys) return; point(pick(g, pointer.x, pointer.y, rot, lean)); };
-  const layout = () => { g = wallLayout({ ...place, count: albums.length }); if (place.w < 2 || !albums.length) return; rot = keepIn(g, rot); to = keepIn(g, to); lean = leanTo = Math.max(-g.lean, Math.min(g.lean, leanTo)); };
+  const look = () => { if (!pointer || drag?.moved || byKeys || sunk > 12) return; point(pick(g, pointer.x, pointer.y, rot, lean)); };
+  const layout = () => { g = wallLayout({ ...place, count: albums.length }); g.cy -= sunk; if (place.w < 2 || !albums.length) return; rot = keepIn(g, rot); to = keepIn(g, to); lean = leanTo = Math.max(-g.lean, Math.min(g.lean, leanTo)); };
   const go = (x, speed) => { to = x; rate = speed; if (calm) rot = to; wake(); };
 
   const release = () => {
@@ -132,6 +133,8 @@ export function createWall({ onPoint, onMove, calm = false, at = 0 }) {
       wake();
     },
     setPlace(next, nextPanes) { place = next; panes = nextPanes; layout(); wake(); },
+    /** The list in front comes up over the covers: they give way by `px` and fade to `part`. */
+    sink(px, part) { if (px === sunk && part === seen) return; g.cy += sunk - px; sunk = px; seen = part; if (px > 12 && pointed >= 0) point(-1); wake(); },
     setPlaying(id) { if (playing !== id) { playing = id; wake(); } },
     // the pointer, in css px of the window; null once it is off the wall
     setPointer(x, y) {
@@ -222,6 +225,7 @@ export function createWall({ onPoint, onMove, calm = false, at = 0 }) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * FLOATS), gl.DYNAMIC_DRAW);
       const drawTiles = () => {
+        if (seen <= 0) return;
         gl.bindVertexArray(vao);
         gl.useProgram(tiles.p);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, covers.tex);
@@ -230,6 +234,7 @@ export function createWall({ onPoint, onMove, calm = false, at = 0 }) {
         gl.uniform2f(tiles.u.C, g.cx, g.cy);
         gl.uniform4f(tiles.u.G, g.angle, g.half, g.radius, g.persp);
         gl.uniform3f(tiles.u.V, rot, lean, entered);
+        gl.uniform1f(tiles.u.D, seen);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
