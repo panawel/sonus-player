@@ -179,11 +179,10 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     return;
   }
 
-  // The small player, as it is and with what might hold it back taken away. Each is measured twice, in
-  // turns, so drift shows. (Solid against see-through was measured first: no difference.)
+  // The small player in each size, with the looks that draw the most. The Card is measured first and last,
+  // so drift shows. (Measured before: a solid window, and one never slowed down, cost the same.)
   if (mode === 'small') {
-    const free = { prefs: { backgroundThrottling: false } };
-    const rounds = [['asIs', {}], ['unthrottled', free], ['asIsAgain', {}], ['unthrottledAgain', free], ['solid', { glass: false }]];
+    const rounds = [['card', 'full'], ['card', 'vinyl'], ['square', 'framed'], ['compact', 'vinyl'], ['card', 'full']];
     // How promptly this page is woken, in ms: a run of display frames, a 26ms timer, and one frame asked
     // for after a rest. (The picture needs all three: stage.js.)
     const pace = `(async () => {
@@ -199,20 +198,21 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     mainWindow.show(); mainWindow.focus();
     await view('now_playing');
     await play(true);
-    result.bigWindow = { playing: await watch(), pace: await js(pace), memoryMb: await memoryMb() };
+    result.bigWindow = { playing: await watch(), pace: await js(pace), memoryMb: await steadyMemoryMb() };
     result.small = {};
-    for (const [name, options] of rounds) {
-      const win = await smallPlayer.open({ size: 'card', ...options });
+    for (const [i, [size, look]] of rounds.entries()) {
+      const win = await smallPlayer.open({ size });
+      smallPlayer.setLook(look);
       await play(true);
       await sleep(2000);
       const out = { shown: win.isVisible() && !mainWindow.isVisible(), playing: await watch(win), pace: await win.webContents.executeJavaScript(pace, true) };
-      if (name.startsWith('asIs')) {
-        out.memoryMb = await memoryMb();
+      if (size === 'card') {
+        out.memoryMb = await steadyMemoryMb();
         await play(false);
         await sleep(2000);
         out.paused = await watch(win);
       }
-      result.small[name] = out;
+      result.small[`${i + 1} ${size} ${look}`] = out;
       await smallPlayer.close();
       await sleep(1500);
     }

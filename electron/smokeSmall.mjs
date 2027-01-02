@@ -144,6 +144,47 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
     check(fps > 17 && fps <= 32, `while a song plays its picture is drawn about 30 times a second (${fps.toFixed(1)})`);
   }
 
+  // ── sizes and looks, from the right-click menu: one window, in the same corner, and the music goes on
+  const pick = (name) => smallPlayer.menu().items.find((i) => i.label === name)?.click();
+  const shape = `(() => { const sm = document.querySelector('.sm'), box = sm.getBoundingClientRect(), d = document.querySelector('.sm-stage').dataset;
+    const out = [...sm.querySelectorAll('h1, p, .nx-seek, button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom); }).length;
+    return { size: sm.dataset.size, look: sm.dataset.look, w: box.width, h: box.height, out, lights: !!sm.querySelector('.sm-lights'), turned: Number(d.turned), state: d.state }; })()`;
+  const inPlace = async (size, look, [w1, h1]) => {
+    const v1 = await until(() => inSmall(shape), (x) => x.size === size && x.look === look && x.w === w1 && x.h === h1 && small().getOpacity() === 1);
+    const b = small().getBounds(), only = shown();
+    check(v1.size === size && v1.look === look && v1.w === w1 && v1.h === h1 && !v1.out && v1.lights === (size !== 'compact') && small().getOpacity() === 1 && b.x === put.x && b.y === put.y && only.small && !only.main,
+      `${size}, ${look}: in its own size, all of it inside, and in the same corner (${JSON.stringify({ ...v1, x: b.x, y: b.y, opacity: small().getOpacity(), ...only })})`);
+  };
+  const s0 = await execM(st);
+  pick('Square');
+  await inPlace('square', 'full', [320, 320]);
+  for (const [name, id] of [['Half Cover', 'half'], ['Framed', 'framed'], ['Minimal', 'minimal'], ['Vinyl', 'vinyl']]) { pick(name); await inPlace('square', id, [320, 320]); }
+  if (drawn) {
+    await until(() => inSmall(shape), (x) => x.state === 'flowing');
+    const r0 = (await inSmall(shape)).turned;
+    const r1 = (await until(() => inSmall(shape), (x) => x.turned !== r0)).turned;
+    await key(' ');
+    await until(() => inSmall(shape), (x) => x.state === 'still');
+    const r2 = (await inSmall(shape)).turned;
+    await sleep(400);
+    const r3 = (await inSmall(shape)).turned;
+    check(r1 !== r0 && r3 === r2, `the record turns while the song plays, and only then (${r0}, ${r1}; paused ${r2}, ${r3})`);
+    await key(' ');
+    await waitFor(st, (x) => !x.paused);
+  }
+  pick('Compact');
+  await inPlace('compact', 'full', [400, 156]);
+  const looks = smallPlayer.menu().items.map((i) => i.label);
+  check(!looks.includes('Framed') && looks.includes('Vinyl') && looks.includes('Dock'), `Compact's menu has only its own looks (${looks.filter(Boolean).join(', ')})`);
+  pick('Square'); pick('Card'); pick('Square'); // (three at once: the last one counts)
+  await inPlace('square', 'vinyl', [320, 320]); // each size remembers its look
+  await smallPlayer.close(); await smallPlayer.open();
+  await inPlace('square', 'vinyl', [320, 320]); // and so does the player, when it opens again
+  pick('Card');
+  await inPlace('card', 'full', [304, 486]);
+  const s1 = await execM(st);
+  check(s1.same && s1.stops - s0.stops <= 1 && !s1.paused, `and the music went on through all of it (${s0.stops} stops before, ${s1.stops} after, one is the pause above)`);
+
   // ── hidden is not closed: its own red button, then Cmd+W (on a Mac, what the menu really sends)
   await inSmall(`document.querySelector('[aria-label="Hide the player"]').click()`);
   w = await until(shown, (x) => !x.small);
