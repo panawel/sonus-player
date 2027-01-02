@@ -203,6 +203,21 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     return;
   }
 
+  // Now Playing alone for half a minute, with the timed lyrics moving: does memory grow, and where.
+  if (mode === 'lyrics') {
+    app.focus({ steal: true });
+    await view('now_playing');
+    await play(true);
+    result.lyrics = [];
+    for (let i = 0; i < 5; i++) {
+      const gpu = [];
+      for (let k = 0; k < 10; k++) { await sleep(500); const g = await gpuPercent(); if (g !== null) gpu.push(g); }
+      result.lyrics.push({ gpu: gpu.length ? round(gpu.reduce((s, v) => s + v, 0) / gpu.length) : null, ...(await memoryMb()) });
+    }
+    print();
+    return;
+  }
+
   const states = {};
   app.focus({ steal: true });
   mainWindow.hide(); await sleep(1500);

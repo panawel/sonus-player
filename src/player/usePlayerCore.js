@@ -888,7 +888,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       if (audioRef.current) {
         suppressNextAutoplayRef.current = false;
         audioRef.current.currentTime = 0;
-        audioRef.current.play();
+        audioRef.current.play().catch(() => {});
       }
       return;
     }
@@ -990,7 +990,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     } else {
       suppressNextAutoplayRef.current = false; // a deliberate play (see the ref)
       if (audioRef.current.error) retryCurrentRef.current();
-      else audioRef.current.play();
+      else audioRef.current.play().catch(() => { /* a new song took over, or onError takes it from here */ });
     }
   }, [currentTrack, library, startList, isPlaying, playTrack, takeNext]);
   togglePlayRef.current = togglePlay;
@@ -1010,9 +1010,11 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     }
   }, [togglePlay, playPrev, playNext]);
 
+  // The playing song's file is being opened again after a save: its time is 0 for a moment, not really.
+  const reloadingRef = useRef(false);
   const handleTimeUpdate = () => {
     const audio = audioRef.current;
-    if (!audio) return;
+    if (!audio || reloadingRef.current) return;
     playbackClock.report(audio.currentTime);
     // Play counting: one count per listen-through, at the 50% mark. Re-arms
     // below 25% so repeat-one loops and deliberate restarts count again.
@@ -1034,6 +1036,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   };
 
   const handleLoadedMetadata = () => {
+    reloadingRef.current = false;
     if (audioRef.current) {
       setDuration(audioRef.current.duration);
       if (pendingResumeTimeRef.current > 0) {
@@ -1098,6 +1101,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       };
       audio.addEventListener('loadedmetadata', onLoaded);
       if (!wasPlaying) suppressNextAutoplayRef.current = true;
+      reloadingRef.current = true;
       audio.load();
     });
     return unsub;
