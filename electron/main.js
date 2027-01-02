@@ -1077,7 +1077,8 @@ async function ensureFinderServicesInstalled() {
 }
 
 app.whenReady().then(async () => {
-  if (!app.isPackaged && process.platform === 'darwin') {
+  // (not while measuring: the built app has no such picture in its own memory)
+  if (!app.isPackaged && !PERF && process.platform === 'darwin') {
     app.dock.setIcon(path.join(__dirname, '../build/icon.png'));
   }
 

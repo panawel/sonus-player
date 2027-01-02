@@ -9,7 +9,8 @@
 //   node scripts/measure-speed.mjs [same] --new-design --lyrics   Now Playing alone, its timed lyrics moving
 //   node scripts/measure-speed.mjs [same] --new-design --looks   Now Playing in each look
 //   node scripts/measure-speed.mjs [same] --new-design --memory[=songs,wall] [--cover=big.jpg]   what holds the memory,
-//     page by page; every song then has that picture, as large as real ones are (the fixture's is 300px)
+//     page by page (and --parts: in Chromium's words too, which makes the pages after the first read high); every song then has that picture, as large as real ones are (the fixture's is 300px)
+//   node scripts/measure-speed.mjs [same] --new-design --without[=picture,page]   memory without one thing at a time
 //
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus
 // and leave the Mac alone while it runs (~2 min), on power: the GPU number includes every app. The
@@ -77,11 +78,11 @@ function makeLibrary() {
   write('session.json', { view: 'library', currentTrackPath: list[0], repeatMode: 'one' });
 }
 
-function launch(mode) {
+function launch(mode, more = []) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-started=${Date.now()}`, ...(newDesign ? ['--look=new'] : []), ...args.filter((a) => a.startsWith('--memory=')).map((a) => a.replace('--memory=', '--perf-pages=')), ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
+    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-started=${Date.now()}`, ...(newDesign ? ['--look=new'] : []), ...(args.includes('--parts') ? ['--perf-parts'] : []), ...more, ...args.filter((a) => a.startsWith('--memory=')).map((a) => a.replace('--memory=', '--perf-pages=')), ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -110,6 +111,13 @@ try {
   } else if (args.some((a) => a.startsWith('--memory'))) {
     await launch('launch');
     console.log(JSON.stringify((await launch('memory')).memory, null, 1));
+  } else if (args.some((a) => a.startsWith('--without'))) {
+    await launch('launch');
+    const chosen = args.find((a) => a.startsWith('--without='))?.slice(10).split(',');
+    for (const name of chosen ?? ['nothing', 'picture', 'beat', 'covers', 'blur', 'page', 'nothing']) {
+      const { songs: inSongs, nowPlaying, blank, drawn } = await launch('without', [`--perf-without=${name}`]);
+      console.log(name, JSON.stringify(blank ? { blank } : { songs: inSongs, nowPlaying, drawn }));
+    }
   } else if (args.includes('--lyrics')) {
     console.log(JSON.stringify((await launch('lyrics')).lyrics));
   } else {

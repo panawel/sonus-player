@@ -49,7 +49,8 @@ async function memoryMb() {
 
 // What holds it, in Chromium's own words (its memory-infra report), in MB, by process: the parts over
 // 1 MB, two names deep. The same memory can be named twice (the page's pictures are also the GPU's),
-// so compare a part with itself, before and after, and never add them up.
+// so compare a part with itself, before and after, and never add them up. Asking costs memory itself, in
+// every process, and that stays: what is measured after it reads 100 MB and more too high.
 async function memoryParts() {
   await contentTracing.startRecording({ recording_mode: 'record-until-full', included_categories: ['disabled-by-default-memory-infra'], excluded_categories: ['*'],
     memory_dump_config: { triggers: [{ mode: 'detailed', periodic_interval_ms: 2000, min_time_between_dumps_ms: 2000, type: 'periodic_interval' }] } });
@@ -336,7 +337,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       const main = process.memoryUsage(), page = await js('({ used: performance.memory.usedJSHeapSize, kept: performance.memory.totalJSHeapSize })');
       result.memory[name] = { ...(await steadyMemoryMb()), picture: await js(`(({ width, height }) => width + 'x' + height)(document.querySelector('.nx-stage'))`),
         mainScript: { used: mb(main.heapUsed), kept: mb(main.heapTotal), outside: mb(main.external), all: mb(main.rss) }, pageScript: { used: mb(page.used), kept: mb(page.kept) },
-        kinds: await kindsOfMemory(), parts: await memoryParts() };
+        kinds: await kindsOfMemory(), ...(process.argv.includes('--perf-parts') ? { parts: await memoryParts() } : null) };
     };
     const scrolled = `(() => { const el = document.querySelector('.nx-list'); el.scrollTop = 0; return window.__perf.frames(5000, () => { el.scrollTop += 60; }); })()`;
     await play(true);
@@ -346,6 +347,37 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await view('albums'); await js(scrolled); await note('albums, scrolled');
     await view('genre:rock'); await js(scrolled); await note('a genre, scrolled');
     await view('now_playing'); await note('now playing again');
+    print();
+    return;
+  }
+
+  // The same two pages in an app that never had one of its things (`--perf-without=`): a launch of its own
+  // for each, since the graphics process does not give everything back.
+  if (mode === 'without') {
+    const name = process.argv.find((a) => a.startsWith('--perf-without='))?.split('=')[1];
+    const style = (css) => `addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.append(s); });`;
+    const before = {
+      nothing: '',
+      picture: `{ const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...a) { return kind === 'webgl2' ? null : real.call(this, kind, ...a); }; }`,
+      beat: 'delete HTMLMediaElement.prototype.captureStream;',
+      covers: style('img { display: none !important; }'),
+      blur: style('* { backdrop-filter: none !important; filter: none !important; }'),
+    };
+    app.focus({ steal: true });
+    const short = async () => { const all = []; for (let i = 0; i < 5; i++) { await sleep(2000); all.push(await memoryMb()); } all.sort((a, b) => (a.footprint ?? a.workingSet) - (b.footprint ?? b.workingSet)); return all[2]; };
+    if (name === 'page') { await mainWindow.loadURL('about:blank'); result.blank = await short(); print(); return; }
+    const { debugger: dbg } = mainWindow.webContents;
+    dbg.attach();
+    await dbg.sendCommand('Page.enable');
+    await dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: before[name] });
+    await new Promise((res) => { mainWindow.webContents.once('did-finish-load', res); mainWindow.webContents.reload(); });
+    await js(`new Promise((res) => { const look = () => (window.__sonusTest?.getLibrary().length && document.querySelector('audio') ? res(0) : setTimeout(look, 50)); look(); })`);
+    dbg.detach();
+    await sleep(3000);
+    await play(true);
+    await view('library'); result.songs = await short();
+    await view('now_playing'); result.nowPlaying = await short();
+    result.drawn = await js('Number(document.querySelector(".nx-stage")?.dataset.frames ?? 0)'); // (0 without the picture)
     print();
     return;
   }
