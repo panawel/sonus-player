@@ -27,6 +27,9 @@
 .nx-stack > .nx-stack-none { left: 0; bottom: 0; width: var(--stack); filter: none; display: grid; place-items: center; color: rgba(255, 255, 255, .55); }
 .nx-stack-none .nx-icon { width: 30%; height: 30%; }
 /* (the name is a button, and a line of text while it is changed: the same letters in the same place) */
+/* (room for the tails of letters like y: both boxes cut off what is outside them) */
+.nx-one[data-stack] .nx-what h1 { padding-bottom: .16em; margin-bottom: -.1em; }
+.nx-what h1 .nx-rename { padding-bottom: .14em !important; margin-bottom: -.14em; }
 .nx-what h1 .nx-rename { display: block; width: 100%; font: inherit; letter-spacing: inherit; text-align: left; border-radius: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-what h1 button.nx-rename { width: auto; max-width: 100%; }
 .nx-what h1 input.nx-rename { background: none; border: 0; outline: 0 !important; padding: 0; user-select: text; text-overflow: clip; box-shadow: inset 0 -3px 0 rgba(255, 255, 255, .6) !important; border-radius: 0; text-align: start; }
