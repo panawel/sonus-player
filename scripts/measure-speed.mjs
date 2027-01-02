@@ -11,6 +11,7 @@
 //   node scripts/measure-speed.mjs [same] --new-design --memory[=songs,wall] [--cover=big.jpg]   what holds the memory,
 //     page by page (and --parts: in Chromium's words too, which makes the pages after the first read high); every song then has that picture, as large as real ones are (the fixture's is 300px)
 //   node scripts/measure-speed.mjs [same] --new-design --without[=picture,page]   memory without one thing at a time
+//   node scripts/measure-speed.mjs [same] --new-design --floor   what any drawing at all costs, on bare pages (~3 min)
 //   node scripts/measure-speed.mjs [same] --new-design --surfaces   every surface the graphics process holds (~1 min, macOS)
 //   node scripts/measure-speed.mjs [same] --new-design --peel   one thing changed at a time while it runs, [all, GPU] MB in three rounds (~4 min)
 //
@@ -113,6 +114,9 @@ try {
   } else if (args.some((a) => a.startsWith('--memory'))) {
     await launch('launch');
     console.log(JSON.stringify((await launch('memory')).memory, null, 1));
+  } else if (args.includes('--floor')) {
+    await launch('launch');
+    for (const more of [[], ['--disable-skia-graphite']]) console.log(more[0] ?? 'as it is', JSON.stringify((await launch('floor', more)).floor));
   } else if (args.includes('--surfaces')) {
     await launch('launch');
     console.log(JSON.stringify((await launch('surfaces')).surfaces, null, 1));

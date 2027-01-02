@@ -371,6 +371,24 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     return;
   }
 
+  // What macOS gives the graphics process whenever anything at all is drawn: the real pages, then bare pages with
+  // next to nothing on them (measure-speed.mjs --floor; once more with Chromium's older drawing engine).
+  if (mode === 'floor') {
+    app.focus({ steal: true });
+    const out = result.floor = { engine: app.getGPUFeatureStatus() };
+    const read = async (name) => { await sleep(4000); const all = []; for (let i = 0; i < 5; i++) { await sleep(1000); all.push(await memoryMb()); } const g = (m) => m.byProcess?.GPU ?? 0; all.sort((x, y) => g(x) - g(y));
+      out[name] = { all: all[2].footprint ?? all[2].workingSet, gpu: g(all[2]), kinds: (await kindsOfMemory())?.GPU }; };
+    out.webgl = await js(`new Promise((done) => { const c = document.createElement('canvas'); c.addEventListener('webglcontextcreationerror', (e) => done('no: ' + e.statusMessage)); const g = c.getContext('webgl2'); if (g) done('yes: ' + g.getParameter(g.VERSION)); setTimeout(() => done('no answer'), 1000); })`);
+    await play(true);
+    for (const page of ['library', 'now_playing']) { await view(page); const n = await js('window.__perf.drawn()'); await read(page); out[page].drawn = await js('window.__perf.drawn()') - n; }
+    const line = `<p id="t">0:00</p><script>let n = 0; setInterval(() => { t.textContent = '0:' + n++; }, 250)</scr` + `ipt>`;
+    const light = (w, h) => `<canvas id="c" width="${w}" height="${h}" style="width:100vw;height:100vh;position:absolute;inset:0;z-index:-1"></canvas><script>const g = c.getContext('webgl2'); let k = 0; setInterval(() => requestAnimationFrame(() => { k += .01; g?.clearColor(.2 + .1 * Math.sin(k), .1, .2, 1); g?.clear(g.COLOR_BUFFER_BIT); }), 33)</scr` + `ipt>`;
+    const bare = { still: '<p>0:00</p>', line, light: light(1000, 700), lightWhole: light(2000, 1400), lineAndLight: line + light(1000, 700) };
+    for (const [name, html] of Object.entries(bare)) { await mainWindow.loadURL('data:text/html,' + encodeURIComponent(`<body style="margin:0;background:#123;color:#fff">${html}`)); await read(name); }
+    print();
+    return;
+  }
+
   // What the graphics process holds, one by one, while a song plays and once it is paused (measure-speed.mjs --surfaces).
   if (mode === 'surfaces') {
     app.focus({ steal: true });
