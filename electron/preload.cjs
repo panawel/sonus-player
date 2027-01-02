@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // the file:// URL manually, percent-encoding each path segment.
   getAudioSrc: (filePath) => 'file://' + filePath.split('/').map(encodeURIComponent).join('/'),
   writeTag: (filePath, tags) => ipcRenderer.invoke('fs:writeTag', filePath, tags),
+  readTimedLyrics: (filePath) => ipcRenderer.invoke('lyrics:read', filePath),
   readArtwork: (filePath) => ipcRenderer.invoke('fs:readArtwork', filePath),
   revealInFolder: (filePath) => ipcRenderer.invoke('fs:revealInFolder', filePath),
   checkPaths: (paths) => ipcRenderer.invoke('fs:checkPaths', paths),
