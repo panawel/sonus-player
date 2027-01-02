@@ -20,10 +20,13 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-
 // T    the flow's own time           mixv   0 = cover a, 1 = cover b
 // focus 1 = the cover is an object   bell   0..1..0 through a song change: the cover lets go
 // quiet: from y, to y (0..1 of the height), amount; w = where the calm side starts (0..1 of the width)
+// obj: the cover as an object (a framed one, or the label of a record): centre x, y, half its side, how
+//      much of it shows; disc: 0 = framed, 1 = a record, and how far that has turned
+// deep: how much of the picture is the cover's one colour instead, and how light that colour is
 // la, lb: how many mip levels each cover has above or below a 1024px one
 const FRAG = `#version 300 es
 precision highp float;out vec4 O;
-uniform vec2 R,W;uniform float T,D,mixv,focus,en,bell,la,lb;uniform vec3 A,key;uniform vec4 quiet;uniform sampler2D a,b;
+uniform vec2 R,W;uniform float T,D,mixv,focus,en,bell,la,lb;uniform vec3 A,key;uniform vec4 quiet,obj;uniform vec2 disc,deep;uniform sampler2D a,b;
 float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}
 vec4 cub(float v){vec4 n=vec4(1,2,3,4)-v,s=n*n*n;float x=s.x,y=s.y-4.*s.x,z=s.z-4.*s.y+6.*s.x;return vec4(x,y,z,6.-x-y-z)/6.;}
@@ -38,6 +41,18 @@ vec3 melt(sampler2D t,vec2 q,float sd,vec2 fl,float lv){
  float l=max(mix(6.3,smoothstep(-.16,.55,sd)*6.1,focus),bell*6.);float k=clamp(l/.6,0.,1.);l=max(l+lv,0.);
  if(k<=0.)return texture(t,uv,-.4).rgb;
  vec3 s=soft(t,uv,l);return k<1.?mix(texture(t,uv,-.4).rgb,s,k):s;}
+float box(vec2 p,float h,float r){vec2 q=abs(p)-h+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
+vec3 art(vec2 uv,float l){vec3 x=textureLod(a,uv,max(l+la,0.)).rgb;return mixv<=0.?x:mix(x,textureLod(b,uv,max(l+lb,0.)).rgb,smoothstep(0.,1.,mixv));}
+vec3 thing(vec3 c,vec2 q,vec3 kv){float h=obj.z,e=.35+.5/D,al=obj.w*disc.x;
+ if(al>.002){float rd=length(q);c*=1.-.5*al*exp(-max(length(q-vec2(0,h*.10))-h,0.)/(h*.13+6.))*step(h,rd);float m=smoothstep(e,-e,rd-h);
+  if(m>0.){float an=atan(q.y,q.x),gv=.5+.5*sin(rd*min(2.1,D)),tr=smoothstep(.4,.6,ns(vec2(rd*16./h,3.)));vec3 v=vec3(.018+.020*gv*tr);
+   float sp=pow(abs(cos(an-.9)),26.)+.6*pow(abs(cos(an+1.1)),40.);v+=sp*(.20+.14*gv)*mix(vec3(1),key*1.8+.25,.6);
+   float lr=h*.6,cs=cos(disc.y),sn=sin(disc.y);vec3 k=art(mat2(cs,-sn,sn,cs)*q/lr*.5+.5,9.6-log2(2.*lr*D));
+   v=mix(v,k*(.92+.14*sp),smoothstep(e,-e,rd-lr));v=mix(v,vec3(.015),smoothstep(e,-e,rd-h*.035));v+=.25*smoothstep(1.6,.3,abs(rd-h+1.));c=mix(c,v,m*al);}}
+ al=obj.w*(1.-disc.x);
+ if(al>.002){float r=max(8.,min(h*.11,22.)),d=box(q,h,r);c*=1.-.55*al*exp(-max(box(q-vec2(0,h*.07),h,r),0.)/(h*.13+6.))*step(0.,d);float m=smoothstep(e,-e,d);
+  if(m>0.){vec3 k=art(q/h*.5+.5,9.6-log2(2.*h*D));k+=smoothstep(-1.5,-.4,d)*(.10+.30*max(-q.y/h,0.));c=mix(c,k,m*al);}}
+ return c;}
 void main(){vec2 p=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y)/D;
  vec2 q=(p-A.xy)/A.z;vec2 o=abs(q)-1.;float sd=length(max(o,0.))+min(max(o.x,o.y),0.);
  vec2 s=q*.62;float t=T*.10;vec2 f1=vec2(ns(s*1.5+vec2(t,3.)),ns(s*1.5+vec2(7.,-t)))-.5;vec2 f=vec2(ns(s*1.9+f1*2.4+t*.7),ns(s*1.9+f1*2.4+vec2(5.2,1.3)-t*.6))-.5;f*=1.5+.35*en;
@@ -52,9 +67,15 @@ void main(){vec2 p=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y)/D;
  float qz=smoothstep(quiet.x,quiet.y,yy)*quiet.z;float L=lum(c);float lim=mix(.40,.20,smoothstep(quiet.y,1.,yy));float k=mix(1.,lim*(1.-exp(-L/lim))/(L+.001),qz);
  c*=k;c=mix(c,min(kv/max(lum(kv),.02),vec3(4.))*lum(c),.45*(1.-k)); // (a dimmed white takes the cover's colour, not mud)
  float side=smoothstep(quiet.w,quiet.w+.22,p.x/W.x);L=lum(c);c*=mix(1.,.16*(1.-exp(-L/.16))/(L+.001),side);c=mix(c,sat(c,1.3),side);
+ if(deep.x>0.)c=mix(c,min(kv/max(lum(kv),.02),vec3(5.))*deep.y*(.82+.5*(1.-yy)*(1.-.4*p.x/W.x))+c*.10,deep.x);
+ if(obj.w>.002)c=thing(c,p-obj.xy,kv);
  O=vec4(c+(h1(gl_FragCoord.xy+fract(T)*61.)-.5)*.009,1);}`;
 
-const LAYOUT_KEYS = ['ax', 'ay', 'as', 'focus', 'q0', 'q1', 'q2', 'q3'];
+const LAYOUT_KEYS = ['ax', 'ay', 'as', 'focus', 'q0', 'q1', 'q2', 'q3', 'ox', 'oy', 'os', 'oa', 'disc', 'deep', 'tone'];
+const IN_PX = new Set(['ax', 'ay', 'as', 'ox', 'oy', 'os']);
+// (the looks' own: a layout names only what it uses)
+const NO_LOOK = { oa: 0, disc: 0, deep: 0, tone: 0.1 };
+const TURN = 3.49; // a record's 33 1/3 turns a minute, in radians a second
 
 export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   let gl, prog, loc, lost = false;
@@ -63,7 +84,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   let layout = null;
   let mix = 1, shown = null; // shown: { key, again } of the cover on screen
   let playing = false, active = true, destroyed = false;
-  let time = 20, flow = 0, energy = 0, key = [0.16, 0.17, 0.2], keyTo = key;
+  let turned = 0, time = 20, flow = 0, energy = 0, key = [0.16, 0.17, 0.2], keyTo = key;
   let last = 0, timer = 0, raf = 0;
   let pw = 0, ph = 0, scale = 1, resting = 0;
   let pass = null, vao = null; // pass: one more drawing on top (the wall), on this same clock
@@ -83,7 +104,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
       return false;
     }
     loc = {};
-    for (const n of ['R', 'W', 'T', 'D', 'mixv', 'focus', 'en', 'bell', 'la', 'lb', 'A', 'key', 'quiet', 'a', 'b']) loc[n] = gl.getUniformLocation(prog, n);
+    for (const n of ['R', 'W', 'T', 'D', 'mixv', 'focus', 'en', 'bell', 'la', 'lb', 'A', 'key', 'quiet', 'obj', 'disc', 'deep', 'a', 'b']) loc[n] = gl.getUniformLocation(prog, n);
     vao = gl.createVertexArray();
     return true;
   };
@@ -105,7 +126,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     if (!s || calm || !dt) { springs[k] = { x: to, v: 0 }; return true; }
     s.v += (speed * speed * (to - s.x) - 2 * speed * 0.92 * s.v) * dt;
     s.x += s.v * dt;
-    const unit = k === 'ax' || k === 'ay' || k === 'as' ? 0.2 : 0.001;
+    const unit = IN_PX.has(k) ? 0.2 : 0.001;
     if (Math.abs(to - s.x) < unit && Math.abs(s.v) < unit * 4) { s.x = to; s.v = 0; return true; }
     return false;
   };
@@ -114,7 +135,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   const draw = (dt) => {
     if (!layout || lost || !gl || !pw) return false;
     let settled = true;
-    for (const k of LAYOUT_KEYS) if (!spring(k, layout[k], dt, k[0] === 'a' ? 9 : 7)) settled = false;
+    for (const k of LAYOUT_KEYS) if (!spring(k, layout[k] ?? NO_LOOK[k] ?? springs[k]?.x ?? 0, dt, IN_PX.has(k) ? 9 : 7)) settled = false;
     if (mix < 1) {
       mix = Math.min(1, mix + dt / (calm ? 0.35 : 1.15));
       if (mix >= 1) { drop(covers.a); covers.a = null; } else settled = false;
@@ -123,6 +144,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     flow += (want - flow) * (1 - Math.exp(-dt * 3));
     if (!want && flow < 0.02) flow = 0;
     time += dt * flow;
+    if (layout.disc) turned = (turned + dt * flow * TURN) % (2 * Math.PI);
     const heard = want ? level() : 0;
     energy += (heard - energy) * (1 - Math.exp(-dt * 9));
     if (!want && energy < 0.01) energy = 0;
@@ -146,6 +168,9 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
       gl.uniform3f(loc.A, s('ax'), s('ay'), s('as') * (1 + 0.006 * energy));
       gl.uniform4f(loc.quiet, s('q0'), s('q1'), s('q2'), s('q3'));
       gl.uniform3f(loc.key, ...key);
+      gl.uniform4f(loc.obj, s('ox'), s('oy'), s('os'), s('oa'));
+      gl.uniform2f(loc.disc, s('disc'), turned);
+      gl.uniform2f(loc.deep, s('deep'), s('tone'));
       gl.uniform1f(loc.la, (covers.a ?? covers.b)?.offset ?? 0);
       gl.uniform1f(loc.lb, covers.b?.offset ?? 0);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, (covers.a ?? covers.b)?.tex ?? null);
@@ -161,6 +186,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     }
     canvas.dataset.frames = String(Number(canvas.dataset.frames || 0) + 1);
     canvas.dataset.energy = energy.toFixed(2);
+    canvas.dataset.turned = turned.toFixed(2);
     return !settled;
   };
 
@@ -233,7 +259,11 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
       else { covers.b = next; key = keyTo; }
       wake();
     },
-    setLayout(next) { layout = next; wake(); },
+    // (a layout of another `id` is another window shape: everything stands in its new place at once)
+    setLayout(next) {
+      if (layout && layout.id !== next.id) for (const k of LAYOUT_KEYS) delete springs[k];
+      layout = next; wake();
+    },
     resize(w, h, dpr) {
       scale = Math.min(dpr || 1, Math.sqrt(MAX_PIXELS / Math.max(1, w * h)));
       pw = Math.max(1, Math.round(w * scale)); ph = Math.max(1, Math.round(h * scale));

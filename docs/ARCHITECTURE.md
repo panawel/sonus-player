@@ -35,7 +35,9 @@ View > New Design (`toggle-new-design`, kept in `localStorage` as `sonus.look`, 
 - A song's menu is `songMenu.js` everywhere; a later part adds its items through `more`.
 - **Shared pieces** (`src/next/ui/`): `tokens.css` (colours, type, corners, motion), `Button`, `Lines` (the song's line, the volume), `Menu`, `Picker`, `Field`, `Toast`, the glass pane (`.nx-glass`), one motion for pages (`.nx-page-in`) and one for panels (`.nx-panel-in`). They need only a root with the class `nx-ui`: no `usePlayer`, nothing from `next.css`, so a small window can use them. What stands beside every page (Up next) goes in `.nx-right`, and the page and the bar make room by themselves.
 - The volume belongs to the player (`usePlayerCore`, `sonus.volume`); the old design has no control for it and always plays at full.
-- **The small player** (`electron/smallPlayer.mjs`, `src/next/small/`): a window of its own (`?small=card`) while the main window is hidden and goes on playing, like the strip. So far the Card, 304 x 486.
+- **The small player** (`electron/smallPlayer.mjs`, `src/next/small/`): a window of its own (`?small=card`) while the main window is hidden and goes on playing, like the strip. Card (304 x 486), Square (320 x 320) and Compact (400 x 156), one window for all three.
+  - **Looks**: Full Cover, Half Cover, Framed, Vinyl, Minimal (Compact: the first and Vinyl), each size remembering its own. They are numbers in `smallLayout.js`, drawn by the stage's shader: the cover as an object or a record (`oa`, `disc`; it turns on the stage's clock, never with CSS) and one colour instead of the light (`deep`, `tone`). A layout with another `id` is another window shape, and nothing glides to it.
+  - Another size fades out, changes unseen and fades in when its page says it has drawn (`setSize`); the corner nearest the screen's edge stays. Never animate the window's bounds.
   - It has no library, no `<audio>` and no `usePlayer`. `src/player/useSmallFeed.js` tells it the song (only when something about it changes), the time and the beat (15 a second) through `small:tell`; what is pressed goes back as `small:command` and lands in the player's `stripCommandsRef`.
   - It is shown only once its page says the cover is drawn (`small:ready`), and the full window is shown again only after it has drawn, so neither ever appears empty. While a small player is up, `isStripMode` is true in the main page and the stage gives its picture's memory back.
   - **Hidden is not closed.** The red button and ⌘W hide it and the music goes on; `reveal()` (a click in the Dock, a Finder open) shows it. `close()` is going back to the full window.
@@ -44,7 +46,7 @@ View > New Design (`toggle-new-design`, kept in `localStorage` as `sonus.look`, 
   - Its three window buttons are drawn by the page and shown by a pointer tracker in main: a page isn't told of the pointer while another app is in front. The window moves by `window:drag`.
 - **Up next** and hearts are there; Sets have no screen yet, but the player has all of it: see [Up next, Sets and hearts](#up-next-sets-and-hearts-the-new-design).
 - Smoke sections: `next` (the look, Now Playing), `lyrics`, `wall`, `library`, `small` (`smokeSmall.mjs`) and `upnext`.
-- Not there yet: pages for albums, artists, genres, search everywhere, Start Mix, Home, Chill Mode, the small player's other sizes and looks, and its own Dock player. Use the old design for those.
+- Not there yet: pages for albums, artists, genres, search everywhere, Start Mix, Home, Chill Mode, the small player's lyrics, and its own Dock player. Use the old design for those.
 
 ## The player and its shell
 

@@ -872,6 +872,7 @@ const smallPlayer = createSmallPlayer({
   },
   throttling: !SMOKE,
   file: () => path.join(app.getPath('userData'), 'small-player.json'),
+  toDock: () => applyWindowMode('strip'),
   isQuitting: () => forceQuit,
 });
 ipcMain.on('window:strip-exit', () => exitStripMode());

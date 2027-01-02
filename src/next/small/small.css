@@ -33,3 +33,27 @@ html:has(.sm), body:has(.sm) { background: none; overflow: hidden; }
 .sm-lights button:nth-child(3) { background: #28c840; }
 .sm-lights button::after { content: ""; position: absolute; inset: -6px -4px; }
 .sm-lights button:active { filter: brightness(.75); }
+
+/* ── the looks ────────────────────────────────────────────────────────────── */
+.sm-words { animation: sm-in .25s both; } /* (a new look may put them elsewhere) */
+@keyframes sm-in { from { opacity: 0; } }
+/* (a frame or a record stands right above it) */
+.sm[data-size=square]:is([data-look=framed], [data-look=vinyl]) h1 { -webkit-line-clamp: 1; }
+.sm[data-look=minimal]:not([data-size=compact]) { --title: 44px; --lines: 5; }
+.sm[data-size=square][data-look=minimal] { --title: 34px; --lines: 3; }
+.sm[data-look=minimal]:not([data-size=compact]) .sm-song { top: 54px; display: flex; flex-direction: column; }
+.sm[data-size=square][data-look=minimal] .sm-song { top: 36px; }
+.sm[data-look=minimal]:not([data-size=compact]) .sm-words { margin-bottom: auto; }
+.sm[data-look=minimal]:not([data-size=compact]) h1 { font-size: var(--title); line-height: 1.02; letter-spacing: -.04em; padding-bottom: .1em; -webkit-line-clamp: var(--lines); overflow-wrap: break-word; }
+.sm[data-look=minimal]:not([data-size=compact]) [data-long=m] h1 { font-size: calc(var(--title) * .8); }
+.sm[data-look=minimal]:not([data-size=compact]) [data-long=l] h1 { font-size: calc(var(--title) * .66); letter-spacing: -.03em; }
+.sm[data-look=minimal]:not([data-size=compact]) p { margin-top: 6px; font-size: 17px; }
+
+/* ── Compact ──────────────────────────────────────────────────────────────── */
+.sm[data-glass][data-size=compact] { border-radius: 30px; }
+.sm[data-size=compact] .sm-song { inset: 0; }
+.sm[data-size=compact] .sm-words { position: absolute; left: 92px; right: 22px; top: 24px; margin: 0; }
+.sm[data-size=compact] h1 { display: block; font-size: 18px; line-height: 1.25; letter-spacing: -.015em; padding: 0; white-space: nowrap; text-overflow: ellipsis; }
+.sm[data-size=compact] p { margin: 0; font-size: 14px; }
+.sm[data-size=compact] .nx-seek { position: absolute; left: 20px; right: 20px; bottom: 50px; }
+.sm[data-size=compact] .sm-buttons { position: absolute; left: 14px; right: 14px; bottom: 5px; margin: 0; }
