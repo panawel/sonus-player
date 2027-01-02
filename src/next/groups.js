@@ -81,13 +81,13 @@ export function pagesOf(library, song) {
 /** The page of a name as it is written on screen, or null. */
 export const artistNamed = (library, name) => { const id = fold(name); return artistsOf(library).find((a) => a.id === id) ?? null; };
 
-// ── pages of one thing: 'album:…', 'artist:…', 'genre:…' ─────────────────────
+// ── pages of one thing: 'album:…', 'artist:…', 'genre:…', 'set:…' (sets.js) ─────────────────────
 export const ONE = { album: albumsOf, artist: artistsOf, genre: genresOf };
 export const pageKey = (type, id) => `${type}:${id}`;
 /** { type, id } of a page's key; `id` is null for a page that is a place ('songs'). */
 export function readPage(key) {
   const i = key.indexOf(':'), type = key.slice(0, i);
-  return i > 0 && ONE[type] ? { type, id: key.slice(i + 1) } : { type: key, id: null };
+  return i > 0 && (ONE[type] || type === 'set') ? { type, id: key.slice(i + 1) } : { type: key, id: null };
 }
 /** What that page shows, or null. `was`: what it showed before: an album whose name was just corrected is still the same page. */
 export function findOne(library, { type, id }, was = null) {

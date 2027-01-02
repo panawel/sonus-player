@@ -4,12 +4,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useDndMonitor, useDraggable, useDroppable } from '@dnd-kit/core';
-import { useUpNext } from '../player/upNextStore.js';
+import { upNextStore, useUpNext } from '../player/upNextStore.js';
 import { isFavourite, useFavourite } from '../player/favourites.js';
 import { upcoming } from '../playQueue.js';
 import { formatTime, formatTotalDuration } from '../trackUtils.js';
-import { IconButton } from './ui/Button.jsx';
+import { Button, IconButton } from './ui/Button.jsx';
 import { Thumb } from './SongRow.jsx';
+import { toKeep } from './sets.js';
 import { ROW, layoutOf, topOf, placeAt, stepMove } from './upNextRows.js';
 import './upnext.css';
 
@@ -155,16 +156,26 @@ function Played({ byPath, history, on }) {
   );
 }
 
+function Keep({ byPath, current, side, onKeep }) {
+  const upNext = useUpNext();
+  const playable = (p) => { const t = byPath.get(p); return !!t && !t.missing; };
+  const keep = () => onKeep(toKeep(upNextStore.get(), current, playable), [...document.querySelectorAll('.nx-up .nx-thumb img')]);
+  return <Button title="Keep as Set" aria-label="Keep as Set" disabled={!current && !upNext.added.length && !upNext.queue} onClick={keep}>{side ? 'Keep' : 'Keep as Set'}</Button>;
+}
+
 // `songs`: every song there is, by path. `from`: the name of the list that plays. `on`: jump, move,
-// remove, menu and heart. `side`: it stands beside a Library page, as a pane of glass.
+// remove, menu, heart and keep (as a Set). `side`: it stands beside a Library page, as a pane of glass.
 export default function UpNext({ songs: library, visitors, current, history, repeatMode, from, side, on }) {
   const byPath = useMemo(() => new Map([...visitors, ...library].map((t) => [t.filePath, t])), [library, visitors]);
   const [tab, setTab] = useState('next');
   const tabs = [['next', 'Up next'], ['played', 'Played']];
   return (
     <section className={`nx-up nx-panel-in ${side ? 'nx-right nx-glass' : ''}`} aria-label="Up next">
-      <header role="tablist" onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setTab(tab === 'next' ? 'played' : 'next'); e.currentTarget.children[tab === 'next' ? 1 : 0].focus(); } }}>
+      <header>
+       <div role="tablist" onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setTab(tab === 'next' ? 'played' : 'next'); e.currentTarget.children[tab === 'next' ? 1 : 0].focus(); } }}>
         {tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{label}</button>)}
+       </div>
+       {tab === 'next' && <Keep byPath={byPath} current={current} side={side} onKeep={on.keep} />}
       </header>
       {tab === 'next' ? <Coming byPath={byPath} current={current} repeatMode={repeatMode} from={from} on={on} /> : <Played byPath={byPath} history={history} on={on} />}
     </section>

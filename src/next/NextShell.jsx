@@ -8,7 +8,7 @@ import './ui/ui.css';
 import './next.css';
 import { usePlayer } from '../player/playerContext.js';
 import { useFavourites, isFavourite, favouritesStore } from '../player/favourites.js';
-import { setsStore } from '../player/setsStore.js';
+import { setsStore, useSets } from '../player/setsStore.js';
 import { useTrackSelection } from '../useTrackSelection.js';
 import { searchWords, trackMatchesWords } from '../librarySearch.js';
 import { coverCache, coverKey } from '../coverCache.js';
@@ -31,6 +31,11 @@ import Sidebar from './Sidebar.jsx';
 import { placeItems } from './places.js';
 import PlayerBar, { UpNextButton } from './PlayerBar.jsx';
 import UpNext from './UpNext.jsx';
+import { freeName, lovedSongs, setPage, stackOf } from './sets.js';
+import Stack, { NewMark } from './Stack.jsx';
+import SetTitle from './SetTitle.jsx';
+import { gather } from './gather.js';
+import Picker from './ui/Picker.jsx';
 import Chill from './Chill.jsx';
 import AddCard from './AddCard.jsx';
 import FirstRun from './FirstRun.jsx';
@@ -42,7 +47,8 @@ import Toast from './ui/Toast.jsx';
 // From this width Up next fits beside a Library page; below it, its button opens it on Now Playing.
 const UP_NEXT_BESIDE_PAGE = 1040;
 const PAGES = { wall: 'Wall', songs: 'Songs', albums: 'Albums', artists: 'Artists', genres: 'Genres', favourites: 'Favourites' };
-const HOME = { album: 'albums', artist: 'artists', genre: 'genres' }; // the place a page of one thing belongs to
+const HOME = { album: 'albums', artist: 'artists', genre: 'genres', set: 'songs', favourites: 'songs' }; // the place a page of one thing belongs to
+const count = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'song' : 'songs'}`;
 const isPage = (key) => typeof key === 'string' && (!!PAGES[key] || readPage(key).id !== null);
 const oldSort = () => { try { return JSON.parse(localStorage.getItem('sonus.librarySort')); } catch { return null; } };
 
@@ -78,7 +84,7 @@ export default function NextShell() {
   const path = currentTrack?.filePath;
 
   // ── Where we are: 'now', or a Library page ─────────────────────────────────
-  // ('songs', or one thing's own: 'album:…', 'artist:…', 'genre:…')
+  // ('songs', or one thing's own: 'album:…', 'artist:…', 'genre:…', 'set:…')
   const [wanted, setWanted] = useSaved('page', (p) => (p === 'now' || isPage(p) ? p : 'now'));
   const backRef = useRef([]);
   const lastLibraryRef = useRef(wanted === 'now' ? 'wall' : wanted);
@@ -87,7 +93,18 @@ export default function NextShell() {
   const place = kind === 'short' || !library.length ? 'now' : wanted === 'now' && !currentTrack ? lastLibraryRef.current : wanted;
   const at = useMemo(() => readPage(place), [place]);
   const oneRef = useRef(null); // { place, one }
-  const one = useMemo(() => (at.id === null ? null : findOne(library, at, oneRef.current?.place === place ? oneRef.current.one : null)), [library, at, place]);
+  // A Set and Favourites are pages of one thing too, but what is in them is the user's own doing.
+  const sets1 = useSets();
+  const favourites = useFavourites();
+  const byPath = useMemo(() => new Map(library.map((t) => [t.filePath, t])), [library]);
+  const mySets = useMemo(() => sets1.map((s) => setPage(s, byPath)).reverse(), [sets1, byPath]); // (the newest first)
+  const kept = useMemo(() => {
+    if (at.type === 'set') return mySets.find((s) => s.id === at.id) ?? null;
+    if (place !== 'favourites') return null;
+    const songs = lovedSongs(library, favourites);
+    return { id: 'favourites', name: PAGES.favourites, songs, stack: stackOf(songs) };
+  }, [at, place, mySets, library, favourites]);
+  const one = useMemo(() => (kept || at.id === null || at.type === 'set' ? kept : findOne(library, at, oneRef.current?.place === place ? oneRef.current.one : null)), [library, at, place, kept]);
   if (one) oneRef.current = { place, one };
   // (gone from the library: the place it was in)
   const where = place === 'wall' && !canDraw ? 'songs' : at.id !== null && !one ? HOME[at.type] : place;
@@ -145,9 +162,12 @@ export default function NextShell() {
   const [sort, setSort] = useSaved('sort', (s) => readSort(s) ?? readSort(oldSort()) ?? MY_ORDER);
   const [rows, setRows] = useSaved('rows', (r) => (ROWS[r] ? r : 'large'));
   const sorted = useMemo(() => sortSongs(library, sort), [library, sort]);
-  const favourites = useFavourites();
   const [oneSort, setOneSort] = useSaved('oneSort', (s) => readSort(s) ?? MY_ORDER); // (an artist's or a genre's songs)
-  const all = useMemo(() => (one ? (page === 'album' ? one.songs : sortSongs(one.songs, oneSort)) : page === 'favourites' ? sorted.filter((t) => favourites.has(t.filePath)) : sorted), [sorted, page, one, oneSort, favourites]);
+  // (a Set opens in its own order, Favourites with the newest heart first, each time)
+  const [keptSort, setKeptSort] = useState({ where, sort: MY_ORDER });
+  const pageSort = !kept ? oneSort : keptSort.where === where ? keptSort.sort : MY_ORDER;
+  const setPageSort = kept ? (s) => setKeptSort({ where, sort: s }) : setOneSort;
+  const all = useMemo(() => (one ? (page === 'album' ? one.songs : sortSongs(one.songs, pageSort)) : sorted), [sorted, page, one, pageSort]);
   const words = useMemo(() => { const w = searchWords(query); return w.length ? w : null; }, [query]);
   const songs = useMemo(() => (words ? all.filter((t) => trackMatchesWords(t, words)) : all), [all, words]);
   visiblePathsRef.current = useMemo(() => sorted.map((t) => t.filePath), [sorted]); // (not the search: what plays is never cut by it)
@@ -160,9 +180,9 @@ export default function NextShell() {
   const showSong = (filePath) => { if (page !== 'songs') go('songs'); else setQuery(''); setReveal(filePath); };
   // The list that plays is the one on show when Play is pressed, and stays it, whatever is sorted or
   // searched later.
-  const source = one ? { label: one.title ?? one.name, item: { type: at.type, key: at.id } } : { label: PAGES[page === 'now' ? 'songs' : page], item: { type: 'page', key: page === 'now' ? 'songs' : page } };
+  const source = one && page !== 'favourites' ? { label: one.title ?? one.name, item: { type: at.type, key: at.id } } : { label: PAGES[page === 'now' ? 'songs' : page], item: { type: 'page', key: page === 'now' ? 'songs' : page } };
   const sourceOf = (type, x) => ({ label: x.title ?? x.name, item: { type, key: x.id } });
-  const listed = one || page === 'songs' || page === 'favourites'; // (this page shows songs)
+  const listed = one || page === 'songs'; // (this page shows songs)
   const play = (list, start) => startList(list, { start, source });
   // (moving songs by hand makes sense only in My order, with every song there)
   const canMove = sort.field === 'manual' && !words;
@@ -220,15 +240,58 @@ export default function NextShell() {
     const n = first ? playTracksNext(paths) : addToUpNext(paths);
     if (n && !(panel === 'next' || nextBeside)) showToast(n === 1 ? (first ? 'Plays next' : 'Added to Up next') : `${n.toLocaleString('en-US')} songs ${first ? 'play next' : 'added to Up next'}`);
   };
+  // ── Sets: making them, adding to them ──────────────────────────────────────
+  const [picking, setPicking] = useState(null); // { at, paths }: which Set do these go in
+  const [naming, setNaming] = useState(null); // the Set whose name is being changed
+  const openSet = (id, { name = false } = {}) => { if (beside === 'next' && page === 'now') setBeside(null); go(`set:${id}`); setNaming(name ? id : null); };
+  const undoSet = { label: 'Undo', onPick: () => sets.undo() };
+  const say = (text, actions) => showToast(text, undefined, { actions });
+  const nameOfSet = (id) => setsStore.get().sets.find((s) => s.id === id)?.name ?? '';
+  const addToSet = (id, paths) => {
+    const n = sets.add(id, paths), name = nameOfSet(id);
+    if (n) say(`${n === 1 ? 'Added' : `${count(n)} added`} to “${name}”`, [undoSet]);
+    else say(`${paths.length === 1 ? 'That song is' : 'Those songs are'} already in “${name}”`);
+  };
+  const makeSet = (typed, paths) => {
+    const id = sets.make(typed || freeName(setsStore.get().sets), paths);
+    say(`${paths.length === 1 ? 'Added' : `${count(paths.length)} added`} to “${nameOfSet(id)}”`, [typed ? { label: 'Open', onPick: () => openSet(id) } : { label: 'Name it', onPick: () => openSet(id, { name: true }) }, undoSet]);
+    return id;
+  };
+  const newSet = () => openSet(sets.make(freeName(setsStore.get().sets)), { name: true });
+  // (what plays came from an album, an artist, a Set: the Set is called after it. Otherwise it needs a name)
+  const keepAsSet = (paths, covers) => {
+    const from = queueSource?.item?.type === 'page' ? null : queueSource?.label;
+    const id = sets.make(freeName(setsStore.get().sets, from || undefined), paths);
+    say(`Kept as “${nameOfSet(id)}”`, [{ label: 'Name it', onPick: () => openSet(id, { name: true }) }, undoSet]);
+    gather(covers, () => document.querySelector(`[data-place="set:${id}"]`) ?? document.querySelector('.nx-toast'));
+  };
+  const deleteSet = (id) => { const name = nameOfSet(id); sets.delete(id); say(`“${name}” is deleted. Its songs stay in your library`, [undoSet]); };
+  const removeHere = (paths) => {
+    if (page === 'set' || page === 'favourites') selection.prune(paths);
+    if (page === 'set') { if (sets.remove(one.id, paths)) say(`${paths.length === 1 ? 'Removed' : `${count(paths.length)} removed`} from “${one.name}”`, [undoSet]); }
+    else if (page === 'favourites') { setFavourite(paths, false); say(`${paths.length === 1 ? 'Removed' : `${count(paths.length)} removed`} from Favourites. ⌘Z undoes it`); }
+    else removeTracks(paths);
+  };
+  // The menu of a Set, and of Favourites.
+  const openKeptMenu = (s, spot) => {
+    const paths = s.songs.map((t) => t.filePath), none = !paths.length, mine = s.id !== 'favourites';
+    const from = mine ? { label: s.name, item: { type: 'set', key: s.id } } : { label: PAGES.favourites, item: { type: 'page', key: 'favourites' } };
+    setMenu({ at: spot, items: [
+      { label: 'Play', disabled: none, onPick: () => startList(s.songs, { start: null, shuffle: false, source: from }) }, { label: 'Shuffle', disabled: none, onPick: () => startList(s.songs, { start: null, shuffle: true, source: from }) },
+      '-', { label: 'Play next', disabled: none, onPick: () => queueUp(paths, true) }, { label: 'Add to Up next', disabled: none, onPick: () => queueUp(paths, false) }, { label: mine ? 'Add to another Set…' : 'Add to Set…', disabled: none, onPick: () => setPicking({ at: spot, paths }) },
+      mine && '-', mine && { label: 'Rename…', onPick: () => openSet(s.id, { name: true }) }, mine && { label: 'Delete Set', danger: true, onPick: () => deleteSet(s.id) },
+    ] });
+  };
   const openSongMenu = (paths, spot, inList, more, first = []) => {
     const byPath = new Map([...library, ...visitors, ...(currentTrack ? [currentTrack] : [])].map((t) => [t.filePath, t]));
     const songsHere = paths.map((p) => byPath.get(p)).filter(Boolean);
     setMenu({ at: spot, items: [...first, ...songMenu({
-      songs: songsHere, inList, visitors, more,
+      songs: songsHere, inList, visitors,
+      more: [...(more ?? []), inList && page === 'set' && { label: 'Remove from this Set', onPick: () => removeHere(paths) }].filter(Boolean),
       pages: songsHere.length === 1 && !more ? pagesOf(library, songsHere[0]).filter((p) => pageKey(p.type, p.id) !== where) : [],
       on: {
         open: (p) => go(pageKey(p.type, p.id)),
-        playNext: (p) => queueUp(p, true), addToUpNext: (p) => queueUp(p, false), addToLibrary, favourite: setFavourite, remove: removeTracks, show: showSong,
+        playNext: (p) => queueUp(p, true), addToUpNext: (p) => queueUp(p, false), addToSet: (p) => setPicking({ at: spot, paths: p }), addToLibrary, favourite: setFavourite, remove: removeTracks, show: showSong,
         editTags: (t) => window.electronAPI?.openTagEditor(t),
         reveal: (p) => window.electronAPI?.revealInFolder(p),
         youtube: (t) => window.electronAPI?.openExternalUrl(`https://www.youtube.com/results?search_query=${encodeURIComponent([t.artist, t.title].filter(Boolean).join(' '))}`),
@@ -248,12 +311,15 @@ export default function NextShell() {
     ], [{ label: 'Play', onPick: play }, { label: 'Shuffle', onPick: () => startList(x.songs, { start: null, shuffle: true, source: sourceOf(type, x) }) }]);
   };
   const openAlbumSort = (spot, value, set) => setMenu({ at: spot, items: WALL_SORTS.map((s) => ({ label: `${s.label}${value.field === s.id && value.dir !== s.first ? ' (reversed)' : ''}`, checked: value.field === s.id, onPick: () => set(pickWallSort(value, s.id)) })) });
-  const firstSort = page === 'genre' ? 'By artist' : 'By album'; // (the order such a page has by itself)
+  const firstSort = page === 'set' ? 'My order' : page === 'favourites' ? 'Newest heart' : page === 'genre' ? 'By artist' : 'By album'; // (the order such a page has by itself)
   const openSortMenu = (spot, value = sort, set = setSort, first) => setMenu({ at: spot, items: [
     ...SORTS.flatMap((s) => [{ label: `${s.id === 'manual' && first ? first : s.label}${value.field === s.id && value.dir !== s.first ? ' (reversed)' : ''}`, checked: value.field === s.id, onPick: () => set(pickSort(value, s.id)) }, s.id === 'manual' && '-']),
     '-', { label: 'Small rows', checked: rows === 'small', onPick: () => setRows(rows === 'small' ? 'large' : 'small') },
   ] });
-  const places = [{ items: [...(drawn ? [{ id: 'wall', label: PAGES.wall }] : []), ...['songs', 'albums', 'artists', 'genres'].map((id) => ({ id, label: PAGES[id] })), { id: 'favourites', label: PAGES.favourites, onDrop: (paths) => setFavourite(paths, true) }] }];
+  const places = [{ items: [...(drawn ? [{ id: 'wall', label: PAGES.wall }] : []), ...['songs', 'albums', 'artists', 'genres'].map((id) => ({ id, label: PAGES[id] })), { id: 'favourites', label: PAGES.favourites, onDrop: (paths) => setFavourite(paths, true) }] },
+    { title: 'Your sets', items: [{ id: 'new-set', label: 'New Set', mark: <NewMark />, onPick: newSet, onDrop: (paths) => makeSet('', paths) },
+      ...mySets.map((s) => ({ id: `set:${s.id}`, label: s.name, mark: <Stack covers={s.stack} />, onDrop: (paths) => addToSet(s.id, paths), onMenu: (spot) => openKeptMenu(s, spot) }))] }];
+  const here = kept ? where : one ? HOME[at.type] : page;
 
   // ── Keys and menu items that belong to the screen ──────────────────────────
   const find = () => { if (page === 'now') go(lastLibraryRef.current); setTimeout(() => { searchRef.current?.focus(); searchRef.current?.select(); }, 30); };
@@ -265,7 +331,7 @@ export default function NextShell() {
       else if (listed) selection.selectAll();
     },
     down: (e) => {
-      if (menu) return;
+      if (menu || picking) return;
       if (e.key === 'Escape') {
         if (page === 'now') return;
         if (query) setQuery(''); else if (selection.selected.size) selection.clear(); else back();
@@ -281,7 +347,7 @@ export default function NextShell() {
     return () => { offFind?.(); offAll?.(); window.removeEventListener('keydown', keys.down); };
   }, [keys]);
   // A page is ready for the arrow keys as soon as it opens.
-  useEffect(() => { if (page !== 'now') document.querySelector('.nx-list, .nx-wall-room')?.focus({ preventScroll: true }); }, [page, where]);
+  useEffect(() => { if (page !== 'now' && !naming) document.querySelector('.nx-list, .nx-wall-room')?.focus({ preventScroll: true }); }, [page, where]); // eslint-disable-line react-hooks/exhaustive-deps
 
   shellRef.current = {
     sorted,
@@ -295,7 +361,7 @@ export default function NextShell() {
   };
 
   // Test hooks, like App.jsx's: only when the page is loaded with ?test=1.
-  const test = useLatest({ show, act: (name, ...args) => ({ remove: removeTracks, addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, playNext: playTracksNext, heart: setFavourite, makeSet: sets.make, addToSet: sets.add, moveInSet: sets.move, removeFromSet: sets.remove, deleteSet: sets.delete })[name](...args) });
+  const test = useLatest({ show, act: (name, ...args) => ({ remove: removeTracks, addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, playNext: playTracksNext, heart: setFavourite, makeSet: sets.make, addToSet: sets.add, moveInSet: sets.move, removeFromSet: sets.remove, renameSet: sets.rename, deleteSet: sets.delete })[name](...args) });
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('test')) return undefined;
     window.__sonusTest = {
@@ -353,9 +419,9 @@ export default function NextShell() {
   const playHere = (type, x) => startList(x.songs, { start: null, source: sourceOf(type, x) });
   const onGrid = useLatest({ play: (a) => playHere('album', a), open: openAlbum, menu: (a, spot) => openGroupMenu('album', a, spot, () => playHere('album', a)) });
   const onNames = useLatest({ open: (x) => openOne(page === 'artists' ? 'artist' : 'genre', x), menu: (x, spot) => { const type = page === 'artists' ? 'artist' : 'genre'; openGroupMenu(type, x, spot, () => playHere(type, x)); } });
-  const onOneList = useLatest({ ...onList, play: (list) => onList.playAll(list), more: (spot) => openGroupMenu(at.type, one, spot, () => onList.playAll(all)) });
+  const onOneList = useLatest({ ...onList, play: (list) => onList.playAll(list), more: (spot) => (kept ? openKeptMenu(kept, spot) : openGroupMenu(at.type, one, spot, () => onList.playAll(all))), move: (paths, before) => sets.move(one.id, paths, before) });
   const onNext = useLatest({
-    jump: jumpTo, move: moveInUpNext, remove: removeFromUpNext, heart: setFavourite,
+    jump: jumpTo, move: moveInUpNext, remove: removeFromUpNext, heart: setFavourite, keep: keepAsSet,
     menu: ({ part, path: p }, at) => openSongMenu([p], at, false, part === 'played'
       ? [p !== path && { label: 'Play next', onPick: () => queueUp([p], true) }, p !== path && { label: 'Add to Up next', onPick: () => queueUp([p], false) }]
       : [{ label: 'Play next', onPick: () => moveInUpNext({ paths: [p], from: part, to: 'added', before: forcedNextQueueRef.current[0] ?? null }) }, { label: 'Remove from Up next', onPick: () => removeFromUpNext({ [part]: [p] }) }]),
@@ -366,15 +432,15 @@ export default function NextShell() {
 
   // What every Library page is given.
   const width = size.w - (wide ? 238 : 0) - (nextBeside ? 300 : 0);
-  const library1 = { query, onQuery: setQuery, searchRef, onPlaces: wide ? null : (spot) => setMenu({ at: spot, items: [...placeItems(places, one ? HOME[at.type] : page, go, askForFiles),
+  const library1 = { query, onQuery: setQuery, searchRef, onPlaces: wide ? null : (spot) => setMenu({ at: spot, items: [...placeItems(places, here, go, askForFiles),
     // (no room for the switch there)
     ...(page === 'albums' && width < 620 ? ['-', { label: 'Single songs', checked: gridKind === 'singles', onPick: () => setGridKind(gridKind === 'singles' ? 'albums' : 'singles') }] : [])] }) };
   const room = { size, left: wide && !counting ? 238 : 0, right: nextBeside ? 300 : 0, stageRef, setLight, fly, current: path };
   const top = startRef.current ?? (one ? spotsRef.current.get(where) : scrolls[page]) ?? 0;
   const onScroll = (y) => { topRef.current = y; if (query) return; if (one) spotsRef.current.set(where, y); else saveScroll(page, y); };
   const grid = { width, scrollTop: top, onScroll, last: openedRef.current.get(where), setLight, current: path };
-  const listProps = { current: path, isPlaying, rows, words, resetKey: `${one && page !== 'album' ? `${oneSort.field} ${oneSort.dir}` : `${sort.field} ${sort.dir}`} ${query.trim()}`, scrollTop: top, onScroll,
-    onTogglePlay: togglePlay, onRemove: removeTracks, onMove: canMove && !one ? onList.move : null, reveal, onRevealed: () => setReveal(null), followRef };
+  const listProps = { current: path, isPlaying, rows, words, resetKey: `${one && page !== 'album' ? `${pageSort.field} ${pageSort.dir}` : `${sort.field} ${sort.dir}`} ${query.trim()}`, scrollTop: top, onScroll,
+    onTogglePlay: togglePlay, onRemove: removeHere, onMove: page === 'set' ? (pageSort.field === 'manual' && !words ? onOneList.move : null) : canMove && !one ? onList.move : null, reveal, onRevealed: () => setReveal(null), followRef };
 
   return (
     <div className="nx nx-ui" data-kind={kind} data-page={page} data-panel={panel ?? 'none'} data-look={look} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
@@ -385,15 +451,16 @@ export default function NextShell() {
         {page === 'now' ? (library.length > 0 || currentTrack) && <div inert={chilling} className={chilling && chillUp ? 'nx-under' : undefined}>
           <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode && !chilling} canChill={wide} canLook={canLook} inLibrary={!visitors.some((v) => v.filePath === path)} welcome={!library.length} textRef={textRef}>{panel === 'next' && upNext}</NowPlaying>
         </div> : <>
-          {wide && !counting && <Sidebar groups={places} here={one ? HOME[at.type] : page} onGo={go} onAdd={askForFiles} />}
+          {wide && !counting && <Sidebar groups={places} here={here} onGo={go} onAdd={askForFiles} />}
           {onWall ? (
             <WallPage {...library1} bare={counting} apiRef={wallRef} albums={albums} sort={wallSort} onSortMenu={(spot) => openAlbumSort(spot, wallSort, setWallSort)} {...room}
               at={startRef.current ?? (scrolls.wall || 0) / 100} onScroll={(x) => { topRef.current = x; saveScroll('wall', x * 100); }} on={onAlbum} />
           ) : one ? (
-            <SongPage key={where} {...library1} title={one.title ?? one.name} album={page === 'album' ? one : null} covers={page === 'album' ? undefined : one.albums} from={fromRef.current}
+            <SongPage key={where} {...library1} title={one.title ?? one.name} album={page === 'album' ? one : null} covers={page === 'album' ? undefined : one.albums} stack={kept?.stack}
+              heading={page === 'set' ? <SetTitle name={one.name} naming={naming === one.id} onNaming={(yes) => setNaming(yes ? one.id : null)} onRename={(name) => sets.rename(one.id, name)} /> : undefined} from={fromRef.current}
               by={page === 'album' ? { name: one.artist, onOpen: artistOf(one) && (() => go(pageKey('artist', artistOf(one).id))) } : null}
-              facts={page === 'album' ? [parseInt(one.year, 10) || null, one.genre] : [one.albums.length > 1 && `${one.albums.length.toLocaleString('en-US')} albums`]}
-              breaks={breaks} all={all} songs={songs} onBack={back} width={width} selection={selection} setLight={setLight} empty="" {...(page === 'album' ? null : { sort: oneSort, firstSort, onSort: setOneSort, onSortMenu: (spot) => openSortMenu(spot, oneSort, setOneSort, firstSort) })}
+              facts={page === 'album' ? [parseInt(one.year, 10) || null, one.genre] : [one.albums?.length > 1 && `${one.albums.length.toLocaleString('en-US')} albums`]}
+              breaks={breaks} all={all} songs={songs} onBack={back} width={width} selection={selection} setLight={setLight} empty={page === 'set' ? 'No songs yet. Choose Add to Set in the menu of any song.' : page === 'favourites' ? 'Press the heart on a song to keep it here' : ''} {...(page === 'album' ? null : { sort: pageSort, firstSort, onSort: setPageSort, onSortMenu: (spot) => openSortMenu(spot, pageSort, setPageSort, firstSort) })}
               left={room.left} right={room.right} size={size} room={drawn ? { ...room, at: spotsRef.current.get(`${where} row`) ?? 0, onScroll: (x) => spotsRef.current.set(`${where} row`, x), on: onGrid } : null} on={onOneList} listProps={listProps} />
           ) : page === 'albums' ? (
             <AlbumsPage {...library1} title={PAGES.albums} albums={gridAlbums} all={gridAll.length} kind={gridKind} onKind={setGridKind} sort={gridSort} onSortMenu={(spot) => openAlbumSort(spot, gridSort, setGridSort)} pad={wide ? 26 : 20}
@@ -401,16 +468,20 @@ export default function NextShell() {
           ) : page === 'artists' || page === 'genres' ? (
             <NamesPage key={page} {...library1} title={PAGES[page]} entries={shownNames} all={names.length} resetKey={query.trim()} {...grid} on={onNames}
               empty={page === 'artists' ? 'No song here names its artist' : 'No song here names its genre'} />
-          ) : <SongsPage key={page} {...library1} title={PAGES[page]} all={all} songs={songs} sort={sort} onSort={setSort} onSortMenu={openSortMenu} width={width} selection={selection} on={onList}
-            empty="Press the heart on a song to keep it here" listProps={listProps} />}
+          ) : <SongsPage key={page} {...library1} title={PAGES[page]} all={all} songs={songs} sort={sort} onSort={setSort} onSortMenu={openSortMenu} width={width} selection={selection} on={onList} empty="" listProps={listProps} />}
           {wide && <div className="nx-grip" aria-hidden="true" />}
           {!counting && <PlayerBar {...shared}><UpNextButton on={nextBeside} onClick={on.upNext} onDrop={onList.queue} /><IconButton name="small" label="Small player" disabled={!currentTrack} onClick={on.small} /></PlayerBar>}
           {nextBeside && upNext}
         </>}
       </SongDrag>
 
-      {chilling && <Chill {...shared} artworkRgb={artworkRgb} isPlaying={isPlaying} hold={!!menu} onUp={setChillUp} onLeave={() => setChill(false)} />}
+      {chilling && <Chill {...shared} artworkRgb={artworkRgb} isPlaying={isPlaying} hold={!!menu || !!picking} onUp={setChillUp} onLeave={() => setChill(false)} />}
       {menu && <Menu at={menu.at} items={menu.items} onClose={() => setMenu(null)} />}
+      {picking && (
+        <Picker at={picking.at} title={`Add ${picking.paths.length === 1 ? 'this song' : count(picking.paths.length)} to`} label="Set" placeholder="Type a name" createEmpty="New Set" createMark={<NewMark />}
+          items={[...sets1].sort((a, b) => b.changedAt - a.changedAt).map((s) => { const shown = mySets.find((m) => m.id === s.id); return { id: s.id, label: s.name, mark: <Stack covers={shown.stack} />, note: count(shown.songs.length) }; })}
+          onPick={(s) => addToSet(s.id, picking.paths)} onCreate={(text) => makeSet(text, picking.paths)} onClose={() => setPicking(null)} />
+      )}
       {(welcome || counting) && <FirstRun adding={adding} busy={firstRun} trouble={firstRun ? null : libraryTrouble} onChoose={askForFiles} onStop={onAdd.stop} />}
       {adding && !counting && <AddCard adding={adding} on={onAdd} />}
       {toast && <Toast key={toast.id} text={toast.text ?? toast.msg} actions={toast.actions} />}
