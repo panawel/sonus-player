@@ -22,6 +22,7 @@
 import React, { useState, useRef } from 'react';
 import { FastAverageColor } from 'fast-average-color';
 import { useSmallFeed } from './useSmallFeed.js';
+import { useEditorFeed } from './useEditorFeed.js';
 import { playbackClock } from '../playbackClock.js';
 import { glowRgb } from '../glowColor.js';
 import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, fixedQueue, undoUpNext, queueFromSaved } from '../playQueue.js';
@@ -1244,6 +1245,17 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     'edit-tags': () => { if (currentTrackRef.current) window.electronAPI?.openTagEditor?.(currentTrackRef.current); },
   };
   React.useEffect(() => window.electronAPI?.onStripCommand?.(({ cmd, value }) => stripCommandsRef.current[cmd]?.(value)), []);
+
+  // The new design's Tag Editor checks a song's lyrics against it playing. It plays at once and the
+  // list that was playing goes on after it: nothing in Up next is lost for a check.
+  useEditorFeed({ currentTrack, isPlaying, commands: {
+    play: ({ filePath }) => {
+      if (currentTrackRef.current?.filePath === filePath) { togglePlay(); return; }
+      const t = songByPathRef.current.get(filePath);
+      if (t) playTrack(t);
+    },
+    seek: ({ filePath, time }) => { if (currentTrackRef.current?.filePath === filePath) stripCommandsRef.current.seek(time); },
+  } });
 
   // A track change starts a new listen-through for the play counter.
   React.useEffect(() => { playRecordedRef.current = false; }, [currentTrack?.filePath]);
