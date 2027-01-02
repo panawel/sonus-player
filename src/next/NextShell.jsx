@@ -17,6 +17,7 @@ import AddTracksDialog from '../AddTracksDialog.jsx';
 import { useStage } from './useStage.js';
 import { layoutKind } from './stageLayout.js';
 import { useSaved, useScrolls } from './useSaved.js';
+import { useTimedLyrics } from './useTimedLyrics.js';
 import { SORTS, MY_ORDER, readSort, pickSort, sortSongs, moveSongs, ROWS } from './songs.js';
 import { songMenu } from './songMenu.js';
 import NowPlaying from './NowPlaying.jsx';
@@ -57,7 +58,7 @@ export default function NextShell() {
     library, setLibrary, currentTrack, setCurrentTrack, isPlaying, duration, toast, isStripMode,
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, volume, setVolume, toggleMute,
     startList, playTracksNext, playNext, playPrev, togglePlay,
-    handleSeekChange, handleSeekMouseDown, handleSeekMouseUp,
+    handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
     visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, switchLook,
     addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, playbackHistory, queueSource, showToast,
   } = usePlayer();
@@ -88,7 +89,8 @@ export default function NextShell() {
   // ── Beside the song: its lyrics, Up next, or nothing (its cover whole) ─────
   // Up next also stands beside a Library page, where that leaves the page enough room.
   const [beside, setBeside] = useSaved('panel', (p) => (p === 'next' || p === 'lyrics' ? p : p === undefined || p === true ? 'lyrics' : null));
-  const hasLyrics = !!currentTrack?.lyrics?.trim();
+  const timed = useTimedLyrics(path);
+  const hasLyrics = !!currentTrack?.lyrics?.trim() || !!timed.lines;
   const panel = page === 'now' && kind !== 'short' && library.length > 0 && (beside === 'next' || (beside === 'lyrics' && hasLyrics)) ? beside : null;
   const roomBeside = size.w >= UP_NEXT_BESIDE_PAGE;
   const nextBeside = page !== 'now' && beside === 'next' && roomBeside;
@@ -233,7 +235,7 @@ export default function NextShell() {
 
   const on = useLatest({
     shuffle: toggleShuffle, previous: playPrev, play: togglePlay, next: () => playNext(false), repeat: toggleRepeat,
-    seek: handleSeekChange, seekDown: handleSeekMouseDown, seekUp: handleSeekMouseUp, volume: setVolume, mute: toggleMute,
+    seek: handleSeekChange, seekDown: handleSeekMouseDown, seekUp: handleSeekMouseUp, seekTo, volume: setVolume, mute: toggleMute,
     grow: () => go('now'), library: () => go(lastLibraryRef.current), add: askForFiles,
     lyrics: () => setBeside(panel === 'lyrics' ? null : 'lyrics'),
     upNext: () => {
@@ -266,7 +268,7 @@ export default function NextShell() {
 
       <SongDrag chosen={() => selection.selectedPathsRef.current}>
         {page === 'now' ? (
-          <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} welcome={!library.length} textRef={textRef}>{panel === 'next' && upNext}</NowPlaying>
+          <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode} welcome={!library.length} textRef={textRef}>{panel === 'next' && upNext}</NowPlaying>
         ) : <>
           {wide && <Sidebar groups={places} here={page} onGo={go} onAdd={askForFiles} />}
           <SongsPage key={page} title={PAGES[page]} all={all} songs={songs} query={query} onQuery={setQuery} searchRef={searchRef} sort={sort} onSort={setSort} onSortMenu={openSortMenu}
