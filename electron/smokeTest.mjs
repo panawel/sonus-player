@@ -56,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'find', 'wall', 'small', 'upnext', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'tags', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'find', 'wall', 'small', 'upnext', 'chill', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -4854,7 +4854,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(s.isNew && !s.isOld && s.same && s.cur === 1 && !s.paused && s.stops === 0, `View > New Design shows the new design, and the song plays on untouched (${JSON.stringify(s)})`);
     check(s.title === 'Next 1', `with its title (${s.title})`);
     for (let i = 0; i < 60 && !(menuItem('view-new-design').checked && glass.length); i++) await sleep(50);
-    check(menuItem('view-new-design').checked && !menuItem('file-chill').enabled, 'the menu item is ticked, and Chill Mode (not there yet) is off');
+    check(menuItem('view-new-design').checked, 'the menu item is ticked');
     check(glass.length === 1 && glass[0] === null, `the glass behind the window, which it covers, is taken away (${JSON.stringify(glass)})`);
     const lookSaved = () => fs.readFile(path.join(app.getPath('userData'), 'look.txt'), 'utf8').catch(() => null);
     const waitLook = async (want) => { let v; for (let i = 0; i < 40 && (v = await lookSaved()) !== want; i++) await sleep(50); return v; };
@@ -5310,6 +5310,21 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     for (const f of files) await fs.rm(f, { force: true });
   } catch (err) {
     failures.push(`new library error: ${err.stack || err}`);
+  }
+
+  // ── The new design's Chill Mode (smokeChill.mjs) ──────────────────────────
+  if (wants('chill')) try {
+    const { smokeChill } = await import('./smokeChill.mjs');
+    await smokeChill({ mainWindow, parseFilePaths, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, SLOW });
+  } catch (err) { failures.push(`chill threw: ${err.stack}`); }
+
+  // ── The new design's Tag Editor (smokeTags.mjs) ───────────────────────────
+  if (wants('tags')) try {
+    const { smokeTags } = await import('./smokeTags.mjs');
+    await smokeTags({ mainWindow, openTagEditor, getTagEditorWindow, parseFilePaths, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, SLOW });
+  } catch (err) {
+    failures.push(`tags error: ${err.stack || err}`);
+    getTagEditorWindow()?.destroy();
   }
 
   // ── The small player: a window of its own (smokeSmall.mjs) ──

@@ -108,12 +108,14 @@ describe('viewMenuTemplate', () => {
     applyMenuState(m, { look: 'classic' });
     expect(item.enabled).toBe(false);
   });
-  it('Chill Mode is off in the new design, which has none yet', () => {
+  it('Chill Mode can be picked in both designs, once a song is loaded', () => {
     const m = fakeMenu(fileMenuTemplate({ send: () => {}, setWindowMode: () => {}, enterChill: () => {} }));
-    applyMenuState(m, { hasTrack: true, look: 'new' });
-    expect(m.items.get('file-chill').enabled).toBe(false);
-    applyMenuState(m, { hasTrack: true, look: 'classic' });
-    expect(m.items.get('file-chill').enabled).toBe(true);
+    for (const look of ['new', 'classic']) {
+      applyMenuState(m, { hasTrack: false, look });
+      expect(m.items.get('file-chill').enabled).toBe(false);
+      applyMenuState(m, { hasTrack: true, look });
+      expect(m.items.get('file-chill').enabled).toBe(true);
+    }
   });
 });
 

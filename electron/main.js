@@ -22,6 +22,7 @@ import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
 import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, searchEverythingItem, applyMenuState } from './appMenu.mjs';
 import { createSmallPlayer } from './smallPlayer.mjs';
+import { createEditorLink, EDITOR_WINDOW } from './tagEditorLink.mjs';
 import { modeBounds, stripBounds, stripDropBounds, stripBoundsAt, clampStripPosition, MINI_MIN_HEIGHT, STRIP_RESIZE_MIN_HEIGHT } from './windowModes.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -546,6 +547,19 @@ function createWindow() {
 let tagEditorWindow = null;
 let tagEditorReady = false;
 let pendingTagEditorTrack = null;
+let tagEditorLook = null; // the look it was opened in: each has its own page and kind of window
+// The new design's editor: unsaved changes, and the song it checks lyrics with (tagEditorLink.mjs).
+const editorLink = createEditorLink({
+  ipcMain,
+  editor: () => (tagEditorWindow?.isDestroyed() ? null : tagEditorWindow),
+  main: () => (mainWindow?.isDestroyed() ? null : mainWindow),
+  isQuitting: () => forceQuit,
+  onReady: () => {
+    tagEditorReady = true;
+    if (pendingTagEditorTrack) { sendToTagEditor(pendingTagEditorTrack); pendingTagEditorTrack = null; }
+  },
+  show: (win) => { if (!win.isVisible()) { centerInWorkArea(win); win.show(); } },
+});
 
 function sendToTagEditor(track) {
   if (tagEditorWindow && !tagEditorWindow.isDestroyed() && tagEditorReady) {
@@ -556,13 +570,16 @@ function sendToTagEditor(track) {
 }
 
 function createTagEditorWindow(track) {
-  if (tagEditorWindow && !tagEditorWindow.isDestroyed()) {
+  const look = isNewLook() ? 'new' : 'classic';
+  if (tagEditorWindow && !tagEditorWindow.isDestroyed() && tagEditorLook === look) {
     tagEditorWindow.focus();
     sendToTagEditor(track);
     return;
   }
+  tagEditorWindow?.destroy(); // (left open from the other look)
 
   tagEditorReady = false;
+  tagEditorLook = look;
   tagEditorWindow = new BrowserWindow({
     width: 960,
     height: 720, // fallback only, until the renderer's first resizeTagEditor message fits it to content
@@ -575,12 +592,13 @@ function createTagEditorWindow(track) {
       nodeIntegration: false,
       webSecurity: false // Search Online does cross-origin fetch(), same rationale as mainWindow
     },
-    vibrancy: 'under-window',
-    visualEffectState: 'active',
     titleBarStyle: 'hiddenInset',
-    transparent: true,
-    backgroundColor: '#00000000'
+    ...(look === 'new'
+      ? { ...EDITOR_WINDOW, backgroundColor: NEW_LOOK_BACK, trafficLightPosition: NEW_LOOK_BUTTONS }
+      : { vibrancy: 'under-window', visualEffectState: 'active', transparent: true, backgroundColor: '#00000000' }),
   });
+  const opened = tagEditorWindow;
+  editorLink.opened(opened);
 
   pendingTagEditorTrack = track;
 
@@ -590,13 +608,15 @@ function createTagEditorWindow(track) {
     // `test: '1'` exposes window.__sonusTagEditorTest so the smoke suite can
     // drive the Search Online popup without calling iTunes/MusicBrainz.
     tagEditorWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
-      query: SMOKE ? { editor: '1', test: '1' } : { editor: '1' },
+      query: { editor: '1', look, ...(SMOKE ? { test: '1' } : {}) },
     });
   } else {
-    tagEditorWindow.loadURL('http://localhost:5173?editor=1');
+    tagEditorWindow.loadURL(`http://localhost:5173?editor=1&look=${look}`);
   }
 
+  // (the new one's page is loaded after this moment: it says itself when it can take a song)
   tagEditorWindow.webContents.on('did-finish-load', () => {
+    if (look === 'new') { setTimeout(() => { if (!opened.isDestroyed() && !opened.isVisible()) opened.show(); }, 3000); return; }
     tagEditorReady = true;
     if (pendingTagEditorTrack) {
       sendToTagEditor(pendingTagEditorTrack);
@@ -612,6 +632,7 @@ function createTagEditorWindow(track) {
   });
 
   tagEditorWindow.on('closed', () => {
+    if (tagEditorWindow !== opened) return; // (another has taken its place)
     tagEditorWindow = null;
     tagEditorReady = false;
     // Next open is a fresh window and must centre again.
@@ -1356,6 +1377,19 @@ ipcMain.handle('lyrics:read', async (event, filePath) => {
     timedLyricsCache.set(filePath, { mtimeMs, lines: timed });
     if (timedLyricsCache.size > 8) timedLyricsCache.delete(timedLyricsCache.keys().next().value);
     return timed;
+  } catch {
+    return null;
+  }
+});
+
+// What the Tag Editor's form starts from: the file itself, as it is now. A song without a title has
+// none here, where the index shows its file name.
+ipcMain.handle('tags:read', async (event, filePath) => {
+  try {
+    const metadata = await mm.parseFile(filePath, { duration: true, skipCovers: true });
+    const { lines } = readLyrics(metadata);
+    const timed = lines?.some((l) => l.time !== null && l.text) ? lines.map(({ time, text }) => ({ time, text })) : null;
+    return { fields: readTagFields(metadata), lines: timed, duration: metadata.format.duration ?? null };
   } catch {
     return null;
   }

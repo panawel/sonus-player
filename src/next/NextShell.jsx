@@ -32,6 +32,7 @@ import Sidebar from './Sidebar.jsx';
 import { placeItems } from './places.js';
 import PlayerBar, { UpNextButton } from './PlayerBar.jsx';
 import UpNext from './UpNext.jsx';
+import Chill from './Chill.jsx';
 import SongDrag from './SongDrag.jsx';
 import Finder from './Finder.jsx';
 import { useMixes } from './useMixes.js';
@@ -71,7 +72,7 @@ export default function NextShell() {
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, volume, setVolume, toggleMute,
     startList, playTracksNext, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
-    visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, switchLook,
+    artworkRgb, visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, switchLook,
     addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, playbackHistory, queueSource, showToast,
   } = usePlayer();
   const size = useWindowSize();
@@ -133,6 +134,16 @@ export default function NextShell() {
   const roomBeside = size.w >= UP_NEXT_BESIDE_PAGE;
   const nextBeside = page !== 'now' && beside === 'next' && roomBeside;
 
+  // ── Chill Mode: a scene over the song's own screen (wide windows only, like the words beside it) ──
+  // Going to any other page leaves it; a window too small for it, or a small player, only hides it.
+  const [chill, setChill] = useSaved('chill', (c) => c === true);
+  const [chillUp, setChillUp] = useState(false); // (its first scene is on screen)
+  const chilling = chill && page === 'now' && kind === 'wide' && !!currentTrack && !isStripMode;
+  useEffect(() => { if (chill && wanted !== 'now') setChill(false); }, [chill, wanted, setChill]);
+  useEffect(() => { if (!chilling) setChillUp(false); }, [chilling]);
+  const openChill = () => { if (!currentTrackRef.current) return; go('now'); setChill(true); };
+  const enterChill = () => (kind === 'wide' ? openChill() : window.electronAPI?.enterChillMode?.()); // (fills the screen first)
+
   // ── The songs of this page: in order, then searched ────────────────────────
   const [sort, setSort] = useSaved('sort', (s) => readSort(s) ?? readSort(oldSort()) ?? MY_ORDER);
   const [rows, setRows] = useSaved('rows', (r) => (ROWS[r] ? r : 'large'));
@@ -191,7 +202,7 @@ export default function NextShell() {
   const canvasRef = useRef(null);
   const textRef = useRef(null);
   const getAudio = useCallback(() => audioRef.current, [audioRef]);
-  const { ok: drawn, stageRef, setLight, fly } = useStage({ canvasRef, textRef, track: currentTrack, isPlaying, active: !isStripMode, panel, page: onWall ? 'wall' : one ? 'one' : page !== 'now', size, getAudio });
+  const { ok: drawn, stageRef, setLight, fly } = useStage({ canvasRef, textRef, track: currentTrack, isPlaying, active: !isStripMode && !(chilling && chillUp), panel, page: onWall ? 'wall' : one ? 'one' : page !== 'now', size, getAudio });
   useEffect(() => { setCanDraw(drawn); }, [drawn]);
   // The covers a skip would land on, read ahead.
   useEffect(() => {
@@ -287,7 +298,7 @@ export default function NextShell() {
     revealTrack: (p) => followRef.current?.(p),
     onTracksRemoved: selection.prune,
     onOpened: () => { if (page !== 'now') go('now'); },
-    menu: { 'add-music': askForFiles, 'search-everything': findAll, 'go-to-current': () => { const p = currentTrackRef.current?.filePath; if (!p) return; if (onWall && !words && wallRef.current?.showSong(p)) return; showSong(p); } },
+    menu: { 'add-music': askForFiles, 'search-everything': findAll, 'enter-chill': openChill, 'exit-chill': () => setChill(false), 'go-to-current': () => { const p = currentTrackRef.current?.filePath; if (!p) return; if (onWall && !words && wallRef.current?.showSong(p)) return; showSong(p); } },
   };
 
   // Test hooks, like App.jsx's: only when the page is loaded with ?test=1.
@@ -323,7 +334,8 @@ export default function NextShell() {
       else { setBeside('next'); go('now'); }
     },
     heart: () => setFavourite([path], !isFavourite(path)),
-    more: (spot) => openSongMenu([path], spot, false),
+    chill: enterChill,
+    more: (spot) => openSongMenu([path], spot, false, undefined, chilling ? [] : [{ label: 'Chill Mode', onPick: enterChill }, '-']),
     artist: () => { const p = currentTrack && pagesOf(library, currentTrack).find((x) => x.type === 'artist'); if (p) go(pageKey('artist', p.id)); },
   });
   const onList = useLatest({
@@ -371,9 +383,9 @@ export default function NextShell() {
       {!drawn && currentTrack?.thumb && <img className="nx-plain" src={currentTrack.thumb} alt="" />}
 
       <SongDrag chosen={() => selection.selectedPathsRef.current}>
-        {page === 'now' ? (
-          <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode} inLibrary={!visitors.some((v) => v.filePath === path)} welcome={!library.length} textRef={textRef}>{panel === 'next' && upNext}</NowPlaying>
-        ) : <>
+        {page === 'now' ? <div inert={chilling} className={chilling && chillUp ? 'nx-under' : undefined}>
+          <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode && !chilling} canChill={wide} inLibrary={!visitors.some((v) => v.filePath === path)} welcome={!library.length} textRef={textRef}>{panel === 'next' && upNext}</NowPlaying>
+        </div> : <>
           {wide && <Sidebar groups={places} here={one ? HOME[at.type] : page} onGo={go} onAdd={askForFiles} onFind={findAll} />}
           {onWall ? (
             <WallPage {...library1} apiRef={wallRef} albums={albums} sort={wallSort} onSortMenu={(spot) => openAlbumSort(spot, wallSort, setWallSort)} {...room}
@@ -398,6 +410,7 @@ export default function NextShell() {
         </>}
       </SongDrag>
 
+      {chilling && <Chill {...shared} artworkRgb={artworkRgb} isPlaying={isPlaying} hold={!!menu || !!pending || finding} onUp={setChillUp} onLeave={() => setChill(false)} />}
       {finding && <Finder library={library} places={everyPlace} onClose={() => setFinding(false)} onOpen={(x) => go(x.type === 'place' ? x.id : pageKey(x.type, x.id))} onShow={showSong}
         onAll={(text) => { if (page !== 'songs') go('songs'); setQuery(text); }} onPlay={(list, start, text) => startList(list, { start, source: { label: `“${text}”`, item: { type: 'page', key: 'songs' } } })} />}
       {menu && <Menu at={menu.at} items={menu.items} onClose={() => setMenu(null)} />}

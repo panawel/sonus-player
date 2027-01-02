@@ -113,8 +113,7 @@ export function applyMenuState(menu, state) {
   // (the new design's own names and small player)
   set('file-mini', { label: state.look === 'new' ? 'Small Player' : 'Mini Mode' });
   set('file-strip', { label: state.look === 'new' ? 'Dock Player' : 'Strip Mode' });
-  // (the new design has no Chill mode yet)
-  set('file-chill', { enabled: hasTrack && state.look !== 'new' });
+  set('file-chill', { enabled: hasTrack });
   set('controls-shuffle', { checked: !!state.isShuffle });
   set('controls-repeat', { label: `Repeat: ${REPEAT_LABEL[state.repeatMode] ?? 'Off'}` });
 }
