@@ -68,7 +68,8 @@
 .nx[data-kind=wide]:not([data-page=now]) .nx-add { left: calc(50% + (var(--nx-side) + var(--nx-gap) - var(--nx-right-used, 0px)) / 2); width: min(620px, 100% - var(--nx-side) - var(--nx-right-used, 0px) - var(--nx-gap) * 4); }
 /* (on the song's own screen its name and buttons are at the bottom) */
 .nx[data-page=now] .nx-add { bottom: auto; top: 20px; }
-.nx[data-page=now][data-kind=column] .nx-add { top: 52px; }
+@media (max-width: 1040px) { .nx[data-page=now]:has(.nx-corner) .nx-add { top: 68px; } } /* (no room beside the corner's buttons) */
+.nx[data-page=now][data-kind=column] .nx-add { top: 68px; }
 .nx[data-page=now][data-kind=wide] .nx-add { width: min(560px, 100% - 320px); }
 .nx[data-page]:not([data-page=now]):has(.nx-add) { --nx-toast-bottom: calc(var(--nx-bar) + var(--nx-gap) * 3 + 84px); }
 .nx-add-covers { position: relative; flex: none; width: 68px; height: 56px; }
