@@ -50,12 +50,12 @@ function launch(profile, extra = []) {
 }
 // Asks the main page (over the remote-debugging port) to close its window, as the red button does.
 // `of`: part of another window's address, to close that one instead.
-async function closeMainWindow(port, of) {
+async function closeMainWindow(port, of, how = 'window.close()') {
   const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
   const page = targets.find((t) => t.type === 'page' && (of ? t.url.includes(of) : !t.url.includes('strip=1') && !t.url.includes('editor=1')));
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r) => { ws.onopen = r; });
-  ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'window.close(); 0' } }));
+  ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `${how}; 0` } }));
   await sleep(500);
   ws.close();
 }
@@ -138,7 +138,7 @@ const kill = (pid) => { if (alive(pid)) try { process.kill(pid, 'SIGKILL'); } ca
       await sleep(6000);
       wins = windowsOf(pid);
       check(isCard(wins), `small: reopened, it is the Card again (${JSON.stringify(wins)})`);
-      await closeMainWindow(port, 'small=');
+      await closeMainWindow(port, 'small=', "electronAPI.smallWindow('hide')");
       await sleep(800);
       check(alive(pid) && windowsOf(pid).length === 0, 'small: closing it hides it, and the app keeps running');
       quit(pid);

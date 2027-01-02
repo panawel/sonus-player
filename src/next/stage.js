@@ -155,8 +155,11 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
 
   const awake = () => active && !destroyed && !lost && !document.hidden;
   let moving = true;
-  const frame = (now) => {
+  const frame = () => {
     raf = 0;
+    // The frame's own stamp is not used: it can run ahead of this clock (it does on some Macs),
+    // which the wait below is worked out with, and the picture was drawn 12 times a second.
+    const now = performance.now();
     if (!awake()) { last = 0; return; }
     // (a timer can come back a little early: wait for the display frame that is really due)
     if (!moving && last && now - last < AMBIENT_MS - 2) { raf = requestAnimationFrame(frame); return; }

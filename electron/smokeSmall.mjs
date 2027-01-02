@@ -78,10 +78,11 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
   await key('Right');
   s = await waitFor(st, (x) => x.t >= 6.5);
   check(s.t >= 6.5 && s.t < 10, `→ moves 5 seconds on (${s.t.toFixed(1)}s, from about 2)`);
+  const loud = (await execM(st)).volume; // (an earlier section may have changed it)
   await key('Down');
-  s = await waitFor(st, (x) => x.volume < 0.99);
+  s = await waitFor(st, (x) => x.volume < loud - 0.01);
   v = await inSmall(view);
-  check(Math.abs(s.volume - 0.95) < 0.001 && v.line === 'Volume', `↓ turns the sound down a little and shows its line (${s.volume}, ${v.line})`);
+  check(Math.abs(s.volume - (loud - 0.05)) < 0.001 && v.line === 'Volume', `↓ turns the sound down a little and shows its line (${loud} to ${s.volume}, ${v.line})`);
   v = await until(() => inSmall(view), (x) => x.line !== 'Volume', 7000);
   check(v.line === 'Place in the song', `which then gives the song's line its place back (${v.line})`);
   await key('Up');
@@ -105,12 +106,34 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
   const put = small().getBounds();
   check(put.x + m === area.x && put.y + m === area.y + 60, `let go of half off the screen, it comes back whole (${put.x},${put.y})`);
 
-  // ── hidden is not closed
-  small().close();
+  // ── its picture keeps its pace, whatever clock the display's frames are stamped with (on a Mac this
+  // window's were ahead of performance.now(), and it was drawn 12 times a second instead of 30)
+  if (drawn) {
+    await inSmall(`(() => { const raf = window.requestAnimationFrame; window.requestAnimationFrame = (f) => raf((t) => f(t + 50)); return 0; })()`);
+    await until(() => inSmall(view), (x) => x.state === 'flowing');
+    const f0 = (await inSmall(view)).frames, at = Date.now();
+    await sleep(2000);
+    const fps = ((await inSmall(view)).frames - f0) / ((Date.now() - at) / 1000);
+    metrics.smallFps = Math.round(fps * 10) / 10;
+    check(fps > 17 && fps <= 32, `while a song plays its picture is drawn about 30 times a second (${fps.toFixed(1)})`);
+  }
+
+  // ── hidden is not closed: its own red button, then Cmd+W (on a Mac, what the menu really sends)
+  await inSmall(`document.querySelector('[aria-label="Hide the player"]').click()`);
+  w = await until(shown, (x) => !x.small);
+  check(!w.small && !w.main && !!small(), `its red button only hides it (${JSON.stringify(w)}, still open ${!!small()})`);
+  smallPlayer.reveal();
+  await until(shown, (x) => x.small);
+  if (process.platform === 'darwin') {
+    app.focus({ steal: true });
+    small().focus();
+    await until(() => small().isFocused(), (x) => x);
+    Menu.sendActionToFirstResponder('performClose:');
+  } else small().close();
   w = await until(shown, (x) => !x.small);
   await sleep(300);
   s = await execM(st);
-  check(!w.small && !w.main && !!small() && !s.paused, `the red button hides it and the music goes on (${JSON.stringify(w)}, paused ${s.paused})`);
+  check(!w.small && !w.main && !!small() && !s.paused, `Cmd+W hides it and the music goes on (${JSON.stringify(w)}, paused ${s.paused})`);
   app.emit('activate');
   w = await until(shown, (x) => x.small);
   check(w.small && !w.main, `a click on Sonus in the Dock shows it again (${JSON.stringify(w)})`);
@@ -151,7 +174,7 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
 
   await smallPlayer.open();
   const again = small().getBounds();
-  check(again.x === put.x && again.y === put.y && !small().isAlwaysOnTop(), `opened again it is where it was left, and Keep on Top is still off (${again.x},${again.y})`);
+  check(again.x === put.x && again.y === put.y && !small().isAlwaysOnTop(), `opened again it is where it was left, and Keep on Top is still off (${again.x},${again.y}, was ${put.x},${put.y}; on top ${small().isAlwaysOnTop()})`);
   smallPlayer.setOnTop(true);
   // ── the old design has no such player: switching to it goes back to the full window
   menuItem('view-new-design').click();

@@ -105,6 +105,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     const display = screen.getDisplayMatching(main.getBounds());
     const win = new BrowserWindow({
       ...smallBounds(size, display.workArea, keep().places[display.id]?.[size], glass),
+      enableLargerThanScreen: true, // or macOS moves it in by its shadow's width at the screen's edge
       frame: false, resizable: false, maximizable: false, fullscreenable: false, acceptFirstMouse: true, show: false, title: 'Sonus',
       transparent: glass, hasShadow: !glass, backgroundColor: glass ? '#00000000' : BACK,
       webPreferences: { ...webPreferences, ...prefs },
