@@ -108,7 +108,7 @@ export default function App() {
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
     visitors, addToLibrary, addTracks, removeTracks, setFavourite, buildSession, remountShell,
   } = usePlayer();
-  const queueSource = source?.item?.type === 'page' ? null : source; // (a page of the new design: nothing here to go to)
+  const queueSource = source?.item?.type === 'page' || source?.item?.type === 'set' ? null : source; // (a page or a Set of the new design: nothing here to go to)
   const [view, setView] = useState('library');
   const viewRef = useRef(view);
   viewRef.current = view;
