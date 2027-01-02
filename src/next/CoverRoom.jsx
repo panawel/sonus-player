@@ -78,7 +78,7 @@ export default function CoverRoom({ apiRef, albums, query = '', order = '', labe
   const play = (a) => {
     const wall = wallRef.current, i = albums.indexOf(a);
     if (!wall || i < 0) return;
-    fly(lightOf(a), () => { wall.hide(i); return wall.tile(i); }, () => on.play(a));
+    fly(lightOf(a), () => { if (!place.row) wall.hide(i); return wall.tile(i); } /* (a row stays on show: its cover too) */, () => on.play(a));
   };
   const open = (a) => { const t = wallRef.current?.tile(albums.indexOf(a)); on.open(a, t && { x: t.x, y: t.y, s: t.s * Math.cos(t.a) }); };
   const main = (a, other) => (opens !== other ? open : play)(a);
@@ -119,7 +119,7 @@ export default function CoverRoom({ apiRef, albums, query = '', order = '', labe
       onPointerCancel={() => wallRef.current?.lift()}
       onContextMenu={(e) => { e.preventDefault(); const i = wallRef.current?.pointed ?? -1; if (albums[i]) on.menu(albums[i], { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }); }}>
       {album && <div id="nx-wall-at" role="option" aria-selected="true" aria-setsize={albums.length} aria-posinset={pointed + 1} className="nx-hidden-words"
-        aria-label={[album.title, album.artist, album.single ? 'song' : `album, ${many(album.songs.length)}`, album.missing && 'files not found'].filter(Boolean).join(', ')} />}
+        aria-label={album.said ?? [album.title, album.artist, album.single ? 'song' : `album, ${many(album.songs.length)}`, album.missing && 'files not found'].filter(Boolean).join(', ')} />}
       {album && (
         <div ref={tagRef} className="nx-tag" style={{ visibility: 'hidden' }}>
           <div><b dir="auto">{album.title}</b><span dir="auto">{album.artist}</span></div>

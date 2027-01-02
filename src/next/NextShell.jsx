@@ -39,6 +39,7 @@ import Picker from './ui/Picker.jsx';
 import Chill from './Chill.jsx';
 import AddCard from './AddCard.jsx';
 import Care from './Care.jsx';
+import Listen from './Listen.jsx';
 import FixPanel from './FixPanel.jsx';
 import FixCard from './FixCard.jsx';
 import { oneByOne } from './care.js';
@@ -53,7 +54,7 @@ import Toast from './ui/Toast.jsx';
 
 // From this width Up next fits beside a Library page; below it, its button opens it on Now Playing.
 const UP_NEXT_BESIDE_PAGE = 1040;
-const PAGES = { wall: 'Wall', songs: 'Songs', albums: 'Albums', artists: 'Artists', genres: 'Genres', favourites: 'Favourites', care: 'Care' };
+const PAGES = { listen: 'Listen', wall: 'Wall', songs: 'Songs', albums: 'Albums', artists: 'Artists', genres: 'Genres', favourites: 'Favourites', care: 'Care' };
 const HOME = { album: 'albums', artist: 'artists', genre: 'genres', decade: 'songs', year: 'songs', quality: 'songs', language: 'songs', missing: 'care', mix: 'songs', set: 'songs', favourites: 'songs' }; // the place a page of one thing belongs to
 const count = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'song' : 'songs'}`;
 const isPage = (key) => typeof key === 'string' && (!!PAGES[key] || readPage(key).id !== null);
@@ -92,9 +93,9 @@ export default function NextShell() {
 
   // ── Where we are: 'now', or a Library page ─────────────────────────────────
   // ('songs', or one thing's own: 'album:…', 'artist:…', 'genre:…', 'set:…')
-  const [wanted, setWanted] = useSaved('page', (p) => (p === 'now' || isPage(p) ? p : 'now'));
+  const [wanted, setWanted] = useSaved('page', (p) => (p === 'now' || isPage(p) ? p : 'listen'));
   const backRef = useRef([]);
-  const lastLibraryRef = useRef(wanted === 'now' ? 'wall' : wanted);
+  const lastLibraryRef = useRef(wanted === 'now' ? 'listen' : wanted);
   const [canDraw, setCanDraw] = useState(true); // (the wall is drawn by the graphics card: without one, no wall)
   // No music yet, or a very short window: the song's own screen. Music but no song: the Library.
   const place = kind === 'short' || !library.length ? 'now' : wanted === 'now' && !currentTrack ? lastLibraryRef.current : wanted;
@@ -192,7 +193,7 @@ export default function NextShell() {
   const showSong = (filePath) => { if (page !== 'songs') go('songs'); else setQuery(''); setReveal(filePath); };
   // The list that plays is the one on show when Play is pressed, and stays it, whatever is sorted or
   // searched later.
-  const source = one && page !== 'favourites' ? { label: one.title ?? one.name, item: { type: at.type, key: at.id } } : { label: PAGES[page === 'now' ? 'songs' : page], item: { type: 'page', key: page === 'now' ? 'songs' : page } };
+  const source = one && page !== 'favourites' ? { label: one.title ?? one.name, item: { type: at.type, key: at.id } } : { label: PAGES[['now', 'listen', 'care'].includes(page) ? 'songs' : page], item: { type: 'page', key: ['now', 'listen', 'care'].includes(page) ? 'songs' : page } };
   const sourceOf = (type, x) => ({ label: x.title ?? x.name, item: { type, key: x.id } });
   const listed = one || page === 'songs'; // (this page shows songs)
   const play = (list, start) => startList(list, { start, source });
@@ -210,7 +211,12 @@ export default function NextShell() {
   // The first launch: the covers come up on a bare wall while the songs are counted over it. Playing one
   // of them, or going anywhere else, ends that; the card goes on counting.
   const firstRun = !!adding?.first && !(adding.finished && !adding.added);
-  useEffect(() => { if (firstRun) setWanted('wall'); }, [firstRun, setWanted]);
+  const wasFirstRef = useRef(false);
+  useEffect(() => {
+    if (firstRun) setWanted('wall');
+    else if (wasFirstRef.current) setWanted((p) => (p === 'wall' && libraryRef.current.length ? 'listen' : p)); // (all counted: now, what to play)
+    wasFirstRef.current = firstRun;
+  }, [firstRun, setWanted, libraryRef]);
   const counting = firstRun && (page === 'wall' || (!library.length && !currentTrack));
   const welcome = restoreAttempted && !library.length && !currentTrack;
 
@@ -229,12 +235,13 @@ export default function NextShell() {
   const shownNames = useMemo(() => (words ? names.filter((n) => words.every((w) => n.id.includes(w))) : names), [names, words]);
 
   // ── The picture ────────────────────────────────────────────────────────────
+  const [listenLit, setListenLit] = useState(false); // (Listen: a cover of its shelf is pointed at)
   const [look, setLook] = useSaved('look', (l) => (LOOKS[l] ? l : 'full'));
   const canvasRef = useRef(null);
   const textRef = useRef(null);
   const getAudio = useCallback(() => audioRef.current, [audioRef]);
   const [finding, setFinding] = useState(false); // (Search everything is open: the light rests, or its glass is blurred again 30 times a second)
-  const { ok: drawn, stageRef, setLight, fly } = useStage({ canvasRef, textRef, track: currentTrack, isPlaying: isPlaying && !finding, active: !isStripMode && !(chilling && chillUp), panel, page: onWall ? 'wall' : one ? 'one' : page !== 'now', look, size, getAudio });
+  const { ok: drawn, stageRef, setLight, fly } = useStage({ canvasRef, textRef, track: currentTrack, isPlaying: isPlaying && !finding, active: !isStripMode && !(chilling && chillUp), panel, page: onWall ? 'wall' : page === 'listen' ? (listenLit ? 'listen-lit' : 'listen') : one ? 'one' : page !== 'now', look, size, getAudio });
   useEffect(() => { setCanDraw(drawn); }, [drawn]);
   // The covers a skip would land on, read ahead.
   useEffect(() => {
@@ -340,7 +347,7 @@ export default function NextShell() {
     '-', { label: 'Small rows', checked: rows === 'small', onPick: () => setRows(rows === 'small' ? 'large' : 'small') },
     ...(one ? [] : ['-', { label: 'Care: see what is missing', onPick: () => go('care') }]),
   ] });
-  const places = [{ items: [...(drawn ? [{ id: 'wall', label: PAGES.wall }] : []), ...['songs', 'albums', 'artists', 'genres'].map((id) => ({ id, label: PAGES[id] })), { id: 'favourites', label: PAGES.favourites, onDrop: (paths) => setFavourite(paths, true) }] },
+  const places = [{ items: [{ id: 'listen', label: PAGES.listen }, ...(drawn ? [{ id: 'wall', label: PAGES.wall }] : []), ...['songs', 'albums', 'artists', 'genres'].map((id) => ({ id, label: PAGES[id] })), { id: 'favourites', label: PAGES.favourites, onDrop: (paths) => setFavourite(paths, true) }] },
     { title: 'Your sets', items: [{ id: 'new-set', label: 'New Set', mark: <NewMark />, onPick: newSet, onDrop: (paths) => makeSet('', paths) },
       ...mySets.map((s) => ({ id: `set:${s.id}`, label: s.name, mark: <Stack covers={s.stack} />, onDrop: (paths) => addToSet(s.id, paths), onMenu: (spot) => openKeptMenu(s, spot) }))] }];
   const here = kept ? where : one ? HOME[at.type] : page;
@@ -350,7 +357,7 @@ export default function NextShell() {
   const everyPlace = [...places.flatMap((g) => g.items), { id: 'care', label: PAGES.care }, { id: 'now', label: 'Now Playing' }].filter((p) => !p.onPick && p.id !== where && (p.id !== 'now' || currentTrack));
 
   // ── Keys and menu items that belong to the screen ──────────────────────────
-  const find = () => { if (page === 'now' || page === 'care') go(page === 'care' || lastLibraryRef.current === 'care' ? 'songs' : lastLibraryRef.current); setTimeout(() => { searchRef.current?.focus(); searchRef.current?.select(); }, 30); };
+  const find = () => { if (['now', 'care', 'listen'].includes(page)) go(page !== 'now' || ['care', 'listen'].includes(lastLibraryRef.current) ? 'songs' : lastLibraryRef.current); setTimeout(() => { searchRef.current?.focus(); searchRef.current?.select(); }, 30); };
   const keys = useLatest({
     find,
     selectAll: () => {
@@ -452,6 +459,24 @@ export default function NextShell() {
   // (from the grid the album plays without leaving the page)
   const playHere = (type, x) => startList(x.songs, { start: null, source: sourceOf(type, x) });
   const onGrid = useLatest({ play: (a) => playHere('album', a), open: openAlbum, menu: (a, spot) => openGroupMenu('album', a, spot, () => playHere('album', a)) });
+  // ── Listen: go on with the last list, or start from its shelf ──────────────
+  const [shelf, setShelf] = useSaved('shelf', (s) => (typeof s === 'string' ? s : 'added'));
+  const shelfType = { added: 'album', decades: 'decade' };
+  const onListen = useLatest({
+    song: () => go('now'),
+    pickUp: (from) => { if (from?.live) togglePlay(); else if (from) startList(from.songs, { start: null, source: from.source }); else startList(library, { start: null, shuffle: true, source: { label: PAGES.songs, item: { type: 'page', key: 'songs' } } }); },
+    // (the page those songs came from; a list with no page is in Up next)
+    songs: (from) => {
+      const item = from?.source?.item, key = !from ? 'songs' : item?.type === 'page' ? item.key : item ? pageKey(item.type, item.key) : null;
+      const real = key && isPage(key) && (!item || item.type === 'page' || (item.type === 'set' ? mySets.some((s) => s.id === item.key) : item.type === 'mix' || !!findOne(library, readPage(key))));
+      if (from?.live && isPlaying) { on.upNext(); return; }
+      if (real) { if (key === 'songs' && from?.live) showSong(from.songs[0].filePath); else go(key); } else if (from?.live) { setBeside('next'); go('now'); } else go('songs');
+    },
+    play: (kindOf, x, items) => (kindOf === 'unheard' ? startList(items.map((i) => i.songs[0]), { start: x.songs[0], source: { label: 'Not heard in a year', item: null } })
+      : kindOf === 'sets' ? startList(x.songs, { start: null, source: { label: x.title, item: { type: 'set', key: x.id } } }) : playHere(shelfType[kindOf], x.of ?? x)),
+    open: (kindOf, x, from) => { if (kindOf === 'unheard') { const p = pagesOf(library, x.songs[0])[0]; if (p) go(pageKey(p.type, p.id), from); } else if (kindOf === 'sets') openSet(x.id); else openOne(shelfType[kindOf], x.of ?? x, from); },
+    menu: (kindOf, x, spot) => (kindOf === 'unheard' ? openSongMenu([x.songs[0].filePath], spot, false) : kindOf === 'sets' ? openKeptMenu(x.of, spot) : openGroupMenu(shelfType[kindOf], x.of ?? x, spot, () => playHere(shelfType[kindOf], x.of ?? x))),
+  });
   const onNames = useLatest({ open: (x) => openOne(page === 'artists' ? 'artist' : 'genre', x), menu: (x, spot) => { const type = page === 'artists' ? 'artist' : 'genre'; openGroupMenu(type, x, spot, () => playHere(type, x)); } });
   const onOneList = useLatest({ ...onList, play: (list) => onList.playAll(list), more: (spot) => (kept ? openKeptMenu(kept, spot) : openGroupMenu(at.type, one, spot, () => onList.playAll(all))), move: (paths, before) => sets.move(one.id, paths, before) });
   const onNext = useLatest({
@@ -498,6 +523,9 @@ export default function NextShell() {
               facts={page === 'album' ? [parseInt(one.year, 10) || null, one.genre] : [one.albums?.length > 1 && `${one.albums.length.toLocaleString('en-US')} albums`]}
               onFix={at.type === 'missing' ? openFixMenu : null} breaks={breaks} quiet={page === 'mix'} all={all} songs={songs} onBack={back} width={width} selection={selection} setLight={setLight} empty={page === 'set' ? 'No songs yet. Choose Add to Set in the menu of any song.' : page === 'favourites' ? 'Press the heart on a song to keep it here' : page === 'mix' ? mixWords : ''} {...(page === 'album' ? null : { sort: pageSort, firstSort, onSort: setPageSort, onSortMenu: (spot) => openSortMenu(spot, pageSort, setPageSort, firstSort) })}
               left={room.left} right={room.right} size={size} room={drawn ? { ...room, at: spotsRef.current.get(`${where} row`) ?? 0, onScroll: (x) => spotsRef.current.set(`${where} row`, x), on: onGrid } : null} on={onOneList} listProps={listProps} />
+          ) : page === 'listen' ? (
+            <Listen library={library} sets={mySets} visitors={visitors} byPath={byPath} song={currentTrack} isPlaying={isPlaying} source={queueSource} onPlaces={library1.onPlaces} size={size} left={room.left} right={room.right}
+              choice={shelf} onChoice={setShelf} room={drawn ? room : null} setLight={setLight} onLit={setListenLit} on={onListen} />
           ) : page === 'care' ? (
             <Care library={library} onBack={back} onPlaces={library1.onPlaces} onOpen={(type, id) => go(pageKey(type, id))} />
           ) : page === 'albums' ? (
