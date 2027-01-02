@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DOCK_GAP, dockEnds, dockPlayerBounds, dockPlayerDrop, dockTiles, inside } from './dockPlace.mjs';
+import { DOCK, DOCK_GAP, dockEnds, dockPlayerBounds, dockPlayerDrop, dockTiles, inside } from './dockPlace.mjs';
 import { stripBand } from './windowModes.mjs';
 
 const display = (band, width = 1728) => ({ bounds: { x: 0, y: 0, width, height: 1117 }, workArea: { x: 0, y: 33, width, height: 1117 - 33 - band } });
@@ -17,11 +17,16 @@ describe('dockTiles', () => {
 });
 
 describe('dockPlayerBounds', () => {
+  it('matches the Dock it was measured on: 16 kept apps, two folders, no recent ones', () => {
+    const d = display(52), info = { ...dock(16), folders: 2 };
+    expect(ends(d, info)).toEqual({ left: 521, right: 1207 });
+    expect(dockPlayerBounds(d, info)).toMatchObject({ x: 1207 + DOCK_GAP, y: 1067, height: 45 });
+  });
   it('stands right beside the Dock, as high as it, and follows its height and its end', () => {
     for (const band of [50, 75, 100]) for (const n of [4, 8]) {
       const d = display(band), b = dockPlayerBounds(d, dock(n));
       expect(Math.abs(b.x - ends(d, dock(n)).right - DOCK_GAP)).toBeLessThanOrEqual(0.5);
-      expect(b.height).toBe(Math.round(band * 0.88));
+      expect(b.height).toBe(Math.round(band * DOCK.height));
       expect(b.y).toBeGreaterThan(1117 - band);
       expect(b.y + b.height).toBeLessThan(1117);
       expect(b.x + b.width).toBeLessThanOrEqual(1728);
@@ -29,10 +34,10 @@ describe('dockPlayerBounds', () => {
   });
   it('with little room it is only the cover and the buttons, and with none it floats over the corner', () => {
     const full = dockPlayerBounds(display(80), dock(4)).width, d = display(80, 1440);
-    const short = dockPlayerBounds(d, dock(11));
+    const short = dockPlayerBounds(d, dock(14));
     expect(short.width).toBeLessThan(full);
     expect(short.x + short.width).toBeLessThanOrEqual(1440);
-    const none = dockPlayerBounds(d, dock(18));
+    const none = dockPlayerBounds(d, dock(22));
     expect(none.y + none.height).toBeLessThan(1117 - 80);
   });
   it('floats in the bottom right corner where there is no band', () => {

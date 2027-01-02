@@ -1,7 +1,7 @@
 /* The Dock player (DockApp.jsx): its window's height is the Dock's, and --u is a hundredth of it. */
 html:has(.dk), body:has(.dk) { background: none; overflow: hidden; }
-.dk { --u: 1vh; position: fixed; inset: 0; box-sizing: border-box; display: flex; align-items: center; gap: max(10px, calc(15 * var(--u))); padding: 0 max(10px, calc(16 * var(--u))) 0 calc(10 * var(--u)); overflow: hidden; border-radius: calc(30 * var(--u)); background: var(--color, #17181d); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28); }
-.dk-cover { position: relative; flex: none; width: calc(80 * var(--u)); height: calc(80 * var(--u)); border-radius: calc(21 * var(--u)); overflow: hidden; display: grid; place-items: center; background: rgba(255, 255, 255, .12); color: var(--nx-text-2); }
+.dk { --u: 1vh; position: fixed; inset: 0; box-sizing: border-box; display: flex; align-items: center; gap: max(10px, calc(15 * var(--u))); padding: 0 max(10px, calc(16 * var(--u))) 0 calc(10 * var(--u)); overflow: hidden; border-radius: calc(33 * var(--u)); background: var(--color, #17181d); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28); }
+.dk-cover { position: relative; flex: none; width: calc(80 * var(--u)); height: calc(80 * var(--u)); border-radius: calc(23 * var(--u)); overflow: hidden; display: grid; place-items: center; background: rgba(255, 255, 255, .12); color: var(--nx-text-2); }
 .dk-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dk-cover > .nx-icon { width: 46%; height: 46%; }
 .dk-cover span { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .5); color: #fff; opacity: 0; transition: opacity var(--nx-quick); }

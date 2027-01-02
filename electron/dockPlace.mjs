@@ -7,8 +7,9 @@
 // drags the player once, and what is kept is the distance from that worked out end.
 import { stripBand } from './windowModes.mjs';
 
-// Shares of the band's height (a first guess: still to be measured on a real Dock).
-export const DOCK = { below: 0.06, height: 0.88, tile: 0.79, gap: 0.24, ends: 0.16 };
+// Shares of the band's height, measured on a real Dock: in a band of 52 points the bar is 45 high and
+// 5 above the screen's edge, an icon takes 33, the thin line 14, and the two ends 12 together.
+export const DOCK = { below: 5 / 52, height: 45 / 52, tile: 33 / 52, gap: 14 / 52, ends: 12 / 52 };
 export const DOCK_GAP = 8;        // between the Dock and the player
 export const DOCK_SNAP = 28;      // dropped with its middle this close above the band: beside the Dock
 const FREE_HEIGHT = 56;           // where there is no band (a hidden Dock, or one on a side)
