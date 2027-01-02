@@ -18,7 +18,7 @@ describe('dockTiles', () => {
 
 describe('dockPlayerBounds', () => {
   it('matches the Dock it was measured on: 16 kept apps, two folders, no recent ones', () => {
-    const d = display(52), info = { ...dock(16), folders: 2 };
+    const d = display(51), info = { ...dock(16), folders: 2 };
     expect(ends(d, info)).toEqual({ left: 521, right: 1207 });
     expect(dockPlayerBounds(d, info)).toMatchObject({ x: 1207 + DOCK_GAP, y: 1067, height: 45 });
   });
