@@ -1,15 +1,15 @@
 /* Sets: their sign, their page's top (SongPage.jsx with `stack`), and how they are made. */
 .nx-mini, .nx-place .nx-mini { position: relative; flex: none; width: 34px; height: 34px; margin-left: -4px; overflow: visible; }
 .nx-mini > * { position: absolute; left: 0; bottom: 0; width: 28px; height: 28px; border-radius: 7px; object-fit: cover; box-shadow: 0 2px 6px rgba(0, 0, 0, .4); z-index: 2; }
-.nx-mini > :nth-child(2) { left: 5px; bottom: 4px; width: 26px; height: 26px; z-index: 1; filter: brightness(.72); }
-.nx-mini > :nth-child(3) { left: 11px; bottom: 9px; width: 23px; height: 23px; z-index: 0; filter: brightness(.5); }
+.nx-mini > :nth-child(2) { left: 7px; bottom: 4px; width: 25px; height: 25px; z-index: 1; filter: brightness(.82); }
+.nx-mini > :nth-child(3) { left: 13px; bottom: 8px; width: 22px; height: 22px; z-index: 0; filter: brightness(.64); }
 .nx-mini > i { display: grid; place-items: center; background: rgba(255, 255, 255, .13); box-shadow: none; }
 .nx-mini .nx-icon { width: 14px; height: 14px; }
 .nx-place:has(.nx-mini) { height: 46px; }
 .nx-picker [role=option]:has(.nx-mini) { height: 46px; padding-left: 12px; }
 .nx-picker .nx-mini img { width: 28px; height: 28px; border-radius: 7px; }
-.nx-picker .nx-mini img:nth-child(2) { width: 26px; height: 26px; }
-.nx-picker .nx-mini img:nth-child(3) { width: 23px; height: 23px; }
+.nx-picker .nx-mini img:nth-child(2) { width: 25px; height: 25px; }
+.nx-picker .nx-mini img:nth-child(3) { width: 22px; height: 22px; }
 .nx-picker [role=option] span.nx-mini { overflow: visible; }
 .nx-picker h2 { padding: 8px 8px 10px; font-size: 14px; font-weight: 700; }
 .nx-picker small { margin-left: auto; padding-left: 10px; flex: none; font-size: 12.5px; color: var(--nx-text-3); font-variant-numeric: tabular-nums; }
