@@ -18,7 +18,7 @@
 /* ── the song ─────────────────────────────────────────────────────────────── */
 .nx-now { position: absolute; left: var(--nx-edge); bottom: 40px; width: var(--nx-col); container-type: inline-size; }
 .nx-words { margin-bottom: 26px; }
-.nx-words-in { animation: nx-words .6s var(--nx-ease) both; }
+.nx-words-in { animation: nx-words .6s var(--nx-ease) backwards; isolation: isolate; }
 @keyframes nx-words { from { opacity: 0; transform: translateY(14px); } }
 .nx-words h1 {
   font-size: clamp(38px, 5.7vw, 84px); line-height: 1; font-weight: 800; letter-spacing: -.04em; text-wrap: balance;
@@ -62,7 +62,7 @@
   position: absolute; z-index: 6; left: 50%; bottom: calc(var(--nx-bar) + var(--nx-gap) * 2); width: min(620px, 100% - 32px); min-height: 84px; padding: 14px 18px; display: flex; align-items: center; gap: 10px; overflow: hidden; border-radius: 24px;
   transform: translateX(-50%); background: rgba(24, 24, 30, .74); backdrop-filter: blur(40px) saturate(1.8); -webkit-app-region: no-drag;
   box-shadow: 0 18px 60px rgba(0, 0, 0, .5), inset 0 0 0 .5px rgba(255, 255, 255, .22), inset 0 1px 0 rgba(255, 255, 255, .14);
-  animation: nx-add var(--nx-slow) var(--nx-ease) both;
+  animation: nx-add var(--nx-slow) var(--nx-ease) backwards; isolation: isolate;
 }
 @keyframes nx-add { from { opacity: 0; transform: translate(-50%, 24px); } }
 .nx[data-kind=wide]:not([data-page=now]) .nx-add { left: calc(50% + (var(--nx-side) + var(--nx-gap) - var(--nx-right-used, 0px)) / 2); width: min(620px, 100% - var(--nx-side) - var(--nx-right-used, 0px) - var(--nx-gap) * 4); }
@@ -307,7 +307,7 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 .nx-carried[data-many] .nx-thumb { box-shadow: 4px -3px 0 -1px rgba(255, 255, 255, .35), 8px -6px 0 -2px rgba(255, 255, 255, .18); margin-right: 6px; }
 
 /* the player bar */
-.nx-bar { position: absolute; left: calc(var(--nx-gap) * 2 + var(--nx-side)); right: calc(var(--nx-right-used, 0px) + var(--nx-gap)); bottom: var(--nx-gap); height: var(--nx-bar); container-type: inline-size; animation: nx-page var(--nx-slow) var(--nx-ease) both; }
+.nx-bar { position: absolute; left: calc(var(--nx-gap) * 2 + var(--nx-side)); right: calc(var(--nx-right-used, 0px) + var(--nx-gap)); bottom: var(--nx-gap); height: var(--nx-bar); container-type: inline-size; animation: nx-page var(--nx-slow) var(--nx-ease) backwards; isolation: isolate; }
 .nx-bar .nx-thumb { position: absolute; left: 14px; top: 14px; width: 56px; height: 56px; border-radius: 11px; box-shadow: 0 2px 10px rgba(0, 0, 0, .4); }
 .nx-who { position: absolute; left: 84px; top: 11px; width: calc(50% - 198px); text-align: left; }
 .nx-who b, .nx-who span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
@@ -366,7 +366,7 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 .nx-tag .nx-b:hover { background: rgba(255, 255, 255, .28); }
 .nx-tag .nx-icon { width: 17px; height: 17px; }
 :root[data-kbd-nav] .nx-wall:has(.nx-wall-room:focus-visible) .nx-tag { box-shadow: 0 0 0 2.5px #fff; }
-.nx-wallbar { position: absolute; left: calc(var(--nx-gap) * 2 + var(--nx-side)); right: calc(var(--nx-right-used, 0px) + var(--nx-gap)); top: var(--nx-gap); height: 54px; padding: 0 8px; display: flex; align-items: center; gap: 12px; animation: nx-fade var(--nx-slow) both; }
+.nx-wallbar { position: absolute; left: calc(var(--nx-gap) * 2 + var(--nx-side)); right: calc(var(--nx-right-used, 0px) + var(--nx-gap)); top: var(--nx-gap); height: 54px; padding: 0 8px; display: flex; align-items: center; gap: 12px; animation: nx-fade var(--nx-slow) backwards; isolation: isolate; }
 .nx-wallbar .nx-field { width: 210px; flex: 0 1 210px; }
 .nx-wallbar h1 .nx-drop { margin-left: 0; }
 .nx-ruler { flex: 1; min-width: 0; position: relative; height: 44px; margin: 0 22px 0 14px; touch-action: none; border-radius: 8px; }

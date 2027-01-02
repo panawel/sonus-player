@@ -326,6 +326,26 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     return;
   }
 
+  // The page taken apart while it runs, each step on top of the one before: whose graphics memory is it?
+  if (mode === 'peel') {
+    app.focus({ steal: true });
+    result.peel = {};
+    const steps = { asIs: '', noFades: '* { mask-image: none !important; }', noPicture: '.nx-stage { display: none !important; }', noList: '.nx-list, .nx-lyrics { display: none !important; }',
+      noBars: '.nx-side, .nx-bar, .nx-corner { display: none !important; }', nothing: '.nx { display: none !important; }' };
+    const middle = async () => { await sleep(4000); const all = []; for (let i = 0; i < 3; i++) { all.push(await memoryMb()); await sleep(700); } const g = (m) => m.byProcess?.GPU ?? 0; all.sort((x, y) => g(x) - g(y)); return { all: all[1].footprint ?? all[1].workingSet, gpu: g(all[1]), tab: all[1].byProcess?.Tab }; };
+    for (const page of ['library', 'now_playing']) {
+      const out = result.peel[page] = {}, keys = [];
+      await play(true);
+      await view(page);
+      for (const [name, css] of Object.entries(steps)) { if (css) keys.push(await mainWindow.webContents.insertCSS(css)); out[name] = await middle(); }
+      for (const k of keys) await mainWindow.webContents.removeInsertedCSS(k);
+      out.asIsAgain = await middle();
+      await play(false); out.paused = await middle();
+    }
+    print();
+    return;
+  }
+
   // What holds the memory, page by page (measure-speed.mjs --memory).
   if (mode === 'memory') {
     app.focus({ steal: true });

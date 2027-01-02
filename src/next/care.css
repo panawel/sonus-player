@@ -27,7 +27,7 @@
 .nx-care-bar i { height: 8px; width: max(8px, calc(var(--part) * 100%)); border-radius: 4px; background: #fff; }
 .nx-care-bar em { min-width: 48px; font-style: normal; text-align: right; color: var(--nx-text-2); font-variant-numeric: tabular-nums; }
 
-.nx-fix { display: flex; flex-direction: column; -webkit-app-region: no-drag; animation: nx-page var(--nx-slow) var(--nx-ease) both; }
+.nx-fix { display: flex; flex-direction: column; -webkit-app-region: no-drag; animation: nx-page var(--nx-slow) var(--nx-ease) backwards; isolation: isolate; }
 .nx-fix > header { display: flex; align-items: center; justify-content: space-between; padding: 18px 12px 10px 20px; }
 .nx-fix h2 { font-size: 23px; font-weight: 750; letter-spacing: -.025em; }
 .nx-fix header .nx-icon { width: 18px; height: 18px; }

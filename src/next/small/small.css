@@ -35,7 +35,7 @@ html:has(.sm), body:has(.sm) { background: none; overflow: hidden; }
 .sm-lights button:active { filter: brightness(.75); }
 
 /* ── the looks ────────────────────────────────────────────────────────────── */
-.sm-words { animation: sm-in .25s both; } /* (a new look may put them elsewhere) */
+.sm-words { animation: sm-in .25s backwards; isolation: isolate; } /* (a new look may put them elsewhere) */
 @keyframes sm-in { from { opacity: 0; } }
 /* (a frame or a record stands right above it) */
 .sm[data-size=square]:is([data-look=framed], [data-look=vinyl]) h1 { -webkit-line-clamp: 1; }
@@ -57,7 +57,7 @@ html:has(.sm), body:has(.sm) { background: none; overflow: hidden; }
 .sm[data-lyrics] .sm-words h1 { transition: padding-left var(--nx-quick); }
 .sm[data-inside][data-lyrics] .sm-words.sm-words h1 { padding-left: 66px; }
 .sm[data-lyrics] .sm-lights { left: 22px; top: 25px; } /* (in the title's line) */
-.sm .nx-lyrics { position: relative; flex: 1; min-height: 0; margin: 4px 0 10px; animation: sm-in .25s both; }
+.sm .nx-lyrics { position: relative; flex: 1; min-height: 0; margin: 4px 0 10px; animation: sm-in .25s backwards; isolation: isolate; }
 .sm .nx-lyrics .lyrics-spot-scroll { padding: 14cqh 0 52cqh; mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 78%, transparent 100%); }
 .sm .nx-lyrics .lyrics-spot-line { font-size: 22px; line-height: 1.2; }
 .sm[data-size=square] .nx-lyrics .lyrics-spot-line { font-size: 19px; }

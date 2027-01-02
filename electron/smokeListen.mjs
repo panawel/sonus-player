@@ -65,7 +65,7 @@ export async function smokeListen({ mainWindow, fixture, check, waitFor, sleep, 
   mainWindow.webContents.sendInputEvent({ type: 'mouseMove', x: 700, y: 40 });
   await shot('listen-2-left');
   const frames = () => exec(`Number(document.querySelector('.nx-stage').dataset.frames || 0)`);
-  await waitFor(`(() => { const n = Number(document.querySelector('.nx-stage').dataset.frames || 0), now = performance.now(), w = window.__was; if (!w || w.n !== n) { window.__was = { n, at: now }; return false; } return now - w.at > 500; })()`, (v) => v === true, 9000);
+  await waitFor(`document.querySelector('.nx-stage').dataset.state`, (v) => v === 'still', 20000); // (its own word: a slow machine rests longer than this between two frames)
   const n = await frames(), same = JSON.stringify(await exec(page));
   await sleep(1500);
   check(await frames() === n && JSON.stringify(await exec(page)) === same, 'and then nothing moves or changes by itself');

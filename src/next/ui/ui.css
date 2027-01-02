@@ -106,13 +106,13 @@
 .nx-chip i { font-style: normal; font-weight: 500; font-size: 12.5px; opacity: .72; font-variant-numeric: tabular-nums; }
 
 /* ── something arriving: one motion for pages, one for panels ─────────────── */
-.nx-page-in { animation: nx-page var(--nx-slow) var(--nx-ease) both; }
+.nx-page-in { animation: nx-page var(--nx-slow) var(--nx-ease) backwards; isolation: isolate; }
 @keyframes nx-page { from { opacity: 0; transform: translateY(12px) scale(.992); } }
-.nx-panel-in { animation: nx-panel var(--nx-slow) .06s var(--nx-ease) both; }
+.nx-panel-in { animation: nx-panel var(--nx-slow) .06s var(--nx-ease) backwards; isolation: isolate; }
 @keyframes nx-panel { from { opacity: 0; transform: translateX(28px); } }
 @keyframes nx-fade { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   .nx-ui *, .nx-ui { animation-name: none !important; transition-duration: .01s !important; }
-  .nx-ui :is(.nx-page-in, .nx-panel-in, .nx-menu, .nx-toast) { animation: nx-fade .15s both !important; }
+  .nx-ui :is(.nx-page-in, .nx-panel-in, .nx-menu, .nx-toast) { animation: nx-fade .15s backwards !important; isolation: isolate; }
 }

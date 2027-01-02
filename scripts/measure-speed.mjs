@@ -11,6 +11,7 @@
 //   node scripts/measure-speed.mjs [same] --new-design --memory[=songs,wall] [--cover=big.jpg]   what holds the memory,
 //     page by page (and --parts: in Chromium's words too, which makes the pages after the first read high); every song then has that picture, as large as real ones are (the fixture's is 300px)
 //   node scripts/measure-speed.mjs [same] --new-design --without[=picture,page]   memory without one thing at a time
+//   node scripts/measure-speed.mjs [same] --new-design --peel   the page taken apart while it runs (~2 min)
 //
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus
 // and leave the Mac alone while it runs (~2 min), on power: the GPU number includes every app. The
@@ -111,6 +112,9 @@ try {
   } else if (args.some((a) => a.startsWith('--memory'))) {
     await launch('launch');
     console.log(JSON.stringify((await launch('memory')).memory, null, 1));
+  } else if (args.includes('--peel')) {
+    await launch('launch');
+    console.log(JSON.stringify((await launch('peel')).peel, null, 1));
   } else if (args.some((a) => a.startsWith('--without'))) {
     await launch('launch');
     const chosen = args.find((a) => a.startsWith('--without='))?.slice(10).split(',');
