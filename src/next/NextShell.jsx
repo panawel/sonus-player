@@ -204,7 +204,8 @@ export default function NextShell() {
   const canvasRef = useRef(null);
   const textRef = useRef(null);
   const getAudio = useCallback(() => audioRef.current, [audioRef]);
-  const { ok: drawn, stageRef, setLight, fly } = useStage({ canvasRef, textRef, track: currentTrack, isPlaying, active: !isStripMode && !(chilling && chillUp), panel, page: onWall ? 'wall' : one ? 'one' : page !== 'now', size, getAudio });
+  const [finding, setFinding] = useState(false); // (Search everything is open: the light rests, or its glass is blurred again 30 times a second)
+  const { ok: drawn, stageRef, setLight, fly } = useStage({ canvasRef, textRef, track: currentTrack, isPlaying: isPlaying && !finding, active: !isStripMode && !(chilling && chillUp), panel, page: onWall ? 'wall' : one ? 'one' : page !== 'now', size, getAudio });
   useEffect(() => { setCanDraw(drawn); }, [drawn]);
   // The covers a skip would land on, read ahead.
   useEffect(() => {
@@ -258,7 +259,6 @@ export default function NextShell() {
   const places = [{ items: [...(drawn ? [{ id: 'wall', label: PAGES.wall }] : []), ...['songs', 'albums', 'artists', 'genres'].map((id) => ({ id, label: PAGES[id] })), { id: 'favourites', label: PAGES.favourites, onDrop: (paths) => setFavourite(paths, true) }] }];
 
   // ── Search everything (⌘K) ─────────────────────────────────────────────────
-  const [finding, setFinding] = useState(false);
   const findAll = () => { if (!library.length || counting) return; setMenu(null); setFinding((f) => !f); };
   const everyPlace = [...places.flatMap((g) => g.items), { id: 'now', label: 'Now Playing' }].filter((p) => p.id !== where && (p.id !== 'now' || currentTrack));
 

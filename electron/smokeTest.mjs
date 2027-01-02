@@ -5392,6 +5392,17 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const after = await execF(`(window.__sonusTest.getQueue().paths ?? []).map(p => Number(p.match(/smoke-fi-(\\d+)/)?.[1]))`);
     check(!s.open && s.cur === 0 && s.page === 'albums' && /nx-list|nx-rows/.test(s.active), `Return on a song plays it, and the page is as it was (song ${s.cur}, ${s.page}, ${s.active})`);
     check(after.join() === '0,11,2,1,3', `and the songs found come after it (${after})`);
+    // (its glass over a moving picture cost a third more graphics than any page: the light rests while it is open)
+    const picture = `document.querySelector('.nx-stage')?.dataset.state ?? null`;
+    if (await execF(picture)) {
+      await execF(`document.querySelector('audio').loop = true; 0`);
+      await waitFor(picture, v => v === 'flowing');
+      item.click();
+      const rest = await waitFor(picture, v => v === 'still', { timeout: 6000 * SLOW });
+      await key('Escape');
+      const on = await waitFor(picture, v => v === 'flowing', { timeout: 6000 * SLOW });
+      check(rest === 'still' && on === 'flowing', `the picture rests while it is open, and moves again after (${rest}, then ${on})`);
+    }
     await execF(`document.querySelector('audio').pause(); 0`);
 
     // ⌘Return shows the song among all songs; Escape empties the field, then closes; a press beside the pane closes
