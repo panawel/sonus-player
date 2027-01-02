@@ -24,6 +24,7 @@ describe('Up next', () => {
     expect(show(moveSongs(s('xy'), { paths: ['x'], from: 'added', to: 'list', before: 'e' }))).toBe('y|cdxef');
     expect(show(moveSongs(s('xy'), { paths: ['d'], to: 'added' }))).toBe('xyd|cdef');
     expect(show(moveSongs(s('xd'), { paths: ['d'], from: 'added', to: 'added', before: 'x' }))).toBe('dx|cdef');
+    expect(show(moveSongs(s('xb'), { paths: ['b'], from: 'added', to: 'list' }))).toBe('xb|cdef'); // (the song the list is at: never lost)
     expect(show(moveSongs({ queue: null, added: [] }, { paths: ['z'], to: 'list', current: 'a' }))).toBe('|z');
   });
   it('removes and clears', () => {

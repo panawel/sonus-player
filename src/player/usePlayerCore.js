@@ -25,7 +25,7 @@ import { playbackClock } from '../playbackClock.js';
 import { glowRgb } from '../glowColor.js';
 import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, fixedQueue, undoUpNext, queueFromSaved } from '../playQueue.js';
 import { upNextStore, playQueueRef, addedRef as forcedNextQueueRef, addSongs, moveSongs, removeSongs, clearSongs } from './upNextStore.js';
-import { favouritesStore, withHearts } from './favourites.js';
+import { favouritesStore, withHearts, isFavourite, useFavourite } from './favourites.js';
 import { setsStore, newSet, addToSet, removeFromSet, moveInSet, renameSet, deleteSet, putSetBack, withDetails } from './setsStore.js';
 import { listsPlayedStore, withList } from './listsPlayed.js';
 import { restoreKept, createKeptSaver } from './keptData.js';
@@ -34,6 +34,9 @@ import { missingPathsOf, presentTracks, diffMissing, markMissing, lostMessage, b
 import { removalStep, putBack } from '../undoRemove.js';
 
 const songCount = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'song' : 'songs'}`;
+// The list that plays, as the new design has it: fixed. A song that plays from no list gets the Library
+// as it stands, which is what would follow it anyway, so that Up next can show it.
+const listFor = (q, live, current, shuffle) => fixedQueue(q, live) ?? (current ? startQueue({ paths: live, start: current, shuffle }) : null);
 // Songs kept for Previous, and for Up next's Played.
 const HISTORY_KEPT = 50;
 // What to say when a file of the user's own making was damaged or can't be read.
@@ -313,18 +316,19 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   }, [editUpNext]);
   const removeFromUpNext = React.useCallback((which) => editUpNext(s => removeSongs(s, which)), [editUpNext]);
   const clearUpNext = React.useCallback(() => editUpNext(clearSongs), [editUpNext]);
-  // Plays a song of Up next now. Of the list, it goes on from there; the songs added stay.
+  // Plays a song of Up next ('added', 'list') or of those played before ('played') now. Of the list, it
+  // goes on from there; the songs added stay. One played before leaves all that comes next as it is.
   const jumpTo = React.useCallback(async (filePath, from) => {
     if (missingPathsRef.current.has(filePath)) await checkMissingRef.current?.([filePath]);
     const track = songByPathRef.current.get(filePath);
     if (!track) return;
     if (missingPathsRef.current.has(filePath)) { showToast(`"${track.title}" can't be found. Is its drive connected?`); return; }
     if (from === 'added') forcedNextQueueRef.current = forcedNextQueueRef.current.filter(p => p !== filePath);
-    else playQueueRef.current = markPlayed(playQueueRef.current, filePath, visiblePathsRef.current);
+    else if (from === 'list') playQueueRef.current = markPlayed(playQueueRef.current, filePath, visiblePathsRef.current);
     playTrack(track);
   }, [playTrack, showToast]);
   // The new design is coming on (PlayerHost.jsx): the old one's live Library list stays as it is now.
-  const fixList = React.useCallback(() => { playQueueRef.current = fixedQueue(playQueueRef.current, visiblePathsRef.current); }, []);
+  const fixList = React.useCallback(() => { playQueueRef.current = listFor(playQueueRef.current, visiblePathsRef.current, currentTrackRef.current?.filePath, isShuffleRef.current); }, []);
 
   // Songs opened from Finder (a double-click, Open With, the "Sonus - Play" service): they play, in
   // order, and the library stays exactly as it is. The ones it doesn't have are `visitors`.
@@ -774,9 +778,10 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     if (!filePaths || filePaths.length === 0) return;
     if (lookRef.current === 'new') {
       // Nothing playing: they start at once. The library's own order is never touched.
-      if (currentTrackRef.current) addToUpNext(filePaths, { first: true });
-      else startList(filePaths.map(p => songByPathRef.current.get(p)).filter(Boolean));
-      return;
+      // Returns how many were added.
+      if (currentTrackRef.current) return addToUpNext(filePaths, { first: true });
+      startList(filePaths.map(p => songByPathRef.current.get(p)).filter(Boolean));
+      return 0;
     }
 
     // Sort into the library's existing order (not click/selection order) so multi-select
@@ -1169,7 +1174,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     }
     const livePaths = tracks.map(t => t.filePath);
     const q = hasTrack ? queueFromSaved(upNext ? upNext.queue : ss.playing, { places: [ss.place, ss.currentTrackPath], livePaths, exists: (p) => byPath.has(p) }) : null;
-    upNextStore.set({ added, queue: lookRef.current === 'new' ? fixedQueue(q, livePaths) : q });
+    upNextStore.set({ added, queue: lookRef.current === 'new' ? listFor(q, livePaths, hasTrack ? currentTrackRef.current?.filePath ?? ss.currentTrackPath : null, !!ss.isShuffle) : q });
     setPlaybackHistory((ss.history || []).map(p => byPath.get(p)).filter(Boolean));
     setQueueSource(hasTrack ? ss.queueSource || null : null);
     shellRef.current.applySession?.(ss, tracks, { hasTrack });
@@ -1184,6 +1189,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     'next': () => playNext(false),
     'previous': playPrev,
     'toggle-shuffle': () => toggleShuffle(),
+    'toggle-favourite': () => { const p = currentTrackRef.current?.filePath; if (p) setFavourite([p], !isFavourite(p)); },
     'cycle-repeat': toggleRepeat,
     // ⌘Z belongs to the text being typed first.
     'undo': () => (document.activeElement?.matches?.('input, textarea') ? document.execCommand('undo') : undo()),
@@ -1196,9 +1202,10 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   // What the Controls menu shows: Play vs Pause, the shuffle tick, the repeat
   // mode, and whether Next/Previous/Go to Current Song have a track to act on.
   const hasCurrentTrack = !!currentTrack;
+  const currentLoved = useFavourite(currentTrack?.filePath);
   React.useEffect(() => {
-    window.electronAPI?.setMenuState?.({ hasTrack: hasCurrentTrack, isPlaying, isShuffle, repeatMode, look });
-  }, [hasCurrentTrack, isPlaying, isShuffle, repeatMode, look]);
+    window.electronAPI?.setMenuState?.({ hasTrack: hasCurrentTrack, isPlaying, isShuffle, repeatMode, look, isFavourite: currentLoved });
+  }, [hasCurrentTrack, isPlaying, isShuffle, repeatMode, look, currentLoved]);
 
   // Strip mode: tell the strip window what is playing (the time is sent as the <audio> reports
   // it, a few times a second), and carry out what it asks for.
@@ -1274,7 +1281,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     shellRef, visiblePathsRef, playQueueRef, forcedNextQueueRef, libraryRef, currentTrackRef,
     library, setLibrary, presentLibrary, currentTrack, setCurrentTrack, isPlaying, duration, artworkRgb, toast, isStripMode,
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
-    playTrack, playTrackFresh, startList, playTracksNext, addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, fixList, playbackHistory, playNext, playPrev, togglePlay,
+    playTrack, playTrackFresh, startList, playTracksNext, addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, fixList, playbackHistory, playNext, playPrev, togglePlay, showToast,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo, volume, setVolume, toggleMute,
     visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, keptSessionRef,
   };
