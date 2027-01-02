@@ -102,10 +102,10 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
     // (nothing loaded: a moment's wait, or every launch would melt from this into the restored song)
     if (!path) { const t = setTimeout(() => show(null, 2), 700); return () => { on = false; clearTimeout(t); }; }
     if (!thumb) { show(null, 2); return () => { on = false; }; }
-    const ready = coverCache.peek(id);
+    const ready = coverCache.peek(id, { show: false });
     if (ready) { show(ready, 2); return () => { on = false; }; }
     const timer = setTimeout(() => { if (!best) show(thumb, 1); }, COVER_WAIT_MS);
-    coverCache.get(id).then((url) => { if (on) { clearTimeout(timer); show(url || thumb, 2); } });
+    coverCache.get(id, { show: false }).then((url) => { if (on) { clearTimeout(timer); show(url || thumb, 2); } });
     return () => { on = false; clearTimeout(timer); };
   }, [path, thumb, name, lit, coverPx]);
 

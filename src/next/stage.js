@@ -12,6 +12,9 @@ const AMBIENT_MS = 1000 / 30;
 const MOVING_MS = 1000 / 60;
 // Above this many pixels the picture is drawn smaller and scaled up: almost all of it is soft light.
 const MAX_PIXELS = 3.6e6;
+// Behind a page of text there is only soft light: once it has settled there, half the width and height
+// look the same and take a quarter of the memory (a full-size picture is 14 MB, and the Mac keeps several).
+const SOFT = 0.5;
 
 const VERT = `#version 300 es
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
@@ -86,7 +89,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   let playing = false, active = true, destroyed = false;
   let turned = 0, time = 20, flow = 0, energy = 0, key = [0.16, 0.17, 0.2], keyTo = key;
   let last = 0, timer = 0, raf = 0;
-  let pw = 0, ph = 0, scale = 1, resting = 0;
+  let pw = 0, ph = 0, scale = 1, resting = 0, soft = false;
   let pass = null, vao = null; // pass: one more drawing on top (the wall), on this same clock
 
   const init = () => {
@@ -178,7 +181,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
       gl.uniform1i(loc.a, 0); gl.uniform1i(loc.b, 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
-    base(pw, ph);
+    base(canvas.width, canvas.height);
     if (pass) {
       if (pass.draw({ gl, dt, pw, ph, base })) settled = false;
       canvas.dataset.covers = String(pass.held);
@@ -202,6 +205,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     last = now;
     drawing = true; asked = false;
     try { moving = draw(dt) || asked; } finally { drawing = false; }
+    if (!moving && !soft && onlyLight()) { soft = true; fit(); }
     canvas.dataset.state = moving ? 'moving' : playing && !calm ? 'flowing' : flow > 0 || energy > 0 ? 'settling' : 'still';
     if (canvas.dataset.state === 'still') { last = 0; return; }
     const gap = (moving ? MOVING_MS : AMBIENT_MS) - 4; // (the rest is the wait for the next display frame)
@@ -217,12 +221,17 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     raf = requestAnimationFrame(frame);
   };
 
-  const fit = () => {
-    const w = active ? pw : 1, h = active ? ph : 1;
+  const onlyLight = () => layout?.focus === 0 && !layout.oa && !pass;
+  const fit = (dt = 0) => {
+    const k = soft ? SOFT : 1;
+    const w = active ? Math.ceil(pw * k) : 1, h = active ? Math.ceil(ph * k) : 1;
     if (canvas.width === w && canvas.height === h) return;
     canvas.width = w; canvas.height = h;
-    if (awake()) draw(0); // in the same frame: a resized canvas is empty until it is drawn
+    if (awake()) draw(dt); // in the same frame: a resized canvas is empty until it is drawn
   };
+
+  // (a cover or the wall is about to show again: all of its pixels, in the same frame)
+  const sharpen = () => { if (soft && !onlyLight()) { soft = false; fit(1e-6); } }; // (no time at all would end every move on its way)
 
   const onVisible = () => { last = 0; wake(); };
   const onLost = (e) => { e.preventDefault(); lost = true; pass?.lost(); };
@@ -262,7 +271,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     // (a layout of another `id` is another window shape: everything stands in its new place at once)
     setLayout(next) {
       if (layout && layout.id !== next.id) for (const k of LAYOUT_KEYS) delete springs[k];
-      layout = next; wake();
+      layout = next; sharpen(); wake();
     },
     resize(w, h, dpr) {
       scale = Math.min(dpr || 1, Math.sqrt(MAX_PIXELS / Math.max(1, w * h)));
@@ -271,7 +280,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
       wake();
     },
     /** One more drawing after the picture (wall.js), or null. It says when it is done, and lets go by itself. */
-    setPass(next) { if (pass && pass !== next) pass.destroy(); pass = next; next?.attach(wake); wake(); },
+    setPass(next) { if (pass && pass !== next) pass.destroy(); pass = next; next?.attach(wake); sharpen(); wake(); },
     /** The next picture starts as a square here (its middle and half its side) and grows into its place;
      *  `thing`: into the framed cover or the record of its look. */
     growFrom({ x, y, s: half }, thing = false) {

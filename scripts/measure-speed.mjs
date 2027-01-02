@@ -8,6 +8,12 @@
 //
 //   node scripts/measure-speed.mjs [same] --new-design --lyrics   Now Playing alone, its timed lyrics moving
 //   node scripts/measure-speed.mjs [same] --new-design --looks   Now Playing in each look
+//   node scripts/measure-speed.mjs [same] --new-design --memory[=songs,wall] [--cover=big.jpg]   what holds the memory,
+//     page by page (and --parts: in Chromium's words too, which makes the pages after the first read high); every song then has that picture, as large as real ones are (the fixture's is 300px)
+//   node scripts/measure-speed.mjs [same] --new-design --without[=picture,page]   memory without one thing at a time
+//   node scripts/measure-speed.mjs [same] --new-design --floor   what any drawing at all costs, on bare pages (~2 min)
+//   node scripts/measure-speed.mjs [same] --new-design --surfaces   every surface the graphics process holds (~1 min, macOS)
+//   node scripts/measure-speed.mjs [same] --new-design --peel   one thing changed at a time while it runs, [all, GPU] MB in three rounds (~4 min)
 //   node scripts/measure-speed.mjs [same] --screens   Listen, Care, the Chill scenes, and adding 20,000 songs (~5 min)
 //   node scripts/measure-speed.mjs [same] --chill   the Chill scenes alone (~2.5 min)
 //
@@ -45,6 +51,8 @@ function makeLibrary() {
   // A line every two and a half seconds: the new design's lyrics light and glide while it measures.
   const timed = Array.from({ length: 40 }, (_, i) => `[${String(Math.floor(i * 2.5 / 60)).padStart(2, '0')}:${((i * 2.5) % 60).toFixed(2).padStart(5, '0')}]Line ${i + 1} of a made-up song for measuring`).join('\n');
   NodeID3.update({ unsynchronisedLyrics: { language: 'eng', text: timed } }, source);
+  const cover = args.find((a) => a.startsWith('--cover='))?.slice(8);
+  if (cover) NodeID3.update({ image: { mime: 'image/jpeg', type: { id: 3 }, description: '', imageBuffer: fs.readFileSync(cover) } }, source);
   const { mtimeMs } = fs.statSync(source);
   const genres = ['Rock', 'Jazz', 'Pop', 'Electronic', 'Classical', 'Soul', 'Folk', 'Metal'];
   const lyrics = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a made-up song for measuring`).join('\n');
@@ -75,11 +83,11 @@ function makeLibrary() {
   write('session.json', { view: 'library', currentTrackPath: list[0], repeatMode: 'one' });
 }
 
-function launch(mode) {
+function launch(mode, more = []) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-add=${path.join(profile, 'more')}`, `--perf-started=${Date.now()}`, ...(newDesign ? ['--look=new'] : []), ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
+    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-add=${path.join(profile, 'more')}`, `--perf-started=${Date.now()}`, ...(newDesign ? ['--look=new'] : []), ...(args.includes('--parts') ? ['--perf-parts'] : []), ...more, ...args.filter((a) => a.startsWith('--memory=')).map((a) => a.replace('--memory=', '--perf-pages=')), ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -113,6 +121,25 @@ try {
   } else if (args.includes('--looks')) {
     const { idle, looks, paused } = await launch('looks');
     console.log(JSON.stringify({ idle, looks, paused }, null, 1));
+  } else if (args.some((a) => a.startsWith('--memory'))) {
+    await launch('launch');
+    console.log(JSON.stringify((await launch('memory')).memory, null, 1));
+  } else if (args.includes('--floor')) {
+    await launch('launch');
+    console.log(JSON.stringify((await launch('floor')).floor, null, 1));
+  } else if (args.includes('--surfaces')) {
+    await launch('launch');
+    console.log(JSON.stringify((await launch('surfaces')).surfaces, null, 1));
+  } else if (args.includes('--peel')) {
+    await launch('launch');
+    console.log(JSON.stringify((await launch('peel')).peel));
+  } else if (args.some((a) => a.startsWith('--without'))) {
+    await launch('launch');
+    const chosen = args.find((a) => a.startsWith('--without='))?.slice(10).split(',');
+    for (const name of chosen ?? ['nothing', 'picture', 'beat', 'covers', 'blur', 'page', 'nothing']) {
+      const { songs: inSongs, nowPlaying, blank, drawn, songsGpu, nowPlayingGpu, scroll } = await launch('without', [`--perf-without=${name}`]);
+      console.log(name, JSON.stringify(blank ? { blank } : { songs: inSongs, nowPlaying, drawn, songsGpu, nowPlayingGpu, scroll }));
+    }
   } else if (args.includes('--lyrics')) {
     console.log(JSON.stringify((await launch('lyrics')).lyrics));
   } else {

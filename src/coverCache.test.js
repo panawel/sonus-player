@@ -59,4 +59,18 @@ describe('coverCache', () => {
     expect(cache.peek('a')).toBeUndefined();
     expect(await cache.get('a')).toBe('data:a');
   });
+
+  it('a cover only read is not decoded until an image will show it', async () => {
+    const { load, decode, cache } = setup();
+    expect(await cache.get('a', { show: false })).toBe('data:a');
+    cache.prefetch(['b'], { show: false });
+    await cache.get('b', { show: false });
+    expect(decode).not.toHaveBeenCalled();
+    expect(cache.peek('a', { show: false })).toBe('data:a');
+    expect(cache.peek('a')).toBeUndefined(); // (an <img> would flash)
+    await Promise.all([cache.get('a'), cache.get('a')]);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(cache.peek('a')).toBe('data:a');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
 });

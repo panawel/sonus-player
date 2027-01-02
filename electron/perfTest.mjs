@@ -6,7 +6,8 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import os from 'os';
-import { app, screen, powerMonitor } from 'electron';
+import fs from 'fs';
+import { app, contentTracing, screen, powerMonitor } from 'electron';
 
 const run = promisify(execFile);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,7 +30,7 @@ async function gpuPercent() {
 async function memoryMb() {
   const procs = app.getAppMetrics();
   const workingSet = round(procs.reduce((s, p) => s + p.memory.workingSetSize, 0) / 1024, 0);
-  if (process.platform !== 'darwin') return { footprint: null, workingSet };
+  if (process.platform !== 'darwin') return { footprint: null, workingSet, byProcess: Object.fromEntries(procs.map((p) => [p.type, round(p.memory.workingSetSize / 1024, 0)])) };
   const unit = { B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 };
   let footprint = 0;
   const byProcess = {}; // which part of the app holds it: the page (Tab), the GPU process, the main one
@@ -44,6 +45,87 @@ async function memoryMb() {
     } catch { return { footprint: null, workingSet }; }
   }
   return { footprint: round(footprint, 0), workingSet, byProcess };
+}
+
+// What holds it, in Chromium's own words (its memory-infra report), in MB, by process: the parts over
+// 1 MB, two names deep. The same memory can be named twice (the page's pictures are also the GPU's),
+// so compare a part with itself, before and after, and never add them up. Asking costs memory itself, in
+// every process, and that stays: what is measured after it reads 100 MB and more too high.
+async function memoryParts() {
+  await contentTracing.startRecording({ recording_mode: 'record-until-full', included_categories: ['disabled-by-default-memory-infra'], excluded_categories: ['*'],
+    memory_dump_config: { triggers: [{ mode: 'detailed', periodic_interval_ms: 2000, min_time_between_dumps_ms: 2000, type: 'periodic_interval' }] } });
+  await sleep(5000);
+  const file = await contentTracing.stopRecording();
+  const trace = fs.readFileSync(file);
+  fs.rmSync(file, { force: true });
+  // (Perfetto's own format: each field is its number and its value. Packet 73 is a memory report, its 3 a
+  // process, and there 1 is the pid, 2 a part: 2 its name, 4 its size)
+  function* fields(b) {
+    let p = 0;
+    const number = () => { let r = 0n; for (let s = 0n; ; s += 7n) { const c = b[p++]; r |= BigInt(c & 127) << s; if (c < 128) return r; } };
+    while (p < b.length) {
+      const key = Number(number()), kind = key & 7;
+      if (kind === 0) yield [key >> 3, number()];
+      else if (kind === 2) { const l = Number(number()); yield [key >> 3, b.subarray(p, p += l)]; }
+      else if (kind === 1 || kind === 5) yield [key >> 3, b.subarray(p, p += kind === 1 ? 8 : 4)];
+      else return;
+    }
+  }
+  const types = Object.fromEntries(app.getAppMetrics().map((p) => [p.pid, p.type]));
+  const out = {};
+  for (const [n, packet] of fields(trace)) if (n === 1) for (const [m, report] of fields(packet)) if (m === 73) for (const [k, proc] of fields(report)) if (k === 3) {
+    let pid = 0;
+    const sizes = {}, pictures = {};
+    for (const [f, v] of fields(proc)) {
+      if (f === 1) pid = Number(v);
+      if (f !== 2) continue;
+      let name = '', size = 0;
+      const says = {}; // (what the program says of a picture: whose it is, its size in pixels)
+      for (const [i, x] of fields(v)) {
+        if (i === 2) name = x.toString().replace(/0x[\da-f]+/gi, '#');
+        if (i === 4) size = Number(x) / 1048576;
+        if (i === 5) { const e = Object.fromEntries(fields(x)); if (e[1] && e[4]) says[e[1]] = e[4].toString(); }
+      }
+      if (/shared_image/.test(name)) { const key = `picture ${Object.entries(says).filter(([k]) => /label|dimension|size|type/.test(k)).map(([, x]) => x.replace(/_Pid:\d+/, '')).join(' ') || name.split('/').slice(0, 3).join('/')} ${round(size, 1)} MB each, how many`; if (size >= 0.25) pictures[key] = (pictures[key] ?? 0) + 1; continue; }
+      if (name.split('/').length <= 4 && !name.startsWith('global/')) sizes[name] = (sizes[name] ?? 0) + size;
+    }
+    const big = Object.entries(sizes).filter(([, s]) => s >= 1).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([name, s]) => [name, round(s, 0)]);
+    if (big.length) out[types[pid] ?? pid] = { ...pictures, ...Object.fromEntries(big) }; // (the last report stands)
+  }
+  return out;
+}
+
+// The Mac's own account of one process, in MB: graphics memory goes by IOSurface and IOAccelerator there.
+async function kindsOfMemory() {
+  if (process.platform !== 'darwin') return null;
+  const out = {};
+  for (const p of app.getAppMetrics()) {
+    try {
+      const { stdout } = await run('/usr/bin/footprint', [String(p.pid)]);
+      const unit = { B: 1 / 1048576, KB: 1 / 1024, MB: 1, GB: 1024 };
+      const rows = [...stdout.matchAll(/^\s*([\d.]+) ([KMG]?B)\s+[\d.]+ [KMG]?B\s+[\d.]+ [KMG]?B\s+\d+\s+(.+)$/gm)].map(([, n, u, name]) => [name.trim(), round(n * unit[u], 1)]);
+      out[p.type] = rows.length ? Object.fromEntries(rows.filter(([, n]) => n >= 1).slice(0, 14)) : stdout.slice(0, 400);
+    } catch (err) { out[p.type] = String(err.message).slice(0, 200); }
+  }
+  return out;
+}
+
+// Every region of the graphics process, the same kind and size counted together: 'kind size [what macOS says of it]': how many.
+async function surfaces() {
+  if (process.platform !== 'darwin') return null;
+  const pid = app.getAppMetrics().find((p) => p.type === 'GPU').pid;
+  const { stdout } = await run('/usr/bin/vmmap', ['-wide', String(pid)], { maxBuffer: 1 << 28 });
+  const out = {}, mb = (v) => { const [, n, u] = /([\d.]+)([KMGB]?)/.exec(v) ?? [0, 0, 'K']; return n * { '': 1 / 1048576, B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 }[u]; };
+  for (const line of stdout.split('\n')) {
+    const m = /^(\S.*?)\s+[0-9a-f]+-[0-9a-f]+\s+\[\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\]\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const size = round(mb(m[4]) + mb(m[5]), 1); // (written to, and swapped out: what the footprint counts)
+    if (size < 0.5) continue;
+    const key = `${m[1].trim()} ${size} ${m[6].replace(/^\S+\s+SM=\S+\s*/, '').replace(/0x[0-9a-f]+/g, '').replace(/SurfaceID:?\s*\S*/i, '').trim().slice(0, 60)}`.trim();
+    out[key] = (out[key] ?? 0) + 1;
+  }
+  const total = ([k, n]) => n * Number(/ ([\d.]+)(?: |$)/.exec(k)?.[1] ?? 0);
+  return Object.keys(out).length ? Object.fromEntries(Object.entries(out).sort((a, b) => total(b) - total(a)).slice(0, 30)) : stdout.slice(0, 1500);
 }
 
 export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow, smallPlayer }) {
@@ -78,7 +160,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   await sleep(6000); // the background check of every file, and the launch's own work, are over
 
   // frames: the page's own requestAnimationFrame, counted only when asked (asking keeps it awake)
-  await js(`window.__sonusRenders = { app: 0 };
+  const counters = `window.__sonusRenders = { app: 0 };
     window.__perf = {
       frames: (ms, each) => new Promise((res) => {
         const d = []; let last = 0, first = 0;
@@ -89,7 +171,8 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
         requestAnimationFrame(tick);
       }),
       drawn: () => [...document.querySelectorAll('.liquid-cover-canvas, .nx-stage')].reduce((s, c) => s + Number(c.dataset.liquidFrames || c.dataset.frames || 0), 0),
-    }; 0`);
+    }; 0`;
+  await js(counters);
 
   // One state, left alone for SAMPLE_MS: CPU (100 = one core), GPU, redraws of the app, drawing.
   // `win`: whose picture is counted (the music always plays in the main window).
@@ -319,6 +402,122 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       for (let k = 0; k < 10; k++) { await sleep(500); const g = await gpuPercent(); if (g !== null) gpu.push(g); }
       result.lyrics.push({ gpu: gpu.length ? round(gpu.reduce((s, v) => s + v, 0) / gpu.length) : null, ...(await memoryMb()) });
     }
+    print();
+    return;
+  }
+
+  // One thing changed at a time while it runs, in rounds (one reading swings by 50 MB): whose graphics memory is it?
+  if (mode === 'peel') {
+    app.focus({ steal: true });
+    result.peel = {};
+    const steps = { asIs: '', lineInPage: '.nx-seek { will-change: auto !important; }', noLine: '.nx-seek { display: none !important; }',
+      noFades: '* { mask-image: none !important; }', noLineOrFades: '.nx-seek { display: none !important; } * { mask-image: none !important; }', noPicture: '.nx-stage { display: none !important; }' };
+    const read = async () => { await sleep(4500); const all = []; for (let i = 0; i < 3; i++) { all.push(await memoryMb()); await sleep(400); } const g = (m) => m.byProcess?.GPU ?? 0; all.sort((x, y) => g(x) - g(y)); return [all[1].footprint ?? all[1].workingSet, g(all[1])]; };
+    for (const page of ['library', 'now_playing']) {
+      const out = result.peel[page] = Object.fromEntries([...Object.keys(steps), 'paused'].map((k) => [k, []]));
+      await view(page);
+      for (let round = 0; round < 3; round++) {
+        await play(true);
+        for (const [name, css] of Object.entries(steps)) { const key = css && await mainWindow.webContents.insertCSS(css); out[name].push(await read()); if (key) await mainWindow.webContents.removeInsertedCSS(key); }
+        await play(false); out.paused.push(await read());
+      }
+    }
+    print();
+    return;
+  }
+
+  // What macOS gives the graphics process whenever anything at all is drawn: the real pages, then bare pages with
+  // next to nothing on them (measure-speed.mjs --floor).
+  if (mode === 'floor') {
+    app.focus({ steal: true });
+    const out = result.floor = { engine: app.getGPUFeatureStatus() };
+    const read = async (name) => { await sleep(4000); const all = []; for (let i = 0; i < 5; i++) { await sleep(1000); all.push(await memoryMb()); } const g = (m) => m.byProcess?.GPU ?? 0; all.sort((x, y) => g(x) - g(y));
+      out[name] = { all: all[2].footprint ?? all[2].workingSet, gpu: g(all[2]), kinds: (await kindsOfMemory())?.GPU }; };
+    out.webgl = await js(`new Promise((done) => { const c = document.createElement('canvas'); c.addEventListener('webglcontextcreationerror', (e) => done('no: ' + e.statusMessage)); const g = c.getContext('webgl2'); if (g) done('yes: ' + g.getParameter(g.VERSION)); setTimeout(() => done('no answer'), 1000); })`);
+    await play(true);
+    for (const page of ['library', 'now_playing']) { await view(page); const n = await js('window.__perf.drawn()'); await read(page); out[page].drawn = await js('window.__perf.drawn()') - n; }
+    const line = `<p id="t">0:00</p><script>let n = 0; setInterval(() => { t.textContent = '0:' + n++; }, 250)</scr` + `ipt>`;
+    const light = (w, h) => `<canvas id="c" width="${w}" height="${h}" style="width:100vw;height:100vh;position:absolute;inset:0;z-index:-1"></canvas><script>const g = c.getContext('webgl2'); let k = 0; setInterval(() => requestAnimationFrame(() => { k += .01; g?.clearColor(.2 + .1 * Math.sin(k), .1, .2, 1); g?.clear(g.COLOR_BUFFER_BIT); }), 33)</scr` + `ipt>`;
+    const bare = { still: '<p>0:00</p>', line, light: light(1000, 700), lightWhole: light(2000, 1400), lineAndLight: line + light(1000, 700) };
+    for (const [name, html] of Object.entries(bare)) { await mainWindow.loadURL('data:text/html,' + encodeURIComponent(`<body style="margin:0;background:#123;color:#fff">${html}`)); await read(name); }
+    print();
+    return;
+  }
+
+  // What the graphics process holds, one by one, while a song plays and once it is paused (measure-speed.mjs --surfaces).
+  if (mode === 'surfaces') {
+    app.focus({ steal: true });
+    result.surfaces = {};
+    const note = async (name) => { await sleep(4000); const { footprint, byProcess } = await memoryMb(); result.surfaces[name] = { footprint, gpu: byProcess?.GPU, vmmap: await surfaces().catch((err) => String(err.message).slice(0, 300)), kinds: (await kindsOfMemory())?.GPU }; };
+    await play(true);
+    await view('library'); await note('songs');
+    await view('now_playing'); await note('now playing');
+    await play(false); await note('now playing, paused');
+    await play(true); // (its own names for them, last: the recording takes memory itself)
+    for (const page of ['library', 'now_playing']) { await view(page); result.surfaces[`names in ${page}`] = await memoryParts(); }
+    await play(false); await sleep(3000); result.surfaces['names, paused'] = await memoryParts();
+    print();
+    return;
+  }
+
+  // What holds the memory, page by page (measure-speed.mjs --memory).
+  if (mode === 'memory') {
+    app.focus({ steal: true });
+    result.memory = {};
+    const mb = (n) => round(n / 1048576, 0);
+    const only = process.argv.find((a) => a.startsWith('--perf-pages='))?.split('=')[1].split(',');
+    const note = async (name) => {
+      if (only && !only.includes(name)) return;
+      const main = process.memoryUsage(), page = await js('({ used: performance.memory.usedJSHeapSize, kept: performance.memory.totalJSHeapSize })');
+      result.memory[name] = { ...(await steadyMemoryMb()), picture: await js(`(({ width, height }) => width + 'x' + height)(document.querySelector('.nx-stage'))`),
+        mainScript: { used: mb(main.heapUsed), kept: mb(main.heapTotal), outside: mb(main.external), all: mb(main.rss) }, pageScript: { used: mb(page.used), kept: mb(page.kept) },
+        kinds: await kindsOfMemory(), ...(process.argv.includes('--perf-parts') ? { parts: await memoryParts() } : null) };
+    };
+    const scrolled = `(() => { const el = document.querySelector('.nx-list'); el.scrollTop = 0; return window.__perf.frames(5000, () => { el.scrollTop += 60; }); })()`;
+    await play(true);
+    await view('library'); await note('songs');
+    await view('now_playing'); await note('now playing');
+    await view('wall'); await sleep(2000); await note('wall');
+    await view('albums'); await js(scrolled); await note('albums, scrolled');
+    await view('genre:rock'); await js(scrolled); await note('a genre, scrolled');
+    await view('now_playing'); await note('now playing again');
+    print();
+    return;
+  }
+
+  // The same two pages in an app that never had one of its things (`--perf-without=`): a launch of its own
+  // for each, since the graphics process does not give everything back.
+  if (mode === 'without') {
+    const name = process.argv.find((a) => a.startsWith('--perf-without='))?.split('=')[1];
+    const style = (css) => `addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.append(s); });`;
+    const before = {
+      nothing: '',
+      picture: `{ const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...a) { return kind === 'webgl2' ? null : real.call(this, kind, ...a); }; }`,
+      beat: 'delete HTMLMediaElement.prototype.captureStream;',
+      covers: style('img { display: none !important; }'),
+      blur: style('* { backdrop-filter: none !important; filter: none !important; }'),
+    };
+    app.focus({ steal: true });
+    const short = async () => { const all = []; for (let i = 0; i < 5; i++) { await sleep(2000); all.push(await memoryMb()); } all.sort((a, b) => (a.footprint ?? a.workingSet) - (b.footprint ?? b.workingSet)); return all[2]; };
+    if (name === 'page') { await mainWindow.loadURL('about:blank'); result.blank = await short(); print(); return; }
+    const { debugger: dbg } = mainWindow.webContents;
+    dbg.attach();
+    await dbg.sendCommand('Page.enable');
+    await dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: before[name] });
+    await new Promise((res) => { mainWindow.webContents.once('did-finish-load', res); mainWindow.webContents.reload(); });
+    await js(`new Promise((res) => { const look = () => (window.__sonusTest?.getLibrary().length && document.querySelector('audio') ? res(0) : setTimeout(look, 50)); look(); })`);
+    dbg.detach();
+    await js(counters);
+    await sleep(3000);
+    await play(true);
+    await view('library'); result.songs = await short();
+    if (name === 'nothing') {
+      result.songsGpu = (await watch()).gpu;
+      result.scroll = await js(`window.__perf.frames(4000, () => { document.querySelector('.nx-list').scrollTop += 60; })`);
+    }
+    await view('now_playing'); result.nowPlaying = await short();
+    if (result.scroll) result.nowPlayingGpu = (await watch()).gpu;
+    result.drawn = await js('Number(document.querySelector(".nx-stage")?.dataset.frames ?? 0)'); // (0 without the picture)
     print();
     return;
   }

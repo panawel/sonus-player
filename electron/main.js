@@ -1,3 +1,5 @@
+import v8 from 'v8';
+import vm from 'vm';
 import { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, clipboard, ClipboardItem, nativeImage, protocol, screen } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -48,6 +50,11 @@ if (SMOKE) {
   app.commandLine.appendSwitch('disable-background-timer-throttling');
   app.setPath('userData', path.join(app.getPath('temp'), `sonus-smoke-${process.pid}`));
 }
+
+// Lets tidyMemory (below) ask for a cleaning, here and in the pages.
+app.commandLine.appendSwitch('js-flags', '--expose-gc');
+v8.setFlagsFromString('--expose-gc');
+const cleanHere = vm.runInNewContext('gc');
 
 // Measuring mode (scripts/measure-speed.mjs starts it, electron/perfTest.mjs measures): a throwaway
 // profile with a made-up library, and otherwise the app as users have it (throttling included).
@@ -1083,7 +1090,8 @@ async function ensureFinderServicesInstalled() {
 }
 
 app.whenReady().then(async () => {
-  if (!app.isPackaged && process.platform === 'darwin') {
+  // (not while measuring: the built app has no such picture in its own memory)
+  if (!app.isPackaged && !PERF && process.platform === 'darwin') {
     app.dock.setIcon(path.join(__dirname, '../build/icon.png'));
   }
 
@@ -1297,6 +1305,18 @@ async function parseFilePaths(files, { useIndex = true, dateAddedMode = 'now' } 
 
 const chunked = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
 
+// Starting up with a large library leaves far more rubbish in memory than the library itself takes
+// (20,000 songs: 27 MB in use, 166 MB held), and an app that then sits playing may not clear it for
+// minutes. So it is cleared once, when the launch's work is over.
+const ALL_OF_IT = { type: 'major', flavor: 'last-resort' }; // (a plain one clears it, but keeps hold of the room)
+async function tidyMemory() {
+  await new Promise((r) => setTimeout(r, 2000));
+  try {
+    cleanHere(ALL_OF_IT);
+    if (mainWindow && !mainWindow.isDestroyed()) await mainWindow.webContents.executeJavaScript(`globalThis.gc?.(${JSON.stringify(ALL_OF_IT)}); 0`);
+  } catch { /* only tidying: it happens by itself later */ }
+}
+
 async function verifyLibraryInBackground(trackPaths) {
   await ensureStoreLoaded();
   const st8 = getStore();
@@ -1406,9 +1426,11 @@ ipcMain.handle('open-tag-editor', (event, track) => {
 });
 
 // Full-resolution artwork, on demand (Now Playing + Tag Editor only — the
-// library index deliberately carries no base64). Tiny LRU keyed path+mtime.
+// library index deliberately carries no base64). The last two, keyed
+// path+mtime, for another window asking for the same one: the page keeps its own (coverCache.js),
+// and a large cover is several MB.
 const artworkCache = new Map(); // key -> dataUrl|null
-const ARTWORK_CACHE_MAX = 6;
+const ARTWORK_CACHE_MAX = 2;
 
 ipcMain.handle('fs:readArtwork', async (event, filePath) => {
   try {
@@ -1532,7 +1554,7 @@ async function resolveInitialLibrary() {
 
     if (trackPaths.length + visitorPaths.length > 0) {
       setTimeout(() => {
-        verifyLibraryInBackground([...trackPaths, ...visitorPaths]).catch(err => console.error('Library verify failed:', err));
+        verifyLibraryInBackground([...trackPaths, ...visitorPaths]).catch(err => console.error('Library verify failed:', err)).then(tidyMemory);
       }, 250);
     }
 
