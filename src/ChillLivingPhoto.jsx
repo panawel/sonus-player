@@ -25,12 +25,17 @@ import { decodeImage } from './chillPreload.js';
 // of the canvas over the photo here any more (it would show as "photo, then the
 // animation starts").
 //
-// Cost control: it keeps moving while paused where a scene wants that, so it is kept
-// cheap — 30fps, a drawing buffer no bigger than the photo's own pixels or the window's
+// It moves while the music plays (`liveState.isPlaying`). Paused, it slows to a stop over
+// about three seconds and then draws nothing (data-state="still"): one drawing of a full
+// photo costs the same however little of it moves, about a quarter of an M3 Pro's GPU at 30
+// a second. Something new to show (the window's size, another song's lyrics) is drawn once.
+//
+// Cost control: 30fps, a drawing buffer no bigger than the photo's own pixels or the window's
 // device pixels (whichever is smaller, never below 0.45x), the low-power GPU where there
 // is a choice, and no drawing at all while the page is hidden.
 const FPS = 30;
 const MIN_BUFFER_SCALE = 0.45;
+const STOP_TAU_S = 0.6; // how it slows down and gets going again
 
 const VERT = `
 attribute vec2 aPos;
@@ -55,12 +60,15 @@ export default function ChillLivingPhoto({ photoUrl, fx, sceneW, sceneH, scale, 
   onFrameRef.current = onFrame;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const wakeRef = useRef(null);
+  useEffect(() => { wakeRef.current?.(); }, [liveState?.isPlaying, liveState?.lyrics, scale]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
     let cancelled = false;
     let rafId = 0;
+    let timer = 0;
     let gl = null;
     // Without WebGL the scene IS the still photo: ready once that is decoded.
     const fail = () => {
@@ -118,32 +126,49 @@ export default function ChillLivingPhoto({ photoUrl, fx, sceneW, sceneH, scale, 
         const uTime = uloc('uTime');
         const state = fx.create ? fx.create() : {};
 
-        canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(rafId); fail(); });
+        canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(rafId); clearTimeout(timer); fail(); });
 
-        const t0 = performance.now();
         let last = 0;
+        let t = 0; // the scene's own time: it stands still while the scene does
+        let speed = liveRef.current?.isPlaying ? 1 : 0;
         let frames = 0;
         const frame = (now) => {
-          rafId = requestAnimationFrame(frame);
-          if (document.hidden || now - last < 1000 / FPS - 2) return;
-          const dt = Math.min(0.25, (now - last) / 1000);
+          rafId = 0;
+          if (document.hidden) { last = 0; return; } // (`wake` starts it again)
+          const since = now - last;
+          if (since < 1000 / FPS - 2) { rafId = requestAnimationFrame(frame); return; }
+          // A timer sets the pace: asking for every display frame keeps the whole window drawing at the
+          // display's rate, 120 a second on a MacBook Pro, for a picture that changes 30 times.
+          const live = liveRef.current || {};
+          const dt = last ? Math.min(0.25, since / 1000) : 0;
           last = now;
+          const goal = live.isPlaying ? 1 : 0;
+          speed += (goal - speed) * (1 - Math.exp(-dt / STOP_TAU_S));
+          if (Math.abs(goal - speed) < 0.01) speed = goal;
+          t = (t + dt * speed) % 3600;
+          // (the overlays hear of it from the second drawing on)
+          const still = speed === 0 && goal === 0 && frames > 1;
+          if (still) last = 0;
+          else timer = setTimeout(() => { timer = 0; rafId = requestAnimationFrame(frame); }, 1000 / FPS - 6);
           // The drawing buffer follows the window: no more than the photo's own
           // pixels (more is pure waste) or the window's device pixels.
           const s = Math.min(1, Math.max(MIN_BUFFER_SCALE, scaleRef.current));
           const bw = Math.round(sceneW * s);
           const bh = Math.round(sceneH * s);
           if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; gl.viewport(0, 0, bw, bh); }
-          const t = ((now - t0) / 1000) % 3600;
           gl.uniform1f(uTime, t);
-          const values = fx.update(t, set, state, liveRef.current || {}, dt);
+          const values = fx.update(t, set, state, { ...live, speed }, dt);
           // DOM overlays follow what the shader moves (they are not in the shader).
           if (frames > 0) onFrameRef.current?.(values);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
           frames += 1;
           if (frames === 1) { canvas.dataset.gl = 'ok'; canvas.dataset.live = 'true'; onReadyRef.current?.(); }
-          if (frames % 10 === 0) canvas.dataset.frames = String(frames);
+          if (still || frames % 10 === 0) canvas.dataset.frames = String(frames);
+          canvas.dataset.state = still ? 'still' : 'moving';
         };
+        const wake = () => { if (!document.hidden && !rafId && !timer && canvas.dataset.gl !== 'fallback') rafId = requestAnimationFrame(frame); };
+        wakeRef.current = wake;
+        document.addEventListener('visibilitychange', wake);
         rafId = requestAnimationFrame(frame);
       } catch {
         fail();
@@ -153,6 +178,9 @@ export default function ChillLivingPhoto({ photoUrl, fx, sceneW, sceneH, scale, 
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
+      clearTimeout(timer);
+      if (wakeRef.current) document.removeEventListener('visibilitychange', wakeRef.current);
+      wakeRef.current = null;
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
     };
   }, [photoUrl, fx, sceneW, sceneH]);

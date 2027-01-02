@@ -53,7 +53,7 @@ export const PIN_SHADOW = { cx: 1463, cy: 899, rx: 11, ry: 4 };
 export const SPIN_MS = 2800;
 
 import { computeFraming } from './chillGeometry.js';
-export { polygonClipPath } from './chillGeometry.js';
+export { polygonClipPath, cutOut } from './chillGeometry.js';
 
 // CSS matrix3d for the disc element: local px (0..DISC_PX) -> photo px, with
 // transform-origin 0 0. A homography [[a b c][d e f][g h i]] is

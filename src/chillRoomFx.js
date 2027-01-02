@@ -202,7 +202,7 @@ export function createRoomFx({ mask }) {
       // fixed strength, so a test can measure the exposure change deterministically instead
       // of racing the 0.3s fade.
       const held = window.__sonusFlashOverride;
-      const flash = typeof held === 'number' && TEST_MODE ? held : lightningAt(t);
+      const flash = typeof held === 'number' && TEST_MODE ? held : lightningAt(t) * (live.speed ?? 1); // (the room must not stand still in the middle of a flash)
       set.f('uBreath', breathAt(t));
       set.f('uFlash', flash);
       // the laptop's document follows ty; the posters and the laptop flash with the room
