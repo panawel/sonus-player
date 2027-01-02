@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { startQueue, upcoming } from '../playQueue.js';
 import { upNextStore, addSongs, moveSongs, removeSongs, clearSongs } from './upNextStore.js';
 import { favouritesStore, withHearts } from './favourites.js';
-import { setsStore, newSet, addToSet, removeFromSet, moveInSet, renameSet, deleteSet, putSetBack, withDetails } from './setsStore.js';
+import { setsStore, newSet, addToSet, removeFromSet, moveInSet, renameSet, deleteSet, putSetBack, withDetails, isHandMade } from './setsStore.js';
 import { withList, LISTS_KEPT, LIST_SONGS } from './listsPlayed.js';
 import { createUndoSteps } from './undoSteps.js';
 import { createKeptSaver, restoreKept } from './keptData.js';
@@ -36,6 +36,13 @@ describe('Up next', () => {
 });
 
 describe('Sets', () => {
+  it('a library put in order by hand is told from one in the order it was added', () => {
+    const lib = (...at) => at.map((dateAdded, i) => track(`${i}`, { dateAdded }));
+    expect(isHandMade(lib(1e12, 1e12 + 40, 1e12 + 20, 1e12 + 9e6))).toBe(false); // (added together: a moment apart, in any order)
+    expect(isHandMade(lib(1e12, 1e12 + 9e6, 1e12 + 20))).toBe(true);
+    expect(isHandMade(lib(1e12, null, undefined, 1e12 + 5))).toBe(false);
+    expect(isHandMade([])).toBe(false);
+  });
   const one = newSet([], { id: '1', name: 'One', tracks: tracks('abca'), now: 1 });
   const songs = (sets, id = '1') => sets.find((x) => x.id === id).songs.map((t) => t.path).join('');
   it('a song is in a Set once, with the details that recognise it', () => {

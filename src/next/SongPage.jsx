@@ -9,6 +9,8 @@ import SongList, { Headings } from './SongList.jsx';
 import { Chosen } from './SongsPage.jsx';
 import { useLight } from './light.js';
 import { columnsFor, sortLabel } from './songs.js';
+import Icon from './ui/Icon.jsx';
+import './sets.css';
 
 const TOP = 62;      // what the way back and the search take
 const ROW_FROM = 560; // a lower window has no room for the row of covers
@@ -39,17 +41,18 @@ function BigCover({ album, size, from }) {
 
 // The page of one thing: an album (`album`: its cover beside its songs, in the record's order), or an
 // artist, a genre or any other list (`covers`: albums for the row of covers above its name; may be left
-// out). `title`, `by` ({ name, onOpen }) and `facts` (words before the count) say what it is; `songs`: as
+// out; or `stack`: a few covers one behind the other, beside its name). `heading`: what stands in the
+// title, when that is more than its words. `title`, `by` ({ name, onOpen }) and `facts` (words before the count) say what it is; `songs`: as
 // shown, `all`: before the search. `room`: what the row of covers needs (CoverRoom.jsx). The songs, their
 // keys and their bar for many chosen are the same as on every other page.
-export default function SongPage({ title, by, facts = [], album, covers = [], from, room, songs, all, query, onQuery, searchRef, sort, firstSort, onSort, onSortMenu, onBack, width, left, right, size, selection, setLight, empty, breaks, on, listProps }) {
+export default function SongPage({ title, by, facts = [], album, covers = [], stack, heading, from, room, songs, all, query, onQuery, searchRef, sort, firstSort, onSort, onSortMenu, onBack, width, left, right, size, selection, setLight, empty, breaks, on, listProps }) {
   const narrow = width < 620 || size.w < 861;
   const columns = useMemo(() => (album ? [] : columnsFor(width)), [album, width]);
   const chosen = useMemo(() => (selection.selected.size > 1 ? all.filter((t) => selection.selected.has(t.filePath)) : []), [all, selection.selected]);
   const roomRef = useRef(null);
   const tall = covers.length > 0 && !!room && size.h >= ROW_FROM ? Math.round(Math.max(150, Math.min(390, size.h * 0.31))) : 0;
   const place = useMemo(() => ({ w: size.w, h: size.h, left, right, top: TOP - 18, bottom: size.h - TOP - tall, row: true }), [size, left, right, tall]);
-  useLight(setLight, null, tall ? null : album ?? covers[0] ?? null); // (the row has its own: the cover pointed at)
+  useLight(setLight, null, tall ? null : album ?? covers[0] ?? stack?.[0] ?? null); // (the row has its own: the cover pointed at)
   const list = () => document.querySelector('.nx-list')?.focus({ preventScroll: true });
   const seconds = useMemo(() => all.reduce((s, t) => s + (Number(t.duration) || 0), 0), [all]);
   const searching = !!query.trim();
@@ -63,12 +66,17 @@ export default function SongPage({ title, by, facts = [], album, covers = [], fr
   const long = title.length > 34 ? 'xl' : title.length > 16 ? 'l' : 's';
   const cover = narrow ? Math.round(Math.min(132, width * 0.3)) : Math.round(Math.max(120, Math.min(width * 0.38, size.h * 0.47, size.h - 392, 560)));
 
+  const pile = Math.round(Math.max(92, Math.min(200, size.h * 0.24, width * 0.26)));
   const words = (
     <div className={"nx-what nx-page-in"}>
-      <div>
-        <h1 dir="auto" data-long={long} title={title}>{title}</h1>
+      {stack && <div className="nx-stack" aria-hidden="true">
+        {stack[0] ? <BigCover key={stack[0].id} album={stack[0]} size={pile} from={null} /> : <span className="nx-cover nx-stack-none"><Icon name="note" /></span>}
+        {stack.slice(1).map((c) => <Cover key={c.id} album={c} words={false} />)}
+      </div>}
+      <div className="nx-words-of">
+        <h1 dir="auto" data-long={long} title={heading ? undefined : title}>{heading ?? title}</h1>
         {by && <button className="nx-by" dir="auto" disabled={!by.onOpen} onClick={by.onOpen}>{by.name}</button>}
-        <p>{[...facts, songsIn(all.length), formatTotalDuration(seconds)].filter(Boolean).join(', ')}</p>
+        <p>{[...facts, songsIn(all.length), all.length > 0 && formatTotalDuration(seconds)].filter(Boolean).join(', ')}</p>
       </div>
       <div className="nx-acts">
         <Button kind="main" disabled={!songs.length} onClick={() => on.play(songs)}>Play</Button>
@@ -82,7 +90,7 @@ export default function SongPage({ title, by, facts = [], album, covers = [], fr
       onScroll={(y) => { listProps.onScroll(y); if (!album) settle(y); }} empty={<p className="nx-none">{searching ? `Nothing matches “${query.trim()}”` : empty}</p>} />
   );
   return (
-    <main className="nx-page nx-one" aria-label={title} data-of={album ? 'album' : 'list'} data-choosing={chosen.length > 1 || undefined} style={{ '--cover': `${cover}px`, '--left': `${Math.max(cover, 228)}px`, '--row': `${tall}px` }}>
+    <main className="nx-page nx-one" aria-label={title} data-of={album ? 'album' : 'list'} data-stack={stack ? true : undefined} data-choosing={chosen.length > 1 || undefined} style={{ '--cover': `${cover}px`, '--left': `${Math.max(cover, 228)}px`, '--row': `${tall}px`, '--stack': `${pile}px` }}>
       <PageHeader title={title} onBack={onBack} count={searching ? `${songs.length.toLocaleString('en-US')} of ${songsIn(all.length)}` : past ? <b dir="auto">{title}</b> : ''} query={query} onQuery={onQuery} searchRef={searchRef} onLeave={list}
         onDown={(play) => { if (!songs.length) return false; selection.selectSingle(0); list(); if (play) on.playFrom(songs[0]); return true; }}>
         {sort && <button className="nx-drop nx-drop--sort" aria-haspopup="menu" title="Sort" onClick={(e) => onSortMenu(e.currentTarget.getBoundingClientRect())}>{sort.field === 'manual' ? firstSort : sortLabel(sort)}</button>}

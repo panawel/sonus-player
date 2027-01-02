@@ -56,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'wall', 'small', 'upnext', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'wall', 'small', 'upnext', 'sets', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -5298,7 +5298,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     }
     await execL(`document.querySelector('h1 .nx-drop').click(); 0`);
     const places = await waitFor(`[...document.querySelectorAll('.nx-menu button')].map(b => b.textContent).join(', ')`, v => !!v);
-    check(/^(Wall, )?Songs, Albums, Artists, Genres, Favourites, Add music…$/.test(places), `in a narrow window the page's name is the menu of places (${places})`);
+    check(/^(Wall, )?Songs, Albums, Artists, Genres, Favourites, New Set, Add music…$/.test(places), `in a narrow window the page's name is the menu of places (${places})`);
     await key('Escape');
     mainWindow.setContentSize(1200, 760);
     await sleep(300);
@@ -5319,6 +5319,14 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   } catch (err) {
     failures.push(`small error: ${err.stack || err}`);
     await smallPlayer.close();
+  }
+
+  // ── Sets and Favourites (smokeSets.mjs) ──
+  if (wants('sets')) try {
+    const { smokeSets } = await import('./smokeSets.mjs');
+    await smokeSets({ mainWindow, parseFilePaths, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, waitFor, sleep, SLOW });
+  } catch (err) {
+    failures.push(`sets error: ${err.stack || err}`);
   }
 
   // ── Albums, artists and genres in the new design: every cover and name opens its page, and the way

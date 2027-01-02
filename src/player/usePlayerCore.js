@@ -27,7 +27,7 @@ import { glowRgb } from '../glowColor.js';
 import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, fixedQueue, undoUpNext, queueFromSaved } from '../playQueue.js';
 import { upNextStore, playQueueRef, addedRef as forcedNextQueueRef, addSongs, moveSongs, removeSongs, clearSongs } from './upNextStore.js';
 import { favouritesStore, withHearts, isFavourite, useFavourite } from './favourites.js';
-import { setsStore, newSet, addToSet, removeFromSet, moveInSet, renameSet, deleteSet, putSetBack, withDetails } from './setsStore.js';
+import { setsStore, newSet, addToSet, removeFromSet, moveInSet, renameSet, deleteSet, putSetBack, withDetails, isHandMade } from './setsStore.js';
 import { listsPlayedStore, withList } from './listsPlayed.js';
 import { restoreKept, createKeptSaver } from './keptData.js';
 import { createUndoSteps } from './undoSteps.js';
@@ -440,6 +440,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
         : libraryUnreadable ? "Sonus couldn't read your library, so it won't save changes until you reopen it." : null;
       const notices = [notice, keptNotice(keptProblems)].filter(Boolean).join(' ');
       if (notices) showToast(notices, 10000);
+      setsUnreadRef.current = !!keptProblems?.some((p) => p.name === 'sets' && p.kind === 'unreadable');
       const isOpen = !!opened?.length || !!currentTrackRef.current; // something plays (or is about to) already
       if (tracks.length > 0 && libraryRef.current.length === 0) {
         setLibrary(tracks);
@@ -664,12 +665,21 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   }, [keepVisitors, undoSteps]);
 
   // ── Sets (setsStore.js). Each change can be undone ─────────────────────────
+  // The new design opens for the first time: an order the user made by hand in the Library is kept as a
+  // Set. Once only, so that it stays away when it is deleted.
+  const setsUnreadRef = useRef(false);
+  React.useEffect(() => {
+    if (look !== 'new' || !restoreAttempted || setsUnreadRef.current || setsStore.get().myOrder) return;
+    const s = setsStore.get(), lib = libraryRef.current, now = Date.now();
+    setsStore.set({ ...s, myOrder: now, sets: isHandMade(lib) ? newSet(s.sets, { id: `order-${now.toString(36)}`, name: 'My order', tracks: lib, now }) : s.sets });
+  }, [look, restoreAttempted]);
+  const lastSetStep = useRef(null);
   const editSet = React.useCallback((id, change, said) => {
     const before = setsStore.get().sets;
     const sets = change(before, Date.now());
     if (sets.length === before.length && sets.every((s, i) => s === before[i])) return false;
     setsStore.set({ ...setsStore.get(), sets });
-    undoSteps.add({ undo: () => setsStore.set({ ...setsStore.get(), sets: putSetBack(setsStore.get().sets, id, before) }), said });
+    lastSetStep.current = undoSteps.add({ undo: () => setsStore.set({ ...setsStore.get(), sets: putSetBack(setsStore.get().sets, id, before) }), said });
     return true;
   }, [undoSteps]);
   const songsAt = (paths) => paths.map(p => songByPathRef.current.get(p)).filter(Boolean);
@@ -696,6 +706,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     move: (id, paths, before) => editSet(id, (all, now) => moveInSet(all, id, paths, before, now), `"${nameOf(id)}" is back as it was`),
     rename: (id, name) => editSet(id, (all, now) => renameSet(all, id, name, now), `It is called "${nameOf(id)}" again`),
     delete: (id) => editSet(id, (all) => deleteSet(all, id), `"${nameOf(id)}" is back`),
+    /** Takes back the last of these, if that wasn't done yet (the Undo on a message about it). */
+    undo: () => lastSetStep.current && undo(lastSetStep.current),
   }));
 
   // Looks for the files of these songs (all of them by default) and marks who is missing and who
