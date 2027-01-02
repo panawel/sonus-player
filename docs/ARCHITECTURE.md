@@ -21,6 +21,10 @@ View > New Design (`toggle-new-design`, kept in `localStorage` as `sonus.look`, 
 - `NextShell.jsx`: the frame. Which page shows (`'now'` or a Library page) and the way back, what each page is given, keys, menus, messages. `stageLayout.js` has the three shapes: `wide`, `column` (under 861px), `short` (420px tall or less: always the song and its buttons).
 - **Now Playing** (`NowPlaying.jsx`): the cover whole, or its lyrics beside it (the shared `LyricsSpotlight`). Its Library button goes to the last Library page.
 - **The Library**: the sidebar (`Sidebar.jsx`, places as plain data; `places.js` makes the narrow window's menu from the same data), one page, and the player bar (`PlayerBar.jsx`). Behind it the picture is a dim light (`stageLayout({ page: true })`): text needs no shade of its own there.
+- **The wall** (the Library's first page, `WallPage.jsx`): one cover for each album, drawn by `wall.js` as a *pass* of the stage (`stage.setPass`), on the stage's clock: it draws while it moves, and nothing of its own at rest. `wallLayout.js` is the maths (1, 3 or 5 rows by library size, what is under a pointer, how far to look up or down so a cover clears the bars), `albums.js` the grouping (album + album artist; without an album artist, the same folder), the orders and the line along the top. Both are pure.
+  - **Only the covers around the view are on the graphics card** (`wallCache.js`: 256px each, at most 192 places in one texture array, at most 6 loading, about 4ms of uploads in a frame), and leaving the page gives them back. The canvas's `data-covers` says how many there are.
+  - Glass over moving covers is a blurred eighth-size copy of the wall drawn by the same pass, never a CSS `backdrop-filter` (that one blurs the whole canvas again for every frame). `.nx-side`, `.nx-bar` and `.nx-right` need the z-index rule for `data-page=wall`, or the covers take their clicks.
+  - A click plays the album, and its cover grows into Now Playing (`useStage`'s `fly`); the button on the name tag opens it. The cover pointed at is the only one in the page (`#nx-wall-at`), for VoiceOver. Without WebGL the page is not offered.
 - **The list** (`SongList.jsx`, `SongRow.jsx`): every page with songs uses this one. Rules in `songs.js` (orders, columns, moving songs), all pure. It is not the old `TrackList`: that one stays the old design's.
 - **The list that plays is the one shown when Play was pressed** (a `'list'` queue). Sorting or searching later never changes it, so `visiblePathsRef` is the sorted library without the search.
 - **One `DndContext`** (`SongDrag.jsx`) above every list and the sidebar. Taking hold of a chosen song takes them all. To accept songs, be a droppable whose data has `onDrop(paths)`; putting songs between rows is the list's own, in My order only (⌥↑ and ⌥↓ do it from the keyboard).
@@ -29,7 +33,7 @@ View > New Design (`toggle-new-design`, kept in `localStorage` as `sonus.look`, 
 - The volume belongs to the player (`usePlayerCore`, `sonus.volume`); the old design has no control for it and always plays at full.
 - **Up next, Sets and hearts** have no screens of their own yet, but the player has all of it: see [Up next, Sets and hearts](#up-next-sets-and-hearts-the-new-design).
 - Smoke sections: `next` (the look, Now Playing), `library` and `upnext`.
-- Not there yet: the wall, albums, artists, genres, search everywhere, Start Mix, Home, Chill Mode, its own small players and strip. Use the old design for those.
+- Not there yet: pages for albums, artists, genres, search everywhere, Start Mix, Home, Chill Mode, its own small players and strip. Use the old design for those.
 
 ## The player and its shell
 

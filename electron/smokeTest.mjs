@@ -5094,7 +5094,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(loved === 4, `its Favourite marks them all (${loved})`);
 
     // carrying them: between two rows, and to the sidebar
-    const carry = async (from, to) => { const a = await box(from), b = typeof to === 'string' ? await box(to) : to; mouse('mouseMove', a); mouse('mouseDown', a); for (const k of [0.1, 0.3, 0.6, 0.9, 1, 1]) { mouse('mouseMove', { x: Math.round(a.x + (b.x - a.x) * k), y: Math.round(a.y + (b.y - a.y) * k) }, { modifiers: ['leftButtonDown'] }); await sleep(60); } const held = await execL(`document.querySelector('.nx-carried')?.textContent ?? null`); mouse('mouseUp', b); await sleep(200); return held; };
+    const carry = async (from, to) => { const a = await box(from), b = typeof to === 'string' ? await box(to) : to; mouse('mouseMove', a); mouse('mouseDown', a); for (const k of [0.1, 0.3, 0.6, 0.9, 1, 1]) { mouse('mouseMove', { x: Math.round(a.x + (b.x - a.x) * k), y: Math.round(a.y + (b.y - a.y) * k) }, { modifiers: ['leftButtonDown'] }); await sleep(60); } await waitFor(`!!document.querySelector('.nx-carried')${typeof to === 'string' ? ` && !!document.querySelector('${to}[data-over]')` : ''}`, v => v, { timeout: 5000 * SLOW }); await sleep(150 * SLOW); const held = await execL(`document.querySelector('.nx-carried')?.textContent ?? null`); mouse('mouseUp', b); await sleep(200); return held; };
     const first = await box(row(1));
     const held = await carry(row(4), { x: first.x, y: first.y - 26 });
     s = await waitFor(st, v => v.names.startsWith('38'));
