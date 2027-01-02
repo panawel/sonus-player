@@ -14,7 +14,7 @@ import { searchWords, trackMatchesWords } from '../librarySearch.js';
 import { coverCache, coverKey } from '../coverCache.js';
 import { neighbour } from '../playQueue.js';
 import { useStage } from './useStage.js';
-import { layoutKind } from './stageLayout.js';
+import { layoutKind, LOOKS } from './stageLayout.js';
 import { useSaved, useScrolls } from './useSaved.js';
 import { useTimedLyrics } from './useTimedLyrics.js';
 import { SORTS, MY_ORDER, readSort, pickSort, sortSongs, moveSongs, ROWS } from './songs.js';
@@ -197,10 +197,11 @@ export default function NextShell() {
   const shownNames = useMemo(() => (words ? names.filter((n) => words.every((w) => n.id.includes(w))) : names), [names, words]);
 
   // ── The picture ────────────────────────────────────────────────────────────
+  const [look, setLook] = useSaved('look', (l) => (LOOKS[l] ? l : 'full'));
   const canvasRef = useRef(null);
   const textRef = useRef(null);
   const getAudio = useCallback(() => audioRef.current, [audioRef]);
-  const { ok: drawn, stageRef, setLight, fly } = useStage({ canvasRef, textRef, track: currentTrack, isPlaying, active: !isStripMode && !(chilling && chillUp), panel, page: onWall ? 'wall' : one ? 'one' : page !== 'now', size, getAudio });
+  const { ok: drawn, stageRef, setLight, fly } = useStage({ canvasRef, textRef, track: currentTrack, isPlaying, active: !isStripMode && !(chilling && chillUp), panel, page: onWall ? 'wall' : one ? 'one' : page !== 'now', look, size, getAudio });
   useEffect(() => { setCanDraw(drawn); }, [drawn]);
   // The covers a skip would land on, read ahead.
   useEffect(() => {
@@ -234,6 +235,8 @@ export default function NextShell() {
       },
     })] });
   };
+  const canLook = drawn && kind !== 'short';
+  const openLooks = (spot) => setMenu({ at: spot, items: Object.entries(LOOKS).map(([id, label]) => ({ label, checked: look === id, onPick: () => setLook(id) })) });
   const openAlbum = (a, from) => openOne('album', a, from);
   const artistOf = (a) => artistNamed(library, a.artist);
   // The menu of an album, an artist or a genre: what can be done with all its songs.
@@ -332,8 +335,8 @@ export default function NextShell() {
       else { setBeside('next'); go('now'); }
     },
     heart: () => setFavourite([path], !isFavourite(path)),
-    chill: enterChill,
-    more: (spot) => openSongMenu([path], spot, false, undefined, chilling ? [] : [{ label: 'Chill Mode', onPick: enterChill }, '-']),
+    chill: enterChill, look: openLooks,
+    more: (spot) => openSongMenu([path], spot, false, undefined, chilling ? [] : [canLook && { label: 'Look…', onPick: () => openLooks(spot) }, { label: 'Chill Mode', onPick: enterChill }, '-']),
     artist: () => { const p = currentTrack && pagesOf(library, currentTrack).find((x) => x.type === 'artist'); if (p) go(pageKey('artist', p.id)); },
   });
   const onList = useLatest({
@@ -374,13 +377,13 @@ export default function NextShell() {
     onTogglePlay: togglePlay, onRemove: removeTracks, onMove: canMove && !one ? onList.move : null, reveal, onRevealed: () => setReveal(null), followRef };
 
   return (
-    <div className="nx nx-ui" data-kind={kind} data-page={page} data-panel={panel ?? 'none'} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div className="nx nx-ui" data-kind={kind} data-page={page} data-panel={panel ?? 'none'} data-look={look} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <canvas ref={canvasRef} className="nx-stage" aria-hidden="true" />
       {!drawn && currentTrack?.thumb && <img className="nx-plain" src={currentTrack.thumb} alt="" />}
 
       <SongDrag chosen={() => selection.selectedPathsRef.current}>
         {page === 'now' ? (library.length > 0 || currentTrack) && <div inert={chilling} className={chilling && chillUp ? 'nx-under' : undefined}>
-          <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode && !chilling} canChill={wide} inLibrary={!visitors.some((v) => v.filePath === path)} welcome={!library.length} textRef={textRef}>{panel === 'next' && upNext}</NowPlaying>
+          <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode && !chilling} canChill={wide} canLook={canLook} inLibrary={!visitors.some((v) => v.filePath === path)} welcome={!library.length} textRef={textRef}>{panel === 'next' && upNext}</NowPlaying>
         </div> : <>
           {wide && !counting && <Sidebar groups={places} here={one ? HOME[at.type] : page} onGo={go} onAdd={askForFiles} />}
           {onWall ? (

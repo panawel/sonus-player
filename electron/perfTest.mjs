@@ -230,6 +230,29 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     return;
   }
 
+  // Now Playing in each of its looks, the cover alone and beside its lyrics.
+  if (mode === 'looks') {
+    app.focus({ steal: true });
+    mainWindow.hide(); await sleep(1500);
+    result.idle = await watch();
+    mainWindow.show(); mainWindow.focus();
+    await play(true);
+    result.looks = {};
+    const pick = (label) => js(`(async () => { document.querySelector('[data-look][aria-haspopup]').click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll('.nx-menu button')].find((b) => b.textContent === '${label}').click(); })()`);
+    for (const look of ['Full Cover', 'Framed', 'Vinyl', 'Minimal']) for (const words of [false, true]) {
+      await view('now_playing'); // (with its lyrics, when there are any)
+      await pick(look);
+      if (!words) await js(`document.querySelector('.nx-b--lyrics').click()`);
+      await sleep(2500);
+      const panel = await js(`document.querySelector('.nx').dataset.panel`);
+      result.looks[`${look}, ${panel}`] = await watch();
+    }
+    await play(false); await sleep(2000);
+    result.paused = await watch();
+    print();
+    return;
+  }
+
   // Now Playing alone for half a minute, with the timed lyrics moving: does memory grow, and where.
   if (mode === 'lyrics') {
     app.focus({ steal: true });

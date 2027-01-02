@@ -19,7 +19,7 @@ export function SongName({ title, artist, onArtist }) {
 // The song itself: its name on its own picture (useStage.js draws that), the controls under it, and
 // its lyrics beside it (`timed`: useTimedLyrics.js's) or Up next (`children`). `welcome`: there is no
 // library yet (FirstRun.jsx), only this song.
-export default function NowPlaying({ song, duration, transport, volume, panel, hasLyrics, timed, active, welcome, inLibrary, canChill, textRef, on, children }) {
+export default function NowPlaying({ song, duration, transport, volume, panel, hasLyrics, timed, active, welcome, inLibrary, canChill, canLook, textRef, on, children }) {
   const title = song?.title || 'Nothing playing';
   const artist = song ? song.artist || 'Unknown artist' : 'Pick a song, or press play';
   const path = song?.filePath ?? 'none';
@@ -52,7 +52,10 @@ export default function NowPlaying({ song, duration, transport, volume, panel, h
       </section>
     )}
     {/* (Up next has its own buttons in that corner) */}
-    {song && canChill && panel !== 'next' && <div className="nx-corner"><Button data-chill onClick={on.chill}>Chill</Button></div>}
+    {song && canLook && panel !== 'next' && <div className="nx-corner">
+      <Button data-look aria-haspopup="menu" onClick={(e) => on.look(e.currentTarget.getBoundingClientRect())}>Look</Button>
+      {canChill && <Button data-chill onClick={on.chill}>Chill</Button>}
+    </div>}
     {children}
   </>;
 }

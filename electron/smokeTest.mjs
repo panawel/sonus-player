@@ -4884,6 +4884,32 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     menuItem('controls-next').click();
     s = await waitFor(st, v => v.cur === 3 && v.panel === 'none');
     check(s.panel === 'none', `a song without lyrics shows its cover whole (${s.panel})`);
+    // ── its looks: from the Look button's menu, remembered, and the record turns only while a song plays
+    if (webgl) {
+      const turned = `Number(document.querySelector('.nx-stage').dataset.turned)`;
+      const pickLook = async (label) => {
+        await execN(`document.querySelector('[data-look][aria-haspopup]').click(); 0`);
+        await waitFor(`!!document.querySelector('.nx-menu')`, v => v);
+        await execN(`[...document.querySelectorAll('.nx-menu button')].find(b => b.textContent === '${label}').click(); 0`);
+        return waitFor(`({ look: document.querySelector('.nx').dataset.look, saved: JSON.parse(localStorage.getItem('sonus.next')).look })`, v => v.look === v.saved);
+      };
+      const still = await execN(turned);
+      await sleep(300);
+      check(await execN(turned) === still, 'with the cover whole, no record turns behind it');
+      const l = await pickLook('Vinyl');
+      check(l.look === 'vinyl' && l.saved === 'vinyl', `Vinyl in the Look menu is the look, and is remembered (${JSON.stringify(l)})`);
+      const from = await waitFor(turned, v => v !== still);
+      check(from !== still, `and its record turns (${still} to ${from})`);
+      menuItem('controls-play-pause')?.click();
+      s = await waitFor(st, v => v.paused && v.state === 'still', { timeout: 20000 });
+      const rest = [await execN(turned), s.frames];
+      await sleep(500);
+      const after = [await execN(turned), (await execN(st)).frames];
+      check(s.paused && s.state === 'still' && JSON.stringify(rest) === JSON.stringify(after), `paused it stands still, and nothing is drawn (${rest} then ${after})`);
+      menuItem('controls-play-pause')?.click();
+      await waitFor(st, v => !v.paused);
+      await pickLook('Full Cover');
+    }
     for (const [w, h] of [[561, 700], [400, 640], [380, 180]]) {
       mainWindow.setContentSize(w, h);
       await waitFor(`innerWidth`, v => v === w, { timeout: 1500 });
