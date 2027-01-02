@@ -8,6 +8,8 @@
 //
 //   node scripts/measure-speed.mjs [same] --new-design --lyrics   Now Playing alone, its timed lyrics moving
 //   node scripts/measure-speed.mjs [same] --new-design --looks   Now Playing in each look
+//   node scripts/measure-speed.mjs [same] --screens   Listen, Care, the Chill scenes, and adding 20,000 songs (~5 min)
+//   node scripts/measure-speed.mjs [same] --chill   the Chill scenes alone (~2.5 min)
 //
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus
 // and leave the Mac alone while it runs (~2 min), on power: the GPU number includes every app. The
@@ -28,7 +30,7 @@ const target = args.find((a) => !a.startsWith('--')) || 'electron';
 const songs = option('songs', 20000);
 const launches = option('launches', 5);
 const small = args.includes('--small');
-const newDesign = small || args.includes('--new-design');
+const newDesign = small || args.includes('--new-design') || args.includes('--screens') || args.includes('--chill');
 const command = target === 'electron' ? [createRequire(import.meta.url)('electron'), root] : [path.join(path.resolve(target), 'Contents', 'MacOS', 'Sonus')];
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sonus-speed-'));
@@ -77,11 +79,11 @@ function launch(mode) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-started=${Date.now()}`, ...(newDesign ? ['--look=new'] : []), ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
+    const child = spawn(command[0], [...command.slice(1), `--perf=${mode}`, `--perf-profile=${profile}`, `--perf-add=${path.join(profile, 'more')}`, `--perf-started=${Date.now()}`, ...(newDesign ? ['--look=new'] : []), ...(process.env.SONUS_PERF_FLAGS?.split(' ') ?? [])], { env });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
-    const timer = setTimeout(() => child.kill('SIGKILL'), 420000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 600000);
     child.on('error', reject);
     child.on('close', () => {
       clearTimeout(timer);
@@ -100,6 +102,14 @@ try {
     console.log(JSON.stringify(await launch('small'), null, 2));
   } else if (args.includes('--why')) {
     console.log(JSON.stringify((await launch('why')).why, null, 2));
+  } else if (args.includes('--screens')) {
+    fs.mkdirSync(path.join(profile, 'more'));
+    for (let i = 0; i < songs; i++) fs.linkSync(path.join(profile, 'source.mp3'), path.join(profile, 'more', `${i}.mp3`));
+    const { idle, screens, adding } = await launch('screens');
+    console.log(JSON.stringify({ idle, screens, adding }, null, 1));
+  } else if (args.includes('--chill')) {
+    const { idle, screens } = await launch('chill');
+    console.log(JSON.stringify({ idle, screens }, null, 1));
   } else if (args.includes('--looks')) {
     const { idle, looks, paused } = await launch('looks');
     console.log(JSON.stringify({ idle, looks, paused }, null, 1));

@@ -39,6 +39,18 @@ export function computeFraming(width, height, dpr, framing) {
   return { k, tx, ty };
 }
 
+// A traced shape as a layer no bigger than itself (photo px), clipped to it. A layer as big as the whole
+// photo costs its full size in graphics memory and time, however little of it shows.
+export function cutOut(points) {
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  const left = Math.floor(Math.min(...xs)) - 1, top = Math.floor(Math.min(...ys)) - 1;
+  return {
+    left, top, width: Math.ceil(Math.max(...xs)) + 1 - left, height: Math.ceil(Math.max(...ys)) + 1 - top,
+    backgroundPosition: `${-left}px ${-top}px`,
+    clipPath: polygonClipPath(points.map(([x, y]) => [x - left, y - top])),
+  };
+}
+
 // ── Quad → CSS matrix3d ────────────────────────────────────────────────────
 // The homography taking a flat rectangle (0,0)-(w,h) onto the quadrilateral
 // `quad` = [TL, TR, BR, BL] in photo px: the standard 8-unknown linear system

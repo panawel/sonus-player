@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { computeFraming, homographyFromQuad, quadMatrix3d, applyHomography, polygonClipPath } from './chillGeometry.js';
+import { computeFraming, homographyFromQuad, quadMatrix3d, applyHomography, polygonClipPath, cutOut } from './chillGeometry.js';
 import { PHONE_SCREEN_QUAD, PHONE_LOCAL_W, PHONE_LOCAL_H, BEACH_FRAMING, BEACH_W, BEACH_H, SWAY, SWAY_GLSL, swayAt, swayRampX, swayProfileY, PHONE_CENTER_X, PHONE_CENTER_Y } from './chillBeach.js';
 import { CHILL_SCENES, DEFAULT_CHILL_SCENE, CHILL_SCENE_STORAGE_KEY, getChillScene, loadChillSceneId, saveChillSceneId } from './chillScenes.js';
 
@@ -257,5 +257,12 @@ describe('the scene registry', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied'); });
     expect(loadChillSceneId()).toBe(DEFAULT_CHILL_SCENE);
     expect(() => saveChillSceneId('beach')).not.toThrow();
+  });
+});
+
+describe('cutOut', () => {
+  it('is a layer just around the shape, showing the same part of the photo', () => {
+    const c = cutOut([[100, 50], [140.5, 50], [140.5, 80]]);
+    expect(c).toEqual({ left: 99, top: 49, width: 43, height: 32, backgroundPosition: '-99px -49px', clipPath: 'polygon(1px 1px, 41.5px 1px, 41.5px 31px)' });
   });
 });

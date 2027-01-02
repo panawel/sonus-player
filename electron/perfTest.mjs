@@ -1,4 +1,4 @@
-// Speed measurements, started by scripts/measure-speed.mjs (`--perf=launch`, `full`, `why` or `small`, with
+// Speed measurements, started by scripts/measure-speed.mjs (`--perf=launch`, `full`, `why`, `small` or `screens`, with
 // `--perf-profile=<throwaway folder>`). Runs inside the main process on that throwaway profile, prints
 // one PERF_RESULT:{...} line and exits. It measures and never judges: nothing here passes or fails on a
 // number. Unlike --smoke it leaves background throttling as users have it, because what the app does
@@ -249,6 +249,61 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     }
     await play(false); await sleep(2000);
     result.paused = await watch();
+    print();
+    return;
+  }
+
+  // The new design's other screens: Listen, Care and the three Chill scenes, then 20,000 songs added to an empty library.
+  if (mode === 'screens' || mode === 'chill') { // (`chill`: only its scenes)
+    const openMs = (name, ready) => js(`new Promise((done) => { const t = performance.now(); window.__sonusTest.setView('${name}'); const look = () => requestAnimationFrame(() => (document.querySelector('${ready}') ? setTimeout(() => done(Math.round(performance.now() - t))) : performance.now() - t > 8000 ? done(null) : look())); look(); })`);
+    const until = async (code, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await js(code)) return true; await sleep(100); } return false; };
+    app.focus({ steal: true });
+    mainWindow.hide(); await sleep(1500);
+    result.idle = await watch();
+    mainWindow.show(); mainWindow.focus();
+    mainWindow.setContentSize(1280, 800);
+    await play(true);
+    result.screens = {};
+    for (const [name, ready] of mode === 'chill' ? [] : [['listen', '.nx-listen h2'], ['care', '.nx-care-gaps']]) {
+      const out = { openMs: await openMs(name, ready) };
+      await sleep(2500);
+      out.playing = await watch();
+      if (name === 'listen') out.moving = await js(`(() => { const el = document.querySelector('.nx-listen .nx-wall-room'); if (!el) return null; let n = 0; return window.__perf.frames(5000, () => { el.dispatchEvent(new WheelEvent('wheel', { deltaX: n++ < 300 ? 40 : -40 })); }); })()`);
+      out.memoryMb = await steadyMemoryMb();
+      await play(false);
+      out.paused = await watch();
+      await play(true);
+      result.screens[name] = out;
+      await view('library');
+    }
+    for (const scene of ['turntable', 'beach', 'room']) {
+      await js(`localStorage.setItem('sonus.chillScene', '${scene}'); window.__sonusTest.setView('now'); 0`);
+      await until(`!!document.querySelector('[data-chill]')`, 5000);
+      await js(`document.querySelector('[data-chill]').click()`);
+      const shown = await until(`!!document.querySelector('[data-chill-state="ready"]')`, 12000);
+      await sleep(3000);
+      const out = { shown, playing: await watch(), frames: await js('window.__perf.frames(3000)'), memoryMb: await steadyMemoryMb() };
+      await play(false); await sleep(2000);
+      out.paused = await watch();
+      await play(true);
+      result.screens[`chill ${scene}`] = out;
+      await view('library');
+    }
+    if (mode === 'chill') { print(); return; }
+    // (new names of the same small file: reading a real collection from a disk takes longer)
+    await play(false);
+    await js(`(() => { const t = window.__sonusTest; t.act('remove', t.getLibrary().map((x) => x.filePath)); return 0; })()`);
+    await until(`window.__sonusTest.getLibrary().length === 0`, 10000);
+    const folder = process.argv.find((a) => a.startsWith('--perf-add='))?.slice('--perf-add='.length);
+    await js(`window.__slow = { on: true, worst: 0, over100: 0 }; (() => { let last = performance.now(); const tick = () => { const now = performance.now(), d = now - last; last = now; window.__slow.worst = Math.max(window.__slow.worst, Math.round(d)); if (d > 100) window.__slow.over100++; if (window.__slow.on) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })(); window.__sonusTest.setView('listen'); window.electronAPI.addMusic([${JSON.stringify(folder)}]); 0`);
+    const at = Date.now();
+    let mainWorst = 0, was = Date.now();
+    const beat = setInterval(() => { mainWorst = Math.max(mainWorst, Date.now() - was - 20); was = Date.now(); }, 20);
+    const all = await until(`window.__sonusTest.getLibrary().length >= ${result.songs}`, 240000);
+    result.adding = { all, songs: await js('window.__sonusTest.getLibrary().length'), seconds: round((Date.now() - at) / 1000) };
+    await sleep(3000);
+    clearInterval(beat);
+    Object.assign(result.adding, { mainStoodStillMs: mainWorst, page: await js(`(window.__slow.on = false, window.__slow)`), memoryMb: await steadyMemoryMb() });
     print();
     return;
   }
