@@ -61,12 +61,6 @@ const cleanHere = vm.runInNewContext('gc');
 const PERF = process.argv.find((a) => a.startsWith('--perf='))?.slice('--perf='.length) ?? null;
 // --look=new: measure or smoke-test the new design (src/look.js), whatever the saved choice is.
 const LOOK = process.argv.find((a) => a.startsWith('--look='))?.slice('--look='.length);
-// Chromium lets the graphics process keep up to 256 MB of old drawing (on any machine with 4 GB or more),
-// three times over, for as long as something moves. Its setting for small machines makes that 48 MB. Only the
-// graphics process is started with it (taken back in whenReady): in a page it would also lower the quality.
-const SMALL_CACHE = !process.argv.includes('--perf-without=smallCache');
-if (SMALL_CACHE) app.commandLine.appendSwitch('enable-low-end-device-mode');
-if (process.argv.includes('--perf-without=thirdBuffer')) app.commandLine.appendSwitch('double-buffer-compositing');
 // The window behind the page. The old design is see-through glass. The new one covers all of it with
 // its own picture, so it gets a plain, solid window: under a see-through one macOS works out the
 // shadow and the blur again for every frame, which was half of the graphics use (25% against 14% on
@@ -1096,7 +1090,6 @@ async function ensureFinderServicesInstalled() {
 }
 
 app.whenReady().then(async () => {
-  if (SMALL_CACHE) app.commandLine.removeSwitch('enable-low-end-device-mode');
   // (not while measuring: the built app has no such picture in its own memory)
   if (!app.isPackaged && !PERF && process.platform === 'darwin') {
     app.dock.setIcon(path.join(__dirname, '../build/icon.png'));

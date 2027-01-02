@@ -75,16 +75,22 @@ async function memoryParts() {
   const out = {};
   for (const [n, packet] of fields(trace)) if (n === 1) for (const [m, report] of fields(packet)) if (m === 73) for (const [k, proc] of fields(report)) if (k === 3) {
     let pid = 0;
-    const sizes = {};
+    const sizes = {}, pictures = {};
     for (const [f, v] of fields(proc)) {
       if (f === 1) pid = Number(v);
       if (f !== 2) continue;
       let name = '', size = 0;
-      for (const [i, x] of fields(v)) { if (i === 2) name = x.toString().replace(/0x[\da-f]+/gi, '#'); if (i === 4) size = Number(x) / 1048576; }
+      const says = {}; // (what the program says of a picture: whose it is, its size in pixels)
+      for (const [i, x] of fields(v)) {
+        if (i === 2) name = x.toString().replace(/0x[\da-f]+/gi, '#');
+        if (i === 4) size = Number(x) / 1048576;
+        if (i === 5) { const e = Object.fromEntries(fields(x)); if (e[1] && e[4]) says[e[1]] = e[4].toString(); }
+      }
+      if (/shared_image/.test(name)) { const key = `picture ${Object.entries(says).filter(([k]) => /label|dimension|size|type/.test(k)).map(([, x]) => x.replace(/_Pid:\d+/, '')).join(' ') || name.split('/').slice(0, 3).join('/')} ${round(size, 1)} MB each, how many`; if (size >= 0.25) pictures[key] = (pictures[key] ?? 0) + 1; continue; }
       if (name.split('/').length <= 4 && !name.startsWith('global/')) sizes[name] = (sizes[name] ?? 0) + size;
     }
     const big = Object.entries(sizes).filter(([, s]) => s >= 1).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([name, s]) => [name, round(s, 0)]);
-    if (big.length) out[types[pid] ?? pid] = Object.fromEntries(big); // (the last report stands)
+    if (big.length) out[types[pid] ?? pid] = { ...pictures, ...Object.fromEntries(big) }; // (the last report stands)
   }
   return out;
 }
@@ -102,6 +108,24 @@ async function kindsOfMemory() {
     } catch (err) { out[p.type] = String(err.message).slice(0, 200); }
   }
   return out;
+}
+
+// Every region of the graphics process, the same kind and size counted together: 'kind size [what macOS says of it]': how many.
+async function surfaces() {
+  if (process.platform !== 'darwin') return null;
+  const pid = app.getAppMetrics().find((p) => p.type === 'GPU').pid;
+  const { stdout } = await run('/usr/bin/vmmap', ['-wide', String(pid)], { maxBuffer: 1 << 28 });
+  const out = {}, mb = (v) => { const [, n, u] = /([\d.]+)([KMGB]?)/.exec(v) ?? [0, 0, 'K']; return n * { '': 1 / 1048576, B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 }[u]; };
+  for (const line of stdout.split('\n')) {
+    const m = /^(\S.*?)\s+[0-9a-f]+-[0-9a-f]+\s+\[\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\]\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const size = round(mb(m[4]) + mb(m[5]), 1); // (written to, and swapped out: what the footprint counts)
+    if (size < 0.5) continue;
+    const key = `${m[1].trim()} ${size} ${m[6].replace(/^\S+\s+SM=\S+\s*/, '').replace(/0x[0-9a-f]+/g, '').replace(/SurfaceID:?\s*\S*/i, '').trim().slice(0, 60)}`.trim();
+    out[key] = (out[key] ?? 0) + 1;
+  }
+  const total = ([k, n]) => n * Number(/ ([\d.]+)(?: |$)/.exec(k)?.[1] ?? 0);
+  return Object.keys(out).length ? Object.fromEntries(Object.entries(out).sort((a, b) => total(b) - total(a)).slice(0, 30)) : stdout.slice(0, 1500);
 }
 
 export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow, smallPlayer }) {
@@ -347,6 +371,22 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     return;
   }
 
+  // What the graphics process holds, one by one, while a song plays and once it is paused (measure-speed.mjs --surfaces).
+  if (mode === 'surfaces') {
+    app.focus({ steal: true });
+    result.surfaces = {};
+    const note = async (name) => { await sleep(4000); const { footprint, byProcess } = await memoryMb(); result.surfaces[name] = { footprint, gpu: byProcess?.GPU, vmmap: await surfaces().catch((err) => String(err.message).slice(0, 300)), kinds: (await kindsOfMemory())?.GPU }; };
+    await play(true);
+    await view('library'); await note('songs');
+    await view('now_playing'); await note('now playing');
+    await play(false); await note('now playing, paused');
+    await play(true); // (its own names for them, last: the recording takes memory itself)
+    for (const page of ['library', 'now_playing']) { await view(page); result.surfaces[`names in ${page}`] = await memoryParts(); }
+    await play(false); await sleep(3000); result.surfaces['names, paused'] = await memoryParts();
+    print();
+    return;
+  }
+
   // What holds the memory, page by page (measure-speed.mjs --memory).
   if (mode === 'memory') {
     app.focus({ steal: true });
@@ -379,8 +419,6 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     const style = (css) => `addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.append(s); });`;
     const before = {
       nothing: '',
-      smallCache: '', thirdBuffer: '', // (main.js)
-      linePage: style('.nx-seek { will-change: transform !important; }'), // the song's line, in a layer of its own
       picture: `{ const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...a) { return kind === 'webgl2' ? null : real.call(this, kind, ...a); }; }`,
       beat: 'delete HTMLMediaElement.prototype.captureStream;',
       covers: style('img { display: none !important; }'),
@@ -400,7 +438,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await sleep(3000);
     await play(true);
     await view('library'); result.songs = await short();
-    if (['nothing', 'smallCache', 'thirdBuffer'].includes(name)) {
+    if (name === 'nothing') {
       result.songsGpu = (await watch()).gpu;
       result.scroll = await js(`window.__perf.frames(4000, () => { document.querySelector('.nx-list').scrollTop += 60; })`);
     }
