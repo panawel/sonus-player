@@ -5341,7 +5341,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // ── One change for many songs (smokeCare.mjs) ────────────────────────────
   if (wants('care')) try {
     const { smokeCare } = await import('./smokeCare.mjs');
-    await smokeCare({ mainWindow, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, parse: parseFilePaths });
+    await smokeCare({ mainWindow, editorWindow: getTagEditorWindow, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, parse: parseFilePaths });
   } catch (err) {
     failures.push(`care error: ${err.stack || err}`);
   }

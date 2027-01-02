@@ -22,7 +22,6 @@ export function useTagBatch({ onWritten, onSaved, undoSteps, undo, say }) {
         if (undoId) undoing.set(undoId, id);
         else { stepFor(id); handlers.current.say('Wait for the songs being changed, then undo'); }
       },
-      said: 'Putting the old details back',
     });
     const off = window.electronAPI?.onChangeMany?.((m) => {
       if (m.written.length) handlers.current.onWritten(m.written);

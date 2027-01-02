@@ -285,7 +285,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   const [undoSteps] = useState(() => createUndoSteps());
   const undo = React.useCallback((step) => {
     const done = undoSteps.undo(step);
-    if (done) showToast(done.said);
+    if (done?.said) showToast(done.said); // (a change of many songs has its card)
   }, [undoSteps, showToast]);
 
   // ── Up next, changed by hand (the new design) ──────────────────────────────
