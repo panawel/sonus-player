@@ -63,10 +63,11 @@ export async function smokeAdd({ mainWindow, fixture, check, metrics, waitFor, s
   check(counting.length > 0 && counting.every((s) => !s.side && !s.bar && !s.card) && ready?.title === '240' && !ready.side, `the songs are counted over a bare wall, until they are ready (${counting.length} counts, ${JSON.stringify(ready)})`);
   check(await exec(size) === 240 && done?.buttons === 'Play,Play next,Undo,Close', `then the Library is there, and a card says what came in (${JSON.stringify(done)})`);
   const after = await exec(`({ ...${first}, page: window.__sonusTest.getView() })`);
-  check(after.title === null && after.side && after.bar, `with everything around it (${JSON.stringify(after)})`);
+  check(after.title === null && after.side && after.bar && after.page === 'listen', `with everything around it (${JSON.stringify(after)})`);
   check(await exec(`!document.querySelector('audio')`), 'nothing plays by itself');
-  const gl = await exec(`!document.querySelector('.nx-plain') && !!document.querySelector('.nx-wall')`);
+  const gl = await exec(`!document.querySelector('.nx-plain') && !!document.querySelector('.nx-wall-room')`);
   if (gl) check(log.some((s) => s.title === '240' && s.covers > 0), `the covers are there before the Library is (${JSON.stringify(log.filter((s) => s.title === '240').map((s) => s.covers))})`);
+  await exec(`window.__sonusTest.setView('wall'); 0`);
   if (gl) check(await waitFor(`Number(document.querySelector('.nx-stage').dataset.covers || 0)`, (v) => v >= ALBUMS, 6000) >= ALBUMS, 'and its covers are on the wall');
   await shot('add-2-card');
   await press('Play');
