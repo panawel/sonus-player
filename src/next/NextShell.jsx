@@ -7,6 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './ui/ui.css';
 import './next.css';
 import { usePlayer } from '../player/playerContext.js';
+import { useFavourites, isFavourite, favouritesStore } from '../player/favourites.js';
+import { setsStore } from '../player/setsStore.js';
 import { useTrackSelection } from '../useTrackSelection.js';
 import { searchWords, trackMatchesWords } from '../librarySearch.js';
 import { coverCache, coverKey } from '../coverCache.js';
@@ -55,7 +57,8 @@ export default function NextShell() {
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, volume, setVolume, toggleMute,
     startList, playTracksNext, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp,
-    visitors, addToLibrary, addTracks, removeTracks, setFavourite, buildSession, switchLook,
+    visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, switchLook,
+    addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo,
   } = usePlayer();
   const size = useWindowSize();
   const kind = layoutKind(size.w, size.h);
@@ -93,7 +96,8 @@ export default function NextShell() {
   const [rows, setRows] = useSaved('rows', (r) => (ROWS[r] ? r : 'large'));
   const [scrolls, saveScroll] = useScrolls();
   const sorted = useMemo(() => sortSongs(library, sort), [library, sort]);
-  const all = useMemo(() => (page === 'favourites' ? sorted.filter((t) => t.favourite) : sorted), [sorted, page]);
+  const favourites = useFavourites();
+  const all = useMemo(() => (page === 'favourites' ? sorted.filter((t) => favourites.has(t.filePath)) : sorted), [sorted, page, favourites]);
   const words = useMemo(() => { const w = searchWords(query); return w.length ? w : null; }, [query]);
   const songs = useMemo(() => (words ? all.filter((t) => trackMatchesWords(t, words)) : all), [all, words]);
   visiblePathsRef.current = useMemo(() => sorted.map((t) => t.filePath), [sorted]); // (not the search: what plays is never cut by it)
@@ -105,7 +109,8 @@ export default function NextShell() {
   const showSong = (filePath) => { if (page !== 'songs') go('songs'); else setQuery(''); setReveal(filePath); };
   // The list that plays is the one on show when Play is pressed, and stays it, whatever is sorted or
   // searched later.
-  const play = (list, start) => startList(list, { start });
+  const source = { label: PAGES[page === 'now' ? 'songs' : page], item: { type: 'page', key: page === 'now' ? 'songs' : page } };
+  const play = (list, start) => startList(list, { start, source });
   // (moving songs by hand makes sense only in My order, with every song there)
   const canMove = sort.field === 'manual' && !words;
 
@@ -209,6 +214,7 @@ export default function NextShell() {
   shellRef.current = {
     sorted,
     visible: songs,
+    source,
     selectedPaths: () => selection.selectedPathsRef.current,
     revealTrack: (p) => followRef.current?.(p),
     onTracksRemoved: selection.prune,
@@ -217,7 +223,7 @@ export default function NextShell() {
   };
 
   // Test hooks, like App.jsx's: only when the page is loaded with ?test=1.
-  const test = useLatest({ show });
+  const test = useLatest({ show, act: (name, ...args) => ({ addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, playNext: playTracksNext, heart: setFavourite, makeSet: sets.make, addToSet: sets.add, moveInSet: sets.move, removeFromSet: sets.remove, deleteSet: sets.delete })[name](...args) });
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('test')) return undefined;
     window.__sonusTest = {
@@ -228,6 +234,9 @@ export default function NextShell() {
       patchCurrentTrack: (patch) => setCurrentTrack((t) => (t ? { ...t, ...patch } : t)),
       openAddDialog: setPending,
       getSession: () => buildSession(),
+      getFavourites: () => [...favouritesStore.get()], getSets: () => setsStore.get().sets,
+      // (what Up next's and the Sets' own screens will call)
+      act: (name, ...args) => test.act(name, ...args),
       getQueue: () => ({ ...(playQueueRef.current || {}), playNext: [...forcedNextQueueRef.current] }),
     };
     return () => { delete window.__sonusTest; };
@@ -239,7 +248,7 @@ export default function NextShell() {
     seek: handleSeekChange, seekDown: handleSeekMouseDown, seekUp: handleSeekMouseUp, volume: setVolume, mute: toggleMute,
     grow: () => go('now'), library: () => go(lastLibraryRef.current), add: askForFiles,
     lyrics: () => setLyricsOn(panel ? null : 'lyrics'),
-    heart: () => setFavourite([path], !currentTrack.favourite),
+    heart: () => setFavourite([path], !isFavourite(path)),
     more: (at) => openSongMenu([path], at, false),
   });
   const onList = useLatest({
