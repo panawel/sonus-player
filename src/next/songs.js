@@ -86,4 +86,6 @@ export const COLUMNS = [
 ];
 export const columnsFor = (width) => COLUMNS.filter((c) => width >= c.from);
 export const gridOf = (columns) => ['44px', 'minmax(0, 1.35fr)', ...columns.map((c) => c.size), '30px', '46px'].join(' ');
+export const NUMBERED = '26px minmax(0, 1fr) 30px 46px'; // (an album's songs)
 export const ROWS = { large: 60, small: 44 };
+export const DISC = 42; // the space a new disc's name takes above its first song

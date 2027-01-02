@@ -1,11 +1,12 @@
 // The menu of one or many songs, as plain items for ui/Menu.jsx. Everywhere songs are shown opens this
 // one. `inList`: opened from a list (not from the song playing). `more`: a later part's own items.
+// `pages`: where one song leads (groups.js).
 import { isFavourite } from '../player/favourites.js';
 
 const TAGGABLE = ['.mp3', '.flac', '.wav'];
 const many = (n) => n.toLocaleString('en-US');
 
-export function songMenu({ songs, inList, visitors = [], more = [], on }) {
+export function songMenu({ songs, inList, visitors = [], more = [], pages = [], on }) {
   if (!songs.length) return [];
   const paths = songs.map((t) => t.filePath);
   const one = songs.length === 1 ? songs[0] : null;
@@ -19,6 +20,7 @@ export function songMenu({ songs, inList, visitors = [], more = [], on }) {
     guest && visitors.length > 1 && { label: `Add all ${many(visitors.length)} songs to library`, onPick: () => on.addToLibrary(visitors.map((v) => v.filePath)) },
     { label: loved ? 'Remove from Favourites' : 'Add to Favourites', onPick: () => on.favourite(paths, !loved) },
     one && !inList && !guest && { label: 'Show in Songs', onPick: () => on.show(one.filePath) },
+    ...(one && pages.length ? ['-', ...pages.map((p) => ({ label: p.type === 'album' ? 'Go to album' : pages.length > 2 ? `Go to ${p.name}` : 'Go to artist', onPick: () => on.open(p) }))] : []),
     ...more,
     '-',
     one && { label: 'Edit tags…', disabled: !canTag, onPick: () => on.editTags(one) },

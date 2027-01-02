@@ -28,6 +28,8 @@
 .nx-words h1[data-long=l] { font-size: clamp(32px, 4vw, 58px); letter-spacing: -.035em; }
 .nx-words h1[data-long=xl] { font-size: clamp(28px, 3vw, 44px); letter-spacing: -.03em; line-height: 1.06; }
 .nx-words p { font-size: 22px; font-weight: 600; color: rgba(255, 255, 255, .9); margin-top: 6px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-words p button { font-weight: inherit; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: block; }
+.nx-words p button:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
 .nx-words .nx-button { margin-top: 20px; height: 44px; border-radius: 22px; padding: 0 22px; }
 
 /* ── the controls ─────────────────────────────────────────────────────────── */
@@ -150,6 +152,97 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 .nx-insert { position: absolute; left: 12px; right: 12px; top: -1px; height: 3px; border-radius: 3px; background: #fff; pointer-events: none; z-index: 2; }
 .nx-none { padding: 32px var(--nx-pad); font-size: 15px; font-weight: 500; color: var(--nx-text-2); }
 
+/* a song's number, where its cover would be */
+.nx-number { position: relative; display: block; height: 30px; line-height: 30px; }
+.nx-number .nx-playing { background: none; justify-content: flex-end; }
+.nx-number > button { position: absolute; inset: 0 -6px 0 -2px; display: none; place-items: center; color: #fff; }
+.nx-number > button .nx-icon { width: 18px; height: 18px; }
+.nx-row:hover .nx-number { color: transparent; }
+.nx-row:hover .nx-number > button { display: grid; }
+.nx-row:hover .nx-number .nx-playing { display: none; }
+.nx-list[data-numbers] .nx-row { height: 50px; }
+.nx-list[data-numbers][data-rows=small] .nx-row { height: 40px; }
+.nx-disc { position: absolute; left: 12px; top: 0; height: 42px; padding-top: 15px; font-size: 13px; font-weight: 650; color: var(--nx-text-3); }
+
+/* ── covers in a grid ─────────────────────────────────────────────────────── */
+.nx-switch { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--nx-fill); flex: none; }
+.nx-switch button { height: 30px; padding: 0 14px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--nx-text-3); white-space: nowrap; }
+.nx-switch button:hover { color: #fff; }
+.nx-switch button[aria-pressed=true] { background: rgba(255, 255, 255, .2); color: #fff; }
+.nx-cover { position: relative; display: block; width: 100%; aspect-ratio: 1; border-radius: 13px; overflow: hidden; background: rgba(255, 255, 255, .08); box-shadow: 0 8px 24px rgba(0, 0, 0, .34); container-type: inline-size; text-align: start; }
+.nx-cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+.nx-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nx-cover[data-missing] { opacity: .42; }
+.nx-cover > b { position: absolute; inset: 8.5cqw 8.5cqw auto; font-size: clamp(8px, 12.5cqw, 60px); line-height: 1.12; font-weight: 800; letter-spacing: -.02em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.nx-cover > i { position: absolute; inset: auto 8.5cqw 8cqw; font-size: clamp(7px, 7.4cqw, 30px); font-style: normal; font-weight: 600; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-grid { padding-inline: var(--nx-pad); }
+.nx-album { position: absolute; left: 0; top: 0; }
+.nx-album .nx-cover { transition: transform .35s var(--nx-ease); }
+.nx-album:hover .nx-cover { transform: translateY(-4px); }
+.nx-album > b, .nx-album > span:last-child { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; line-height: 1.35; }
+.nx-album > b { margin-top: 10px; font-weight: 650; }
+.nx-album > span:last-child { font-size: var(--nx-size-small); color: var(--nx-text-3); }
+.nx-album > .nx-b { position: absolute; right: 10px; top: 0; margin-top: calc(100% - 54px); width: 44px; height: 44px; background: #fff; color: var(--nx-ink); opacity: 0; transition: opacity var(--nx-quick), transform .35s var(--nx-ease); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); }
+.nx-album > .nx-b:hover { background: #fff; transform: scale(1.06) translateY(-4px); }
+.nx-album > .nx-b .nx-icon { width: 20px; height: 20px; margin-left: 2px; }
+.nx-album:hover > .nx-b { opacity: 1; transform: translateY(-4px); }
+.nx-album[data-dragged] { opacity: .45; }
+.nx-album[aria-current] .nx-cover::after { box-shadow: inset 0 0 0 3px #fff; }
+:root[data-kbd-nav] .nx-list:focus-visible .nx-album[aria-selected=true] .nx-cover { outline: 3px solid #fff; outline-offset: 3px; }
+
+/* ── artists and genres: the name is the picture ──────────────────────────── */
+.nx-big { position: absolute; left: 0; right: 0; top: 0; height: 78px; padding: 0 12px; display: flex; align-items: center; gap: 14px; border-radius: 16px; transition: opacity .25s; }
+.nx-big > b { min-width: 0; font-size: 36px; font-weight: 800; letter-spacing: -.035em; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-big > span { flex: none; padding-top: 12px; font-size: 13.5px; font-weight: 600; color: var(--nx-text-3); white-space: nowrap; }
+.nx-big > u { display: flex; flex: none; margin-left: auto; padding-left: 26px; text-decoration: none; }
+.nx-big .nx-cover { width: 54px; margin-left: -26px; border-radius: var(--nx-round-cover); box-shadow: -3px 0 12px rgba(0, 0, 0, .45); transition: transform .4s var(--nx-ease); }
+.nx-big .nx-cover:nth-last-child(2) { --i: 1; } .nx-big .nx-cover:nth-last-child(3) { --i: 2; } .nx-big .nx-cover:nth-last-child(4) { --i: 3; }
+.nx-big .nx-cover:nth-last-child(5) { --i: 4; } .nx-big .nx-cover:nth-last-child(6) { --i: 5; }
+.nx-big:is(:hover, [aria-selected=true]) .nx-cover { transform: translateX(calc(var(--i, 0) * -32px)); }
+.nx-names:hover .nx-big:not(:hover) { opacity: .5; }
+:root[data-kbd-nav] .nx-names:focus-visible .nx-big[aria-selected=true] { background: var(--nx-hover); box-shadow: inset 0 0 0 2px #fff; }
+
+/* ── one album, artist or genre ───────────────────────────────────────────── */
+.nx-page > header > .nx-b--back { width: 38px; height: 38px; margin-left: -10px; }
+.nx-b--back .nx-icon { width: 22px; height: 22px; }
+.nx-what h1 { font-size: clamp(40px, 6.2vw, 84px); line-height: 1.06; letter-spacing: -.04em; overflow: hidden; text-overflow: ellipsis; padding-bottom: .06em; text-align: left; }
+.nx-what h1[data-long=l] { font-size: clamp(30px, 4vw, 54px); }
+.nx-what h1[data-long=xl] { font-size: clamp(24px, 2.8vw, 38px); letter-spacing: -.03em; }
+.nx-what p { margin-top: 6px; font-size: 14px; color: var(--nx-text-2); text-align: left; }
+.nx-by { display: block; max-width: 100%; margin-top: 4px; font-size: 18px; font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-by:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px; }
+.nx-acts { display: flex; gap: 8px; flex: none; }
+.nx-acts .nx-b { width: 38px; height: 38px; background: rgba(255, 255, 255, .16); }
+.nx-acts .nx-b:hover { background: rgba(255, 255, 255, .25); }
+.nx-acts .nx-icon { width: 19px; height: 19px; }
+.nx-songs { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+/* (a list: its name, and the covers drawn behind it, scroll away with the songs) */
+.nx-one > header { position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; }
+.nx-one > header > * { pointer-events: auto; }
+.nx-one > header > .nx-count { pointer-events: none; padding-top: 0; }
+.nx-one > header > .nx-count b { color: #fff; font-size: 17px; font-weight: 700; }
+.nx-one[data-of=list] > .nx-list { padding-top: 0; mask-image: linear-gradient(transparent 52px, #000 84px, #000 calc(100% - 40px), transparent); }
+.nx-one .nx-wall-room { position: relative; inset: auto; height: calc(62px + var(--row)); margin-inline: calc(12px - var(--nx-pad)); }
+.nx-one[data-of=list] .nx-what { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 0 12px 12px; }
+.nx-one[data-of=list] .nx-what:first-child { padding-top: 82px; }
+.nx-one[data-of=list] .nx-what > div:first-child { min-width: 0; }
+.nx-one[data-of=list] .nx-what h1 { white-space: nowrap; font-size: clamp(36px, min(6.2vw, 10vh), 84px); }
+.nx-one[data-of=list] .nx-what h1[data-long=l] { font-size: clamp(30px, min(4vw, 7vh), 54px); }
+.nx-one[data-of=list] .nx-what h1[data-long=xl] { font-size: clamp(22px, 2.8vw, 38px); }
+.nx-one[data-of=list] .nx-acts { padding-bottom: 2px; }
+.nx-one[data-of=list] .nx-cols { padding-inline: 12px; }
+/* (an album) */
+.nx-left { position: absolute; left: var(--nx-pad); top: 76px; width: var(--left); z-index: 1; }
+.nx-hero { border-radius: 20px; box-shadow: 0 22px 60px rgba(0, 0, 0, .42); transform-origin: 50% 50%; }
+.nx-hero .nx-cover { border-radius: 20px; box-shadow: none; }
+.nx-left .nx-what { margin-top: 20px; }
+.nx-left .nx-what h1 { font-size: clamp(26px, 3.4vw, 50px); white-space: normal; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.nx-left .nx-what h1[data-long=l] { font-size: clamp(23px, 2.4vw, 34px); }
+.nx-left .nx-what h1[data-long=xl] { font-size: clamp(19px, 1.9vw, 26px); }
+.nx-left .nx-what p { margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-left .nx-acts { margin-top: 16px; }
+.nx-one[data-of=album] .nx-songs { margin-left: calc(var(--nx-pad) + var(--left) + 12px); padding-top: 62px; }
+
 /* two or more chosen: this takes the header's place */
 .nx-chosen { position: absolute; left: calc(var(--nx-pad) - 10px); right: calc(var(--nx-pad) - 10px); top: 14px; height: 54px; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 18px; border-radius: 18px; background: rgba(255, 255, 255, .17); animation: nx-pop var(--nx-quick) var(--nx-ease); }
 .nx-chosen b { font-size: 17px; white-space: nowrap; }
@@ -207,8 +300,14 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 
 /* ── the wall: the covers are drawn by wall.js, this is what stands over them ─ */
 .nx-wall { position: absolute; inset: 0; }
-.nx[data-page=wall] :is(.nx-side, .nx-bar, .nx-right) { z-index: 1; } /* (the covers go on behind them) */
-.nx-wall-room { position: absolute; inset: 0; outline: 0; touch-action: none; overflow: hidden; }
+.nx:has(.nx-wall-room) :is(.nx-side, .nx-bar, .nx-right) { z-index: 1; } /* (the covers go on behind them) */
+.nx-wall-room { position: absolute; inset: 0; outline: 0; touch-action: none; overflow: hidden; -webkit-app-region: no-drag; }
+/* (on the Mac the page never gets the pointer over a drag area, and the whole window is one: index.css.
+   The covers take it back, and the glass over them, which comes later in the page, moves the window again) */
+.nx-wallbar, .nx-grip { -webkit-app-region: drag; }
+.nx-grip { position: absolute; left: 0; top: 0; width: calc(var(--nx-gap) + var(--nx-side)); height: 56px; pointer-events: none; }
+.nx-grip--top { width: auto; right: 0; height: 22px; } /* (a list that runs up to the window's top) */
+.nx-ruler { -webkit-app-region: no-drag; }
 .nx-hidden-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .nx-tag { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 6px; height: 50px; padding: 0 5px 0 12px; border-radius: 14px; background: rgba(12, 12, 16, .8); pointer-events: none; }
 .nx-tag > div { flex: 1; min-width: 0; text-align: left; }
@@ -253,11 +352,30 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 .nx[data-kind=column] { --nx-pad: 20px; }
 .nx[data-kind=column] .nx-page { --nx-list-left: 0px; }
 .nx[data-kind=column] .nx-page > header { padding: 14px var(--nx-pad) 10px calc(var(--nx-lights) + 4px); min-height: 60px; gap: 8px; }
+.nx[data-kind=column] .nx-page:not(.nx-one) > header > .nx-switch button { padding: 0 10px; }
+.nx[data-kind=column] .nx-left { top: 66px; right: var(--nx-pad); width: auto; display: flex; gap: 18px; align-items: center; }
+.nx[data-kind=column] .nx-hero { flex: none; border-radius: 14px; }
+.nx[data-kind=column] .nx-hero .nx-cover { border-radius: 14px; }
+.nx[data-kind=column] .nx-left .nx-what { flex: 1; min-width: 0; margin: 0; }
+.nx[data-kind=column] .nx-left .nx-what h1 { font-size: 24px; }
+.nx[data-kind=column] .nx-left .nx-what h1:is([data-long=l], [data-long=xl]) { font-size: 20px; }
+.nx[data-kind=column] .nx-left .nx-by { font-size: 15px; margin-top: 2px; }
+.nx[data-kind=column] .nx-left .nx-what p { font-size: 13px; margin-top: 2px; }
+.nx[data-kind=column] .nx-left .nx-acts { margin-top: 10px; }
+.nx[data-kind=column] .nx-one[data-of=album] .nx-songs { margin-left: 0; padding-top: calc(66px + var(--cover) + 8px); }
+.nx[data-kind=column] .nx-what h1 { font-size: clamp(30px, 8vw, 60px); }
+.nx[data-kind=column] .nx-what h1:is([data-long=l], [data-long=xl]) { font-size: clamp(22px, 5.4vw, 40px); }
 .nx[data-kind=column] .nx-chosen { left: 96px; top: 8px; right: 10px; }
 .nx[data-kind=column] .nx-bar { left: var(--nx-gap); }
 @media (max-width: 760px) { .nx-count { visibility: hidden; } }
 @media (max-width: 620px) {
-  .nx-page > header :is(.nx-count, .nx-drop--sort) { display: none; }
+  .nx-page > header :is(.nx-count, .nx-drop--sort, .nx-switch) { display: none; }
+  .nx-big { height: 66px; gap: 10px; }
+  .nx-big > b { font-size: 26px; }
+  .nx-big > span { display: none; }
+  .nx-big .nx-cover { width: 46px; }
+  .nx-one[data-of=list] .nx-what { display: block; }
+  .nx-one[data-of=list] .nx-acts { margin-top: 12px; }
   .nx-page > header .nx-field { flex: 1; margin-left: auto; }
   .nx-chosen > span, .nx-chosen .nx-button:nth-of-type(n + 2) { display: none; }
   .nx-chosen b { flex: 1; font-size: 15px; }

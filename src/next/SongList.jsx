@@ -6,7 +6,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useDndMonitor, useDroppable } from '@dnd-kit/core';
 import { isFavourite } from '../player/favourites.js';
 import { SongRow } from './SongRow.jsx';
-import { ROWS, gridOf, clickHeading, stepBefore } from './songs.js';
+import { DISC, NUMBERED, ROWS, gridOf, clickHeading, stepBefore } from './songs.js';
 
 // The headings. Nothing ever passes behind them: they stand above the list, not in it.
 export function Headings({ sort, onSort, columns }) {
@@ -17,13 +17,24 @@ export function Headings({ sort, onSort, columns }) {
   return <div className="nx-cols" style={{ '--nx-cols': gridOf(columns) }}><i /><span>{heading('title', 'Title')}{heading('artist', 'Artist')}</span>{columns.map((c) => heading(c.id, c.label))}<i />{heading('duration', 'Time')}</div>;
 }
 
-export default function SongList({ songs, label = 'Songs', current, isPlaying, selection, columns = [], numbers = false, rows = 'large', words = null, empty,
-  scrollTop = 0, onScroll, resetKey, onPlay, onTogglePlay, onMenu, onHeart, onRemove, onMove = null, reveal, onRevealed, followRef }) {
+export default function SongList({ songs, label = 'Songs', current, isPlaying, selection, columns = [], numbers = false, owner = null, breaks = null, rows = 'large', words = null, empty,
+  scrollTop = 0, onScroll, resetKey, onPlay, onTogglePlay, onMenu, onHeart, onRemove, onMove = null, reveal, onRevealed, followRef, top = null }) {
   const scrollRef = useRef(null);
-  const size = ROWS[rows] ?? ROWS.large;
+  // (`top`: what stands above the songs and scrolls away with them)
+  const topRef = useRef(null);
+  const [above, setAbove] = useState(0);
+  useLayoutEffect(() => {
+    if (!topRef.current) { setAbove(0); return undefined; }
+    const measure = () => setAbove(topRef.current?.offsetHeight ?? 0);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(topRef.current);
+    return () => watch.disconnect();
+  }, [!top]); // eslint-disable-line react-hooks/exhaustive-deps
+  const size = numbers ? (rows === 'small' ? 40 : 50) : ROWS[rows] ?? ROWS.large;
   // eslint-disable-next-line react-hooks/incompatible-library -- as in TrackList.jsx: there is no compiler here
-  const virtual = useVirtualizer({ count: songs.length, getScrollElement: () => scrollRef.current, estimateSize: () => size, overscan: 8, paddingStart: 4, paddingEnd: 34, initialOffset: scrollTop });
-  useEffect(() => { virtual.measure(); }, [size]); // eslint-disable-line react-hooks/exhaustive-deps
+  const virtual = useVirtualizer({ count: songs.length, getScrollElement: () => scrollRef.current, estimateSize: (i) => size + (breaks?.has(i) ? DISC : 0), overscan: 8, paddingStart: 4, paddingEnd: 34, initialOffset: scrollTop, scrollMargin: above, scrollPaddingStart: top ? 90 : 0 });
+  useEffect(() => { virtual.measure(); }, [size, breaks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back where it was; a new order or search starts from the top.
   const keyRef = useRef(resetKey);
@@ -48,7 +59,7 @@ export default function SongList({ songs, label = 'Songs', current, isPlaying, s
     const el = scrollRef.current, list = at.current.songs;
     const from = list.findIndex((t) => t.filePath === at.current.current), to = list.findIndex((t) => t.filePath === path);
     if (!el || from < 0 || to < 0) return;
-    const y = from * size;
+    const y = from * size + above;
     if (y > el.scrollTop - size && y < el.scrollTop + el.clientHeight) virtual.scrollToIndex(to, { align: 'auto' });
   };
 
@@ -99,7 +110,7 @@ export default function SongList({ songs, label = 'Songs', current, isPlaying, s
   const onKeyDown = (e) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     const chosen = selection.selectedPathsRef.current;
-    const show = (i) => { if (i != null) virtual.scrollToIndex(i, { align: 'auto' }); };
+    const show = (i) => { if (i === 0) scrollRef.current.scrollTop = 0; else if (i != null) virtual.scrollToIndex(i, { align: 'auto' }); };
     if (!songs.length) return;
     if (step && e.altKey) {
       const before = onMove ? stepBefore(songs, chosen, step) : undefined;
@@ -121,16 +132,17 @@ export default function SongList({ songs, label = 'Songs', current, isPlaying, s
   };
 
   return (
-    <div ref={(el) => { scrollRef.current = el; dropRef(el); }} className="nx-list scrollable" data-rows={rows} role="listbox" aria-label={label} aria-multiselectable="true" tabIndex={0}
+    <div ref={(el) => { scrollRef.current = el; dropRef(el); }} className="nx-list scrollable" data-rows={rows} data-numbers={numbers || undefined} role="listbox" aria-label={label} aria-multiselectable="true" tabIndex={0}
       aria-activedescendant={selection.focusedIndex != null ? `song-${selection.focusedIndex}` : undefined}
       onScroll={(e) => { onScroll?.(e.currentTarget.scrollTop); if (trackRef.current) place(); }} onKeyDown={onKeyDown}
       onMouseDown={(e) => { if (e.target === e.currentTarget || e.target.classList.contains('nx-rows')) selection.clear(); scrollRef.current.focus({ preventScroll: true }); }}>
+      {top && <div ref={topRef}>{top}</div>}
       {songs.length === 0 ? empty : (
-        <div className="nx-rows" style={{ height: virtual.getTotalSize(), '--nx-cols': gridOf(columns) }}>
-          {virtual.getVirtualItems().map((v) => {
-            const song = songs[v.index];
-            return <SongRow key={song.filePath} song={song} index={v.index} count={songs.length} top={v.start} current={song.filePath === current} playing={isPlaying && song.filePath === current}
-              chosen={has(v.index)} above={has(v.index - 1)} below={has(v.index + 1)} columns={columns} numbers={numbers} words={words} onClick={selection.handleRowClick} onDouble={onDouble} onPlay={playOrPause} onMenu={openMenu} onHeart={heart} />;
+        <div className="nx-rows" style={{ height: virtual.getTotalSize() /* (without what is above) */, '--nx-cols': numbers ? NUMBERED : gridOf(columns) }}>
+          {virtual.getVirtualItems().map(({ index, start, ...v }) => ({ ...v, index, start: start - above })).map((v) => {
+            const song = songs[v.index], disc = breaks?.get(v.index);
+            return [disc && <h2 key={disc} className="nx-disc" style={{ transform: `translateY(${v.start}px)` }}>{disc}</h2>, <SongRow key={song.filePath} song={song} index={v.index} count={songs.length} top={v.start + (disc ? DISC : 0)} current={song.filePath === current} playing={isPlaying && song.filePath === current}
+              chosen={has(v.index)} above={has(v.index - 1)} below={has(v.index + 1)} columns={columns} numbers={numbers} owner={owner} words={words} onClick={selection.handleRowClick} onDouble={onDouble} onPlay={playOrPause} onMenu={openMenu} onHeart={heart} />];
           })}
           {insert !== null && onMove && <div className="nx-insert" style={{ transform: `translateY(${4 + insert * size}px)` }} />}
         </div>

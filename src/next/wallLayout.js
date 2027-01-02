@@ -6,8 +6,8 @@ const PICK_ANGLE = 1.2;
 const LIFT = 46;                  // the cover pointed at comes this much nearer
 export const GROW = 1.13;         // and this much larger
 
-/** `left`: where the sidebar ends; `top` and `bottom`: the height taken by the bars there. */
-export function wallLayout({ w, h, left = 0, right = 0, top = 0, bottom = 0, count }) {
+/** `left`: where the sidebar ends; `top` and `bottom`: the height taken by the bars there. `row`: one row, however many. */
+export function wallLayout({ w, h, left = 0, right = 0, top = 0, bottom = 0, row = false, count }) {
   const across = Math.max(200, w - left - right), open = Math.max(120, h - top - bottom);
   const narrow = across < 620;
   const shape = (rows, half) => {
@@ -25,6 +25,7 @@ export function wallLayout({ w, h, left = 0, right = 0, top = 0, bottom = 0, cou
     g.lean = leanToSee(g, (rows - 1) / 2, lo);
     return g;
   };
+  if (row) return shape(1, Math.max(40, Math.min(132, open * 0.37, across * 0.16)));
   // A small library gets fewer rows of larger covers, never the same cover twice.
   const one = shape(1, Math.max(56, Math.min(150, open * 0.28, across * 0.36 / Math.max(1, count))));
   if (one.columns <= 2 * one.reach + 1.01) return one;
