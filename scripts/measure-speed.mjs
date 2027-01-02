@@ -119,8 +119,8 @@ try {
     await launch('launch');
     const chosen = args.find((a) => a.startsWith('--without='))?.slice(10).split(',');
     for (const name of chosen ?? ['nothing', 'picture', 'beat', 'covers', 'blur', 'page', 'nothing']) {
-      const { songs: inSongs, nowPlaying, blank, drawn } = await launch('without', [`--perf-without=${name}`]);
-      console.log(name, JSON.stringify(blank ? { blank } : { songs: inSongs, nowPlaying, drawn }));
+      const { songs: inSongs, nowPlaying, blank, drawn, songsGpu, nowPlayingGpu, scroll } = await launch('without', [`--perf-without=${name}`]);
+      console.log(name, JSON.stringify(blank ? { blank } : { songs: inSongs, nowPlaying, drawn, songsGpu, nowPlayingGpu, scroll }));
     }
   } else if (args.includes('--lyrics')) {
     console.log(JSON.stringify((await launch('lyrics')).lyrics));

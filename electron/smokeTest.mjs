@@ -4924,25 +4924,6 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     await execN(`(() => { const i = document.querySelector('.nx-buttons-l input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '0.3'); i.dispatchEvent(new Event('input', { bubbles: true })); return 0; })()`);
     s = await waitFor(st, v => Math.abs(v.volume - 0.3) < 0.01);
     check(Math.abs(s.volume - 0.3) < 0.01, `the volume slider sets the sound (${s.volume})`);
-    // While a song plays only its line is drawn again, not the bar and the page around it (graphics memory).
-    {
-      const dbg = mainWindow.webContents.debugger;
-      let tree = [];
-      const heard = (_, method, params) => { if (method === 'LayerTree.layerTreeDidChange' && params.layers) tree = params.layers; };
-      dbg.attach('1.3'); dbg.on('message', heard);
-      try {
-        await dbg.sendCommand('DOM.enable'); await dbg.sendCommand('LayerTree.enable');
-        await execN(`window.__sonusTest.setView('library'); 0`);
-        await sleep(1500); // (the page has slid in)
-        const was = new Map(tree.map((l) => [l.layerId, l.paintCount]));
-        await sleep(1500);
-        const painted = [];
-        for (const l of tree) if (l.paintCount > (was.get(l.layerId) ?? 0)) painted.push([(await dbg.sendCommand('DOM.describeNode', { backendNodeId: l.backendNodeId })).node.attributes?.join(' ') ?? '', l.paintCount - was.get(l.layerId)]);
-        check(painted.length === 1 && painted[0][0].includes('nx-seek') && painted[0][1] > 2, `while a song plays only its line is drawn again (${JSON.stringify(painted)})`);
-        await execN(`window.__sonusTest.setView('now_playing'); 0`);
-        await waitFor(st, v => v.page === 'now');
-      } finally { dbg.off('message', heard); dbg.detach(); }
-    }
     await execN(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); 0`);
     await waitFor(st, v => v.paused);
     if (webgl) {

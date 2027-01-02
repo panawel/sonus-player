@@ -136,7 +136,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   await sleep(6000); // the background check of every file, and the launch's own work, are over
 
   // frames: the page's own requestAnimationFrame, counted only when asked (asking keeps it awake)
-  await js(`window.__sonusRenders = { app: 0 };
+  const counters = `window.__sonusRenders = { app: 0 };
     window.__perf = {
       frames: (ms, each) => new Promise((res) => {
         const d = []; let last = 0, first = 0;
@@ -147,7 +147,8 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
         requestAnimationFrame(tick);
       }),
       drawn: () => [...document.querySelectorAll('.liquid-cover-canvas, .nx-stage')].reduce((s, c) => s + Number(c.dataset.liquidFrames || c.dataset.frames || 0), 0),
-    }; 0`);
+    }; 0`;
+  await js(counters);
 
   // One state, left alone for SAMPLE_MS: CPU (100 = one core), GPU, redraws of the app, drawing.
   // `win`: whose picture is counted (the music always plays in the main window).
@@ -378,6 +379,8 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     const style = (css) => `addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.append(s); });`;
     const before = {
       nothing: '',
+      smallCache: '', thirdBuffer: '', // (main.js)
+      linePage: style('.nx-seek { will-change: transform !important; }'), // the song's line, in a layer of its own
       picture: `{ const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...a) { return kind === 'webgl2' ? null : real.call(this, kind, ...a); }; }`,
       beat: 'delete HTMLMediaElement.prototype.captureStream;',
       covers: style('img { display: none !important; }'),
@@ -393,10 +396,16 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await new Promise((res) => { mainWindow.webContents.once('did-finish-load', res); mainWindow.webContents.reload(); });
     await js(`new Promise((res) => { const look = () => (window.__sonusTest?.getLibrary().length && document.querySelector('audio') ? res(0) : setTimeout(look, 50)); look(); })`);
     dbg.detach();
+    await js(counters);
     await sleep(3000);
     await play(true);
     await view('library'); result.songs = await short();
+    if (['nothing', 'smallCache', 'thirdBuffer'].includes(name)) {
+      result.songsGpu = (await watch()).gpu;
+      result.scroll = await js(`window.__perf.frames(4000, () => { document.querySelector('.nx-list').scrollTop += 60; })`);
+    }
     await view('now_playing'); result.nowPlaying = await short();
+    if (result.scroll) result.nowPlayingGpu = (await watch()).gpu;
     result.drawn = await js('Number(document.querySelector(".nx-stage")?.dataset.frames ?? 0)'); // (0 without the picture)
     print();
     return;
