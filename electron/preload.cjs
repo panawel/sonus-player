@@ -38,6 +38,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   addMusic: (filePaths) => ipcRenderer.send('add:paths', filePaths),
   stopAdding: () => ipcRenderer.send('add:stop'),
   onAddMusic: (callback) => subscribe('add:songs', callback),
+  // One change for many songs: both resolve to the job's id, or null while another one runs.
+  changeMany: (filePaths, tags) => ipcRenderer.invoke('tags:change-many', filePaths, tags),
+  undoMany: (id) => ipcRenderer.invoke('tags:undo-many', id),
+  stopMany: () => ipcRenderer.send('tags:stop-many'),
+  onChangeMany: (callback) => subscribe('tags:batch', callback),
   onReindexProgress: (callback) => subscribe('reindex:progress', callback),
   onSelectAll: (callback) => subscribe('menu-select-all', callback),
   onFind: (callback) => subscribe('menu-find', callback),

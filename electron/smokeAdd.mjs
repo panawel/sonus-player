@@ -35,7 +35,13 @@ export async function smokeAdd({ mainWindow, fixture, check, metrics, waitFor, s
   if (!await exec(`!!document.querySelector('.nx')`)) Menu.getApplicationMenu().getMenuItemById('view-new-design').click();
   await waitFor(`window.__sonusTest?.look`, (v) => v === 'new');
   mainWindow.setContentSize(1280, 800);
-  await exec(`window.__sonusTest.act('remove', window.__sonusTest.getLibrary().map((t) => t.filePath)); window.__sonusTest.setLibrary([]); window.__sonusTest.setView('now'); 0`);
+  // (the song playing may be in no library: another section's)
+  const emptied = async () => {
+    await exec(`(() => { const t = window.__sonusTest; t.act('clearUpNext'); t.act('remove', [...t.getLibrary().map((x) => x.filePath), t.getSession().currentTrackPath].filter(Boolean)); t.setLibrary([]); })()`);
+    await waitFor(`window.__sonusTest.getSession().currentTrackPath === null && window.__sonusTest.getLibrary().length === 0`, (v) => v === true);
+  };
+  await emptied();
+  await exec(`window.__sonusTest.setView('now'); 0`);
 
   // ── The first launch: one sentence, one button, and the folder window opens in Music ───────
   const first = `({ title: document.querySelector('.nx-first h1')?.textContent ?? null, side: !!document.querySelector('.nx-side'), bar: !!document.querySelector('.nx-bar'), now: !!document.querySelector('.nx-now'), card: !!document.querySelector('.nx-add') })`;
@@ -51,14 +57,16 @@ export async function smokeAdd({ mainWindow, fixture, check, metrics, waitFor, s
   const done = await waitFor(card, (v) => v && v.title === '240 songs added', 15000);
   dialog.showOpenDialog = realDialog;
   const log = await exec(`(clearInterval(window.__watch), window.__first)`);
+  // (a fast Mac reads them all before a second count is due)
   const counting = log.filter((s) => /^of 240 songs/.test(s.text ?? '')), ready = log.find((s) => s.text === 'songs are ready');
   check(asked?.defaultPath === app.getPath('music'), `the folder window opens in Music the first time (${asked?.defaultPath})`);
-  check(counting.length > 1 && counting.every((s) => !s.side && !s.bar && !s.card) && ready?.title === '240' && !ready.side, `the songs are counted over a bare wall, until they are ready (${counting.length} counts, ${JSON.stringify(ready)})`);
+  check(counting.length > 0 && counting.every((s) => !s.side && !s.bar && !s.card) && ready?.title === '240' && !ready.side, `the songs are counted over a bare wall, until they are ready (${counting.length} counts, ${JSON.stringify(ready)})`);
   check(await exec(size) === 240 && done?.buttons === 'Play,Play next,Undo,Close', `then the Library is there, and a card says what came in (${JSON.stringify(done)})`);
   const after = await exec(`({ ...${first}, page: window.__sonusTest.getView() })`);
   check(after.title === null && after.side && after.bar, `with everything around it (${JSON.stringify(after)})`);
   check(await exec(`!document.querySelector('audio')`), 'nothing plays by itself');
   const gl = await exec(`!document.querySelector('.nx-plain') && !!document.querySelector('.nx-wall')`);
+  if (gl) check(log.some((s) => s.title === '240' && s.covers > 0), `the covers are there before the Library is (${JSON.stringify(log.filter((s) => s.title === '240').map((s) => s.covers))})`);
   if (gl) check(await waitFor(`Number(document.querySelector('.nx-stage').dataset.covers || 0)`, (v) => v >= ALBUMS, 6000) >= ALBUMS, 'and its covers are on the wall');
   await shot('add-2-card');
   await press('Play');
@@ -104,6 +112,7 @@ export async function smokeAdd({ mainWindow, fixture, check, metrics, waitFor, s
     await shot(`add-4-${w}`);
   }
   mainWindow.setContentSize(1280, 800);
-  await exec(`window.__sonusTest.setView('library'); window.__sonusTest.setLibrary([]); 0`);
+  await emptied();
+  await exec(`window.__sonusTest.setView('library'); 0`);
   await fs.rm(root, { recursive: true, force: true });
 }

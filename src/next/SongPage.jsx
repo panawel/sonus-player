@@ -45,7 +45,7 @@ function BigCover({ album, size, from }) {
 // title, when that is more than its words. `title`, `by` ({ name, onOpen }) and `facts` (words before the count) say what it is; `songs`: as
 // shown, `all`: before the search. `room`: what the row of covers needs (CoverRoom.jsx). The songs, their
 // keys and their bar for many chosen are the same as on every other page.
-export default function SongPage({ title, by, facts = [], album, covers = [], stack, heading, from, room, songs, all, query, onQuery, searchRef, sort, firstSort, onSort, onSortMenu, onBack, width, left, right, size, selection, setLight, empty, breaks, quiet, on, listProps }) {
+export default function SongPage({ title, by, facts = [], album, covers = [], stack, heading, from, room, songs, all, query, onQuery, searchRef, sort, firstSort, onSort, onSortMenu, onFix, onBack, width, left, right, size, selection, setLight, empty, breaks, quiet, on, listProps }) {
   const narrow = width < 620 || size.w < 861;
   const columns = useMemo(() => (album ? [] : columnsFor(width)), [album, width]);
   const chosen = useMemo(() => (selection.selected.size > 1 ? all.filter((t) => selection.selected.has(t.filePath)) : []), [all, selection.selected]);
@@ -80,7 +80,8 @@ export default function SongPage({ title, by, facts = [], album, covers = [], st
       </div>
       <div className="nx-acts">
         <Button kind="main" disabled={!songs.length} onClick={() => on.play(songs)}>Play</Button>
-        <Button disabled={!songs.length} onClick={() => on.shuffle(songs)}>Shuffle</Button>
+        {onFix ? <Button aria-haspopup="menu" onClick={(e) => onFix(e.currentTarget.getBoundingClientRect())}>Fix…</Button>
+          : <Button disabled={!songs.length} onClick={() => on.shuffle(songs)}>Shuffle</Button>}
         <IconButton name="more" label="More" aria-haspopup="menu" disabled={!all.length} onClick={(e) => on.more(e.currentTarget.getBoundingClientRect())} />
       </div>
     </div>

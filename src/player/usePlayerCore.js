@@ -24,6 +24,7 @@ import { FastAverageColor } from 'fast-average-color';
 import { useSmallFeed } from './useSmallFeed.js';
 import { useEditorFeed } from './useEditorFeed.js';
 import { useAddMusic } from './useAddMusic.js';
+import { useTagBatch } from './useTagBatch.js';
 import { playbackClock } from '../playbackClock.js';
 import { glowRgb } from '../glowColor.js';
 import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, fixedQueue, undoUpNext, queueFromSaved } from '../playQueue.js';
@@ -284,7 +285,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   const [undoSteps] = useState(() => createUndoSteps());
   const undo = React.useCallback((step) => {
     const done = undoSteps.undo(step);
-    if (done) showToast(done.said);
+    if (done?.said) showToast(done.said); // (a change of many songs has its card)
   }, [undoSteps, showToast]);
 
   // ── Up next, changed by hand (the new design) ──────────────────────────────
@@ -1112,20 +1113,48 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     if (audioRef.current) audioRef.current.currentTime = time;
   };
 
+  // What was saved in these songs' files, shown everywhere at once: [{ filePath, thumb, ...fields }].
+  const mergeSavedRef = useRef(null);
+  mergeSavedRef.current = (songs) => {
+    if (!songs.length) return;
+    const by = new Map(songs.map(s => [s.filePath, s]));
+    const merge = (t) => { const s = t && by.get(t.filePath); return s ? { ...t, ...s } : t; };
+    const withSaved = (list) => (list.some(t => by.has(t.filePath)) ? list.map(merge) : list);
+    setLibrary(withSaved);
+    setVisitors(withSaved);
+    const edited = songs.map(s => songByPathRef.current.get(s.filePath)).filter(Boolean).map(merge);
+    if (edited.length) refreshSets(edited);
+    setCurrentTrack(merge);
+  };
+
+  const reopenPlaying = React.useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    // writeTag rewrites the whole file on disk (node-id3's update() isn't a
+    // patch), and <audio> has that exact file open for streaming/decoding -
+    // overwriting it out from under an active read can stall the decoder
+    // (timeupdate stops firing). Force a clean reload and restore position.
+    const resumeTime = audio.currentTime;
+    const wasPlaying = !audio.paused;
+    const onLoaded = () => {
+      audio.currentTime = resumeTime;
+      if (wasPlaying) audio.play();
+      audio.removeEventListener('loadedmetadata', onLoaded);
+    };
+    audio.addEventListener('loadedmetadata', onLoaded);
+    if (!wasPlaying) suppressNextAutoplayRef.current = true;
+    reloadingRef.current = true;
+    audio.load();
+  }, []);
+
   // The Tag Editor now lives in its own window (TagEditorWindow.jsx) and only
   // writes the file + reports local save status there. This is where the
   // main window learns a save happened and merges it into library/currentTrack
   // — ported from the old inline saveTags()'s post-save logic.
   React.useEffect(() => {
     if (!window.electronAPI) return;
-    const unsub = window.electronAPI.onTagSaved?.(({ filePath, thumb, ...savedFields }) => {
-      const withSaved = (list) => list.map(t => t.filePath === filePath ? { ...t, ...savedFields, thumb } : t);
-      setLibrary(withSaved);
-      setVisitors(withSaved);
-      const edited = songByPathRef.current.get(filePath);
-      if (edited) refreshSets([{ ...edited, ...savedFields }]);
-      setCurrentTrack(ct => (ct && ct.filePath === filePath) ? { ...ct, ...savedFields, thumb } : ct);
-
+    return window.electronAPI.onTagSaved?.((song) => {
+      mergeSavedRef.current([song]);
       // The <audio> reload below deliberately lives OUT here, not inside the
       // setCurrentTrack updater. React StrictMode invokes updaters twice in
       // dev; the first call's audio.load() synchronously resets the element to
@@ -1133,27 +1162,17 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       // and left the track stopped at the start. Production React never
       // double-invokes, which is why this only ever broke under npm run dev.
       // Guarded by the save-while-playing smoke case (production path).
-      if (currentTrackRef.current?.filePath !== filePath) return;
-      const audio = audioRef.current;
-      if (!audio) return;
-      // writeTag rewrites the whole file on disk (node-id3's update() isn't a
-      // patch), and <audio> has that exact file open for streaming/decoding -
-      // overwriting it out from under an active read can stall the decoder
-      // (timeupdate stops firing). Force a clean reload and restore position.
-      const resumeTime = audio.currentTime;
-      const wasPlaying = !audio.paused;
-      const onLoaded = () => {
-        audio.currentTime = resumeTime;
-        if (wasPlaying) audio.play();
-        audio.removeEventListener('loadedmetadata', onLoaded);
-      };
-      audio.addEventListener('loadedmetadata', onLoaded);
-      if (!wasPlaying) suppressNextAutoplayRef.current = true;
-      reloadingRef.current = true;
-      audio.load();
+      if (currentTrackRef.current?.filePath === song.filePath) reopenPlaying();
     });
-    return unsub;
-  }, []);
+  }, [reopenPlaying]);
+
+  // One change for many songs (Care): the lists change once, at the end; the song playing is opened
+  // again as soon as its file was written.
+  const { fixing, changeMany, closeFixing } = useTagBatch({
+    onWritten: (paths) => { if (paths.includes(currentTrackRef.current?.filePath)) reopenPlaying(); },
+    onSaved: (songs) => mergeSavedRef.current(songs),
+    undoSteps, undo, say: showToast,
+  });
 
   // ── The session: the app comes back as it was when it quit ────────────────────────────────
   // (electron/session.mjs has the format.) Saved every couple of seconds when something changed,
@@ -1349,6 +1368,6 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
     playTrack, playTrackFresh, startList, playTracksNext, addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, fixList, playbackHistory, playNext, playPrev, togglePlay, showToast,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo, volume, setVolume, toggleMute,
-    visitors, addToLibrary, addTracks, adding, closeAdding, undoAdding, restoreAttempted, libraryTrouble, removeTracks, setFavourite, sets, buildSession, keptSessionRef,
+    visitors, addToLibrary, addTracks, adding, closeAdding, undoAdding, fixing, changeMany, closeFixing, restoreAttempted, libraryTrouble, removeTracks, setFavourite, sets, buildSession, keptSessionRef,
   };
 }

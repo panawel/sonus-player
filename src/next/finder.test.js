@@ -24,7 +24,7 @@ describe('search everything', () => {
   });
   it('leads to a year, a decade, a language, a quality, what is missing, and a place', () => {
     const to = (q) => findAll(lib, q, [{ id: 'albums', label: 'Albums' }]).find((s) => s.title === 'Go to')?.items.map((i) => `${i.type}:${i.id}`);
-    expect([to('1971'), to('197'), to('hebrew'), to('lossless'), to('cover'), to('alb')]).toEqual([['year:1971'], ['decade:1970', 'year:1979', 'year:1971'], ['language:Hebrew'], ['quality:Lossless'], ['missing:cover'], ['place:albums']]);
+    expect([to('1971'), to('197'), to('hebrew'), to('lossless'), to('cover'), to('alb')]).toEqual([['year:1971'], ['decade:1970', 'year:1979', 'year:1971'], ['language:Hebrew'], ['quality:Lossless'], ['missing:cover'], ['place:albums', 'missing:albumArtist']]);
   });
   it('says how many songs there are when not all are shown, and nothing for no words', () => {
     const many = Array.from({ length: 30 }, (_, i) => song(i, { title: `Same ${i}` }));
@@ -40,11 +40,11 @@ describe('what songs share', () => {
   const ids = (list) => list.map((g) => [g.id, g.songs.length]);
   it('decades, years, quality, language, what is missing', () => {
     expect([ids(decadesOf(lib)), ids(yearsOf(lib)), ids(qualitiesOf(lib)), ids(languagesOf(lib)), ids(lackingOf(lib))]).toEqual([
-      [['1970', 3]], [['1979', 1], ['1971', 2]], [['Lossless', 1], ['320', 2], ['128', 1]], [['English', 3], ['Hebrew', 1]], [['cover', 1], ['year', 1], ['lyrics', 1]],
+      [['1970', 3]], [['1979', 1], ['1971', 2]], [['Lossless', 1], ['320', 2], ['128', 1]], [['English', 3], ['Hebrew', 1]], [['cover', 1], ['year', 1], ['genre', 2], ['albumArtist', 4], ['lyrics', 1]],
     ]);
   });
   it('lyrics are not missing from a file Sonus cannot read them in', () => {
-    expect(lackingOf([song(1, { filePath: '/m/a.m4a', lyrics: null, year: '2001' })])).toEqual([]);
+    expect(lackingOf([song(1, { filePath: '/m/a.m4a', lyrics: null, year: '2001', genre: 'Pop', albumArtist: 'A' })])).toEqual([]);
   });
   it('each has a page, and a choice of one is not offered', () => {
     expect(findOne(lib, readPage('decade:1970')).name).toBe('1970s');
