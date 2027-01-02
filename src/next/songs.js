@@ -36,7 +36,7 @@ export function clickHeading(sort, field) {
 const NUMBERS = new Set(['dateAdded', 'playCount', 'lastPlayed']);
 const number = (v) => { const n = parseInt(v, 10); return n > 0 ? n : Infinity; };
 // Inside one album: as the record has them.
-const onTheRecord = (a, b) => (number(a.discNumber) - number(b.discNumber) || 0) || (number(a.trackNumber) - number(b.trackNumber) || 0);
+export const onTheRecord = (a, b) => (number(a.discNumber) - number(b.discNumber) || 0) || (number(a.trackNumber) - number(b.trackNumber) || 0);
 
 /** The songs in that order (the same array for My order). Songs without the value come last. */
 export function sortSongs(songs, { field, dir }) {

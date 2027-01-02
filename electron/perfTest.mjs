@@ -6,7 +6,7 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import os from 'os';
-import { app, screen } from 'electron';
+import { app, screen, powerMonitor } from 'electron';
 
 const run = promisify(execFile);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -95,7 +95,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     while (Date.now() < end) { await sleep(1000); const g = await gpuPercent(); if (g !== null) gpu.push(g); }
     // (Electron divides by the number of cores; measured on a 12-core Mac)
     const cpu = app.getAppMetrics().map((p) => [p.type, p.cpu.percentCPUUsage * os.cpus().length]);
-    const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, drawn: window.__perf.drawn() - window.__perf.from, playing: !(document.querySelector('audio')?.paused ?? true) })`);
+    const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, drawn: window.__perf.drawn() - window.__perf.from, playing: !(document.querySelector('audio')?.paused ?? true), hidden: document.hidden })`);
     return {
       playing: page.playing,
       cpu: round(cpu.reduce((s, [, v]) => s + v, 0)),
@@ -103,7 +103,17 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       gpu: gpu.length ? round(gpu.reduce((s, v) => s + v, 0) / gpu.length) : null,
       appRedrawsPerSec: round(page.app / page.s, 2),
       backgroundFramesPerSec: round(page.drawn / page.s),
+      // what spoils a run: a hand on the Mac, or a window that covers this one
+      ...(powerMonitor.getSystemIdleTime() * 1000 < SAMPLE_MS ? { macInUse: true } : null), ...(page.hidden ? { covered: true } : null),
     };
+  };
+  // One reading can be 70 MB off (the graphics process takes and gives back in steps): the middle of seven, over 18s.
+  const steadyMemoryMb = async () => {
+    const all = [];
+    for (let i = 0; i < 7; i++) { if (i) await sleep(3000); all.push(await memoryMb()); }
+    const size = (m) => m.footprint ?? m.workingSet;
+    all.sort((a, b) => size(a) - size(b));
+    return { ...all[3], lowest: size(all[0]), highest: size(all[6]) };
   };
   const view = async (name) => { await js(`window.__sonusTest.setView('${name}')`); await sleep(2500); };
   const play = async (on) => {
@@ -202,10 +212,32 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     result.memoryWithoutUpNext = await readings();
   }
   result.memoryMb = {
-    ...(await memoryMb()),
+    ...(await steadyMemoryMb()),
     pageHeap: round(await js('performance.memory.usedJSHeapSize') / 1048576, 0),
     mainHeap: round(process.memoryUsage().heapUsed / 1048576, 0),
   };
+  // The new design's wall of covers: at rest, moving, and what it takes and gives back.
+  if (await js(`!!document.querySelector('.nx')`)) {
+    await view('wall');
+    await sleep(2000); // (its covers are in)
+    states.wallPlaying = await watch();
+    result.wallMemoryMb = await steadyMemoryMb();
+    // (the pointer on the covers, where it is for anyone who scrolls them)
+    const [w, h] = mainWindow.getContentSize();
+    mainWindow.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(w * 0.6), y: Math.round(h * 0.45) });
+    result.wallMoving = await js(`(() => { const el = document.querySelector('.nx-wall-room'); let n = 0; return window.__perf.frames(5000, () => { el.dispatchEvent(new WheelEvent('wheel', { deltaX: n++ < 300 ? 40 : -40 })); }); })()`);
+    const drawn = await js('window.__perf.drawn()');
+    await js(`(() => { const el = document.querySelector('.nx-wall-room'); window.__push = setInterval(() => el.dispatchEvent(new WheelEvent('wheel', { deltaX: 60 })), 16); })()`);
+    await sleep(4000);
+    await js('clearInterval(window.__push)');
+    result.wallDrawsPerSec = round((await js('window.__perf.drawn()') - drawn) / 4);
+    await play(false);
+    states.wallPaused = await watch();
+    await play(true);
+    await view('now_playing');
+    await sleep(3000);
+    result.memoryAfterWallMb = await steadyMemoryMb();
+  }
   await play(false);
   states.nowPlayingPaused = await watch();
   await play(true);
