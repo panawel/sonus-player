@@ -45,6 +45,14 @@ async function resolveAndFetch(seedTrack) {
   const mbHeaders = { 'User-Agent': MB_USER_AGENT };
   let recordingMbid = null;
   let artistMbid = null;
+  // Each failure below is passed over on its own, so count the answers: none at all means the services
+  // could not be reached, which is not "nothing goes with this song" (and must not be kept as that).
+  let answers = 0;
+  const ask = async (url, options) => {
+    const data = await fetchJson(url, options);
+    answers++;
+    return data;
+  };
 
   // MusicBrainz's public API is shared/free and occasionally answers a
   // perfectly normal request with 503 "the web server is currently busy" —
@@ -52,11 +60,11 @@ async function resolveAndFetch(seedTrack) {
   // something a retry-once can't ride out. One retry after a short delay.
   const fetchMbJson = async (url) => {
     try {
-      return await fetchJson(url, { headers: mbHeaders });
+      return await ask(url, { headers: mbHeaders });
     } catch (err) {
       if (!String(err.message).startsWith('503')) throw err;
       await new Promise(r => setTimeout(r, 800));
-      return fetchJson(url, { headers: mbHeaders });
+      return ask(url, { headers: mbHeaders });
     }
   };
 
@@ -88,23 +96,38 @@ async function resolveAndFetch(seedTrack) {
   // a bonus/second source, so a failure here shouldn't sink the whole mix.
   let deezerArtistId = null;
   try {
-    const dzData = await fetchJson(`https://api.deezer.com/search/artist?q=${encodeURIComponent(artist)}&limit=1`);
+    const dzData = await ask(`https://api.deezer.com/search/artist?q=${encodeURIComponent(artist)}&limit=1`);
     deezerArtistId = dzData?.data?.[0]?.id ?? null;
   } catch { /* ignore — ListenBrainz alone is still a complete mix */ }
 
   const [songResults, lbArtistResults, dzArtistResults] = await Promise.all([
     recordingMbid
-      ? fetchJson(`https://labs.api.listenbrainz.org/similar-recordings/json?recording_mbids=${recordingMbid}&algorithm=${LB_RECORDINGS_ALGORITHM}`).catch(() => [])
+      ? ask(`https://labs.api.listenbrainz.org/similar-recordings/json?recording_mbids=${recordingMbid}&algorithm=${LB_RECORDINGS_ALGORITHM}`).catch(() => [])
       : Promise.resolve([]),
     artistMbid
-      ? fetchJson(`https://labs.api.listenbrainz.org/similar-artists/json?artist_mbids=${artistMbid}&algorithm=${LB_ARTISTS_ALGORITHM}`).catch(() => [])
+      ? ask(`https://labs.api.listenbrainz.org/similar-artists/json?artist_mbids=${artistMbid}&algorithm=${LB_ARTISTS_ALGORITHM}`).catch(() => [])
       : Promise.resolve([]),
     deezerArtistId
-      ? fetchJson(`https://api.deezer.com/artist/${deezerArtistId}/related`).then(d => d?.data ?? []).catch(() => [])
+      ? ask(`https://api.deezer.com/artist/${deezerArtistId}/related`).then(d => d?.data ?? []).catch(() => [])
       : Promise.resolve([]),
   ]);
 
+  if (!answers) throw new Error('offline');
   return { songResults, lbArtistResults, dzArtistResults };
+}
+
+/** The library's songs that go with `seedTrack`, the closest first. Asks the internet, once per song until
+    the app is closed; throws if that fails. Only ever call it because someone asked for this mix. */
+export async function makeMix(seedTrack, library) {
+  const cached = mixCache.get(mixKey(seedTrack));
+  if (cached) return cached;
+  const { songResults, lbArtistResults, dzArtistResults } = await resolveAndFetch(seedTrack);
+  const songMatches = matchSongsToLibrary(songResults, library);
+  const artistNames = mergeArtistNames((lbArtistResults ?? []).map(a => a.name), (dzArtistResults ?? []).map(a => a.name));
+  const artistMatches = matchArtistsToLibrary(artistNames, library, { excludeArtist: seedTrack.artist });
+  const tracks = buildMix({ seedTrack, songMatches, artistMatches });
+  mixCache.set(mixKey(seedTrack), tracks);
+  return tracks;
 }
 
 // Drives a `homeDetailItem` of type 'mix' (item.key = seed track's filePath).
@@ -120,23 +143,14 @@ export function useMix(item, library) {
     const seedTrack = library.find(t => t.filePath === item.key);
     if (!seedTrack) { setState({ status: 'error', tracks: [] }); return; }
 
-    const cacheKey = `${(seedTrack.artist || '').toLowerCase()}::${(seedTrack.title || '').toLowerCase()}`;
-    const cached = mixCache.get(cacheKey);
+    const cached = mixCache.get(mixKey(seedTrack));
     if (cached) { setState({ status: cached.length ? 'ready' : 'empty', tracks: cached }); return; }
 
     const requestId = ++requestIdRef.current;
     setState({ status: 'loading', tracks: [] });
 
-    resolveAndFetch(seedTrack).then(({ songResults, lbArtistResults, dzArtistResults }) => {
+    makeMix(seedTrack, library).then((tracks) => {
       if (requestIdRef.current !== requestId) return; // a newer mix was requested meanwhile
-      const songMatches = matchSongsToLibrary(songResults, library);
-      const artistNames = mergeArtistNames(
-        (lbArtistResults ?? []).map(a => a.name),
-        (dzArtistResults ?? []).map(a => a.name),
-      );
-      const artistMatches = matchArtistsToLibrary(artistNames, library, { excludeArtist: seedTrack.artist });
-      const tracks = buildMix({ seedTrack, songMatches, artistMatches });
-      mixCache.set(cacheKey, tracks);
       setState({ status: tracks.length ? 'ready' : 'empty', tracks });
     }).catch(() => {
       if (requestIdRef.current !== requestId) return;

@@ -20,6 +20,10 @@ export function Headings({ sort, onSort, columns }) {
 export default function SongList({ songs, label = 'Songs', current, isPlaying, selection, columns = [], numbers = false, owner = null, breaks = null, rows = 'large', words = null, empty,
   scrollTop = 0, onScroll, resetKey, onPlay, onTogglePlay, onMenu, onHeart, onRemove, onMove = null, reveal, onRevealed, followRef, top = null }) {
   const scrollRef = useRef(null);
+  // The rows are the list (what stands above them is not one of its songs), so they have the focus.
+  // Giving it to .nx-list passes it on to them.
+  const rowsRef = useRef(null);
+  const focusRows = () => rowsRef.current?.focus({ preventScroll: true });
   // (`top`: what stands above the songs and scrolls away with them)
   const topRef = useRef(null);
   const [above, setAbove] = useState(0);
@@ -146,16 +150,15 @@ export default function SongList({ songs, label = 'Songs', current, isPlaying, s
   };
 
   return (
-    <div ref={(el) => { scrollRef.current = el; dropRef(el); }} className="nx-list scrollable" data-rows={rows} data-numbers={numbers || undefined} role="listbox" aria-label={label} aria-multiselectable="true" tabIndex={0}
-      aria-activedescendant={selection.focusedIndex != null ? `song-${selection.focusedIndex}` : undefined}
-      onScroll={(e) => { onScroll?.(e.currentTarget.scrollTop); if (trackRef.current) place(); }} onKeyDown={onKeyDown}
-      onMouseDown={(e) => { if (e.target === e.currentTarget || e.target.classList.contains('nx-rows')) selection.clear(); scrollRef.current.focus({ preventScroll: true }); }}>
+    <div ref={(el) => { scrollRef.current = el; dropRef(el); }} className="nx-list scrollable" data-rows={rows} data-numbers={numbers || undefined} tabIndex={-1} onFocus={(e) => { if (e.target === e.currentTarget) focusRows(); }}
+      onScroll={(e) => { onScroll?.(e.currentTarget.scrollTop); if (trackRef.current) place(); }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget || e.target.classList.contains('nx-rows')) selection.clear(); if (!topRef.current?.contains(e.target)) focusRows(); }}>
       {top && <div ref={topRef}>{top}</div>}
       {songs.length === 0 ? empty : (
-        <div className="nx-rows" style={{ height: virtual.getTotalSize() /* (without what is above) */, '--nx-cols': numbers ? NUMBERED : gridOf(columns) }}>
+        <div ref={rowsRef} className="nx-rows" role="listbox" aria-label={label} aria-multiselectable="true" tabIndex={0} aria-activedescendant={selection.focusedIndex != null ? `song-${selection.focusedIndex}` : undefined} onKeyDown={onKeyDown} style={{ height: virtual.getTotalSize() /* (without what is above) */, '--nx-cols': numbers ? NUMBERED : gridOf(columns) }}>
           {virtual.getVirtualItems().map(({ index, start, ...v }) => ({ ...v, index, start: start - above })).map((v) => {
             const song = songs[v.index], disc = breaks?.get(v.index);
-            return [disc && <h2 key={disc} className="nx-disc" style={{ transform: `translateY(${v.start}px)` }}>{disc}</h2>, <SongRow key={song.filePath} song={song} index={v.index} count={songs.length} top={v.start + (disc ? DISC : 0)} current={song.filePath === current} playing={isPlaying && song.filePath === current}
+            return [disc && <h2 key={disc} aria-hidden="true" className="nx-disc" style={{ transform: `translateY(${v.start}px)` }}>{disc}</h2>, <SongRow key={song.filePath} song={song} index={v.index} count={songs.length} top={v.start + (disc ? DISC : 0)} current={song.filePath === current} playing={isPlaying && song.filePath === current}
               chosen={has(v.index)} above={has(v.index - 1)} below={has(v.index + 1)} columns={columns} numbers={numbers} owner={owner} words={words} onClick={selection.handleRowClick} onDouble={onDouble} onPlay={playOrPause} onMenu={openMenu} onHeart={heart} />];
           })}
           {insert !== null && onMove && <div className="nx-insert" style={{ transform: `translateY(${4 + insert * size}px)` }} />}

@@ -1,8 +1,8 @@
-// The library by album, by artist and by genre: what those pages and every way to them use. Pure.
+// The library by album, artist, genre, and by what songs share: what those pages and every way to them use. Pure.
 // Each is worked out once for a library and kept until the library changes.
 import { foldText } from '../librarySearch.js';
 import { compareBy } from '../trackUtils.js';
-import { splitArtists } from '../audioUtils.js';
+import { detectScript, snapToTier, splitArtists, tierLabel } from '../audioUtils.js';
 import { groupAlbums, sortAlbums } from './albums.js';
 
 const fold = (s) => foldText(s).trim();
@@ -81,17 +81,43 @@ export function pagesOf(library, song) {
 /** The page of a name as it is written on screen, or null. */
 export const artistNamed = (library, name) => { const id = fold(name); return artistsOf(library).find((a) => a.id === id) ?? null; };
 
-// ── pages of one thing: 'album:…', 'artist:…', 'genre:…', 'set:…' (sets.js) ─────────────────────
-export const ONE = { album: albumsOf, artist: artistsOf, genre: genresOf };
+// ── songs that have one thing in common: when they are from, how they sound, what they lack ──
+const yearOf = (t) => { const y = parseInt(t.year, 10); return y > 0 ? y : null; };
+const LYRICAL = /\.(mp3|flac|wav)$/i; // (the files whose lyrics are read)
+const LACKS = [['cover', 'Songs without a cover', (t) => !t.thumb], ['year', 'Songs without a year', (t) => !yearOf(t)], ['lyrics', 'Songs without lyrics', (t) => LYRICAL.test(t.filePath) && !t.lyrics?.trim()]];
+const SCRIPTS = { CJK: 'Chinese, Japanese, Korean', English: 'English and other Latin' };
+// `keyOf(song)`: what it shares, or null; `nameOf(key)`. In the order `compare` gives.
+const sharing = (keysOf, nameOf, compare) => once((library) => {
+  const by = new Map();
+  for (const a of sortAlbums(albumsOf(library), { field: 'artist', dir: 'asc' })) for (const t of a.songs) for (const key of keysOf(t)) {
+    const id = String(key);
+    let g = by.get(id);
+    if (!g) by.set(id, g = { id, name: nameOf(key), songs: [], albums: [] });
+    g.songs.push(t);
+    if (g.albums.at(-1) !== a) g.albums.push(a);
+  }
+  return [...by.values()].sort(compare);
+});
+const some = (v) => (v === null || v === undefined ? [] : [v]);
+const newest = (a, b) => Number(b.id) - Number(a.id), most = (a, b) => b.songs.length - a.songs.length;
+const loudest = (g) => (g.id === 'Lossless' ? Infinity : Number(g.id));
+export const yearsOf = sharing((t) => some(yearOf(t)), String, newest);
+export const decadesOf = sharing((t) => some(yearOf(t) && Math.floor(yearOf(t) / 10) * 10), (d) => `${d}s`, newest);
+export const qualitiesOf = sharing((t) => some(snapToTier(t.bitrate)), tierLabel, (a, b) => loudest(b) - loudest(a));
+export const languagesOf = sharing((t) => [detectScript(t.title)], (s) => SCRIPTS[s] ?? s, most);
+export const lackingOf = sharing((t) => LACKS.filter(([, , lacks]) => lacks(t)).map(([id]) => id), (id) => LACKS.find((l) => l[0] === id)[1], (a, b) => LACKS.findIndex((l) => l[0] === a.id) - LACKS.findIndex((l) => l[0] === b.id));
+
+// ── pages of one thing: 'album:…', 'artist:…', 'decade:…', 'set:…' (sets.js), 'mix:…' ────────────────────
+export const ONE = { album: albumsOf, artist: artistsOf, genre: genresOf, decade: decadesOf, year: yearsOf, quality: qualitiesOf, language: languagesOf, missing: lackingOf };
 export const pageKey = (type, id) => `${type}:${id}`;
 /** { type, id } of a page's key; `id` is null for a page that is a place ('songs'). */
 export function readPage(key) {
   const i = key.indexOf(':'), type = key.slice(0, i);
-  return i > 0 && (ONE[type] || type === 'set') ? { type, id: key.slice(i + 1) } : { type: key, id: null };
+  return i > 0 && (ONE[type] || type === 'mix' || type === 'set') ? { type, id: key.slice(i + 1) } : { type: key, id: null };
 }
-/** What that page shows, or null. `was`: what it showed before: an album whose name was just corrected is still the same page. */
+/** What that page shows, or null (a mix is not worked out from the library: useMixes.js). `was`: what it showed before: an album whose name was just corrected is still the same page. */
 export function findOne(library, { type, id }, was = null) {
-  const list = ONE[type](library), one = list.find((x) => x.id === id);
+  const list = ONE[type]?.(library) ?? [], one = list.find((x) => x.id === id);
   if (one || !was) return one ?? null;
   const paths = new Set(was.songs.map((t) => t.filePath));
   return list.find((x) => x.songs.some((t) => paths.has(t.filePath))) ?? null;

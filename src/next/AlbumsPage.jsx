@@ -74,7 +74,7 @@ export default function AlbumsPage({ title, albums, all, kind, onKind, query, on
         <div className="nx-switch" role="group" aria-label="Show">{[['albums', 'Albums'], ['singles', 'Single songs']].map(([id, label]) => <button key={id} aria-pressed={kind === id} onClick={() => onKind(id)}>{label}</button>)}</div>
         <button className="nx-drop nx-drop--sort" aria-haspopup="menu" title="Sort" onClick={(e) => onSortMenu(e.currentTarget.getBoundingClientRect())}>{WALL_SORTS.find((s) => s.id === sort.field).label}</button>
       </PageHeader>
-      <div ref={scrollRef} className="nx-list nx-grid scrollable" role="listbox" aria-label={title} tabIndex={0} aria-activedescendant={at >= 0 ? `album-${at}` : undefined}
+      <div ref={scrollRef} className="nx-list nx-grid scrollable" role={albums.length ? 'listbox' : 'group'} aria-label={title} tabIndex={0} aria-activedescendant={at >= 0 ? `album-${at}` : undefined}
         onScroll={(e) => onScroll(e.currentTarget.scrollTop)} onKeyDown={onKeyDown} onPointerLeave={() => setPointed(null)}>
         {albums.length === 0 ? <p className="nx-none">{query.trim() ? `Nothing matches “${query.trim()}”` : kind === 'albums' ? 'No album here has more than one song. They are all in Single songs.' : 'Every song here belongs to an album'}</p> : (
           <div className="nx-rows" style={{ height: virtual.getTotalSize() }}>

@@ -21,7 +21,7 @@ import { expandToFiles } from './folderScan.mjs';
 import { createAddMusic } from './addMusic.mjs';
 import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
-import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, applyMenuState } from './appMenu.mjs';
+import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, searchEverythingItem, applyMenuState } from './appMenu.mjs';
 import { createSmallPlayer } from './smallPlayer.mjs';
 import { createDockPlayer } from './dockPlayer.mjs';
 import { inside } from './dockPlace.mjs';
@@ -719,7 +719,7 @@ ipcMain.on('tag-editor:resize', (event, contentHeight) => {
 function sendMenuCommand(command) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   // In strip mode, or with the small player, the controls work there; only what needs the app comes back.
-  const needsApp = ['add-music', 'go-to-current', 'toggle-new-design'].includes(command);
+  const needsApp = ['add-music', 'go-to-current', 'search-everything', 'toggle-new-design'].includes(command);
   if ((stripWindow || smallPlayer.isOpen()) && !needsApp) {
     mainWindow.webContents.send('menu-command', command);
     return;
@@ -1012,6 +1012,7 @@ function buildAppMenu() {
             window?.webContents.send('menu-find');
           }
         },
+        searchEverythingItem({ send: sendMenuCommand }),
         { type: 'separator' },
         {
           label: 'Substitutions',

@@ -45,7 +45,7 @@ function BigCover({ album, size, from }) {
 // title, when that is more than its words. `title`, `by` ({ name, onOpen }) and `facts` (words before the count) say what it is; `songs`: as
 // shown, `all`: before the search. `room`: what the row of covers needs (CoverRoom.jsx). The songs, their
 // keys and their bar for many chosen are the same as on every other page.
-export default function SongPage({ title, by, facts = [], album, covers = [], stack, heading, from, room, songs, all, query, onQuery, searchRef, sort, firstSort, onSort, onSortMenu, onBack, width, left, right, size, selection, setLight, empty, breaks, on, listProps }) {
+export default function SongPage({ title, by, facts = [], album, covers = [], stack, heading, from, room, songs, all, query, onQuery, searchRef, sort, firstSort, onSort, onSortMenu, onBack, width, left, right, size, selection, setLight, empty, breaks, quiet, on, listProps }) {
   const narrow = width < 620 || size.w < 861;
   const columns = useMemo(() => (album ? [] : columnsFor(width)), [album, width]);
   const chosen = useMemo(() => (selection.selected.size > 1 ? all.filter((t) => selection.selected.has(t.filePath)) : []), [all, selection.selected]);
@@ -76,18 +76,18 @@ export default function SongPage({ title, by, facts = [], album, covers = [], st
       <div className="nx-words-of">
         <h1 dir="auto" data-long={long} title={heading ? undefined : title}>{heading ?? title}</h1>
         {by && <button className="nx-by" dir="auto" disabled={!by.onOpen} onClick={by.onOpen}>{by.name}</button>}
-        <p>{[...facts, songsIn(all.length), all.length > 0 && formatTotalDuration(seconds)].filter(Boolean).join(', ')}</p>
+        <p>{[...facts, (all.length > 0 || !quiet) && songsIn(all.length) /* (quiet: a mix still being made) */, all.length > 0 && formatTotalDuration(seconds)].filter(Boolean).join(', ')}</p>
       </div>
       <div className="nx-acts">
         <Button kind="main" disabled={!songs.length} onClick={() => on.play(songs)}>Play</Button>
         <Button disabled={!songs.length} onClick={() => on.shuffle(songs)}>Shuffle</Button>
-        <IconButton name="more" label="More" aria-haspopup="menu" onClick={(e) => on.more(e.currentTarget.getBoundingClientRect())} />
+        <IconButton name="more" label="More" aria-haspopup="menu" disabled={!all.length} onClick={(e) => on.more(e.currentTarget.getBoundingClientRect())} />
       </div>
     </div>
   );
   const songList = (top) => (
     <SongList {...listProps} label={title} songs={songs} columns={columns} numbers={!!album} owner={album?.artist} breaks={searching ? null : breaks} selection={selection} onPlay={on.playFrom} onMenu={on.menu} onHeart={on.heart} top={top}
-      onScroll={(y) => { listProps.onScroll(y); if (!album) settle(y); }} empty={<p className="nx-none">{searching ? `Nothing matches “${query.trim()}”` : empty}</p>} />
+      onScroll={(y) => { listProps.onScroll(y); if (!album) settle(y); }} empty={<p className="nx-none" role="status">{searching ? `Nothing matches “${query.trim()}”` : empty}</p>} />
   );
   return (
     <main className="nx-page nx-one" aria-label={title} data-of={album ? 'album' : 'list'} data-stack={stack ? true : undefined} data-choosing={chosen.length > 1 || undefined} style={{ '--cover': `${cover}px`, '--left': `${Math.max(cover, 228)}px`, '--row': `${tall}px`, '--stack': `${pile}px` }}>
