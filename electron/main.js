@@ -21,6 +21,7 @@ import { installFinderServices } from './finderServices.mjs';
 import { readClipboardImage, writeClipboardImage } from './clipboardImage.mjs';
 import { expandToFiles } from './folderScan.mjs';
 import { createAddMusic } from './addMusic.mjs';
+import { createTagBatch } from './tagBatch.mjs';
 import { createPointerTracker } from './pointerTracker.mjs';
 import { createMotionTracker } from './pointerMotion.mjs';
 import { fileMenuTemplate, controlsMenuTemplate, viewMenuTemplate, searchEverythingItem, applyMenuState } from './appMenu.mjs';
@@ -194,6 +195,7 @@ function ensureStoreLoaded() {
   // First, any song whose tags were being saved when the app last died is put right: everything
   // that reads songs waits for this.
   if (!storeLoadPromise) {
+    getTagBatch().clear().catch(() => {});
     storeLoadPromise = getTagWriter().recover()
       .catch((err) => console.error('Could not check for cut-off saves:', err))
       .then(() => getStore().load());
@@ -205,6 +207,16 @@ let tagWriter = null;
 function getTagWriter() {
   tagWriter ??= createTagWriter({ safetyDir: path.join(app.getPath('userData'), 'song-safety-copies') });
   return tagWriter;
+}
+
+// One change for many songs (Care); what its undo needs is kept until the next launch.
+let tagBatch = null;
+function getTagBatch() {
+  tagBatch ??= createTagBatch({
+    writer: getTagWriter(), saved: syncIndexAfterTagWrite, dir: path.join(app.getPath('userData'), 'tag-undo'),
+    send: (message) => sendToRenderer('tags:batch', message),
+  });
+  return tagBatch;
 }
 
 let mainWindow = null;
@@ -418,6 +430,7 @@ app.on('before-quit', (event) => {
   if (!storeFlushed && store) {
     event.preventDefault();
     storeFlushed = true;
+    tagBatch?.stop();
     getTagWriter().idle().then(() => store.flush()).finally(() => app.quit());
   }
 });
@@ -1807,6 +1820,10 @@ ipcMain.handle('fs:writeTag', async (event, filePath, tags) => {
     return { success: false, thumb: null };
   }
 });
+
+ipcMain.handle('tags:change-many', (event, filePaths, tags) => getTagBatch().start(filePaths, tags));
+ipcMain.handle('tags:undo-many', (event, id) => getTagBatch().undo(id));
+ipcMain.on('tags:stop-many', () => getTagBatch().stop());
 
 ipcMain.handle('clipboard:readImage', async () => {
   try {

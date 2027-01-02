@@ -19,6 +19,10 @@ const PAGE = { focus: 0, q0: -1, q1: -0.5, q2: 1, q3: -0.3 };
 // Behind the wall of covers the light is brighter: words there stand on glass.
 const WALL = { ...PAGE, q2: 0.45, q3: 2 };
 
+// Behind Listen the cover stands large at the right, over the shelf; while a cover of the shelf is
+// pointed at (`listen-lit`) it is that one's light alone.
+const LISTEN = { focus: 1, q0: 0.06, q1: 0.34, q2: 0.5, q3: 2 };
+
 // Where the framed cover or the record stands: beside the words when nothing else is there, else above them.
 function thing(kind, { w, h, panel, textTop, textLeft, textRight }) {
   const above = Math.min((textTop - TOP - GAP) / 2, h * 0.27);
@@ -33,6 +37,8 @@ function thing(kind, { w, h, panel, textTop, textLeft, textRight }) {
 // `textLeft`, `textRight`: the sides of the words.
 export function stageLayout({ w, h, panel, page, look = 'full', textTop = h * 0.6, textLeft = 56, textRight = textLeft + Math.min(w * 0.46, 600) }) {
   if (page === 'wall') return { ax: w / 2, ay: h * 0.45, as: Math.max(w, h) * 0.6, ...WALL };
+  if (page === 'listen') return layoutKind(w, h) === 'wide' ? { ax: w * 0.7, ay: h * 0.31, as: h * 0.36, ...LISTEN } : { ax: w / 2, ay: Math.min(w / 2, h * 0.3), as: Math.min(w / 2, h * 0.3), ...LISTEN, q0: 0.1, q1: 0.5 };
+  if (page === 'listen-lit') return { ax: w / 2, ay: h * 0.45, as: Math.max(w, h) * 0.6, ...WALL };
   if (page) return { ax: w / 2, ay: h / 2, as: Math.max(w, h) * 0.6, ...PAGE };
   const kind = layoutKind(w, h);
   const y = Math.min(0.98, Math.max(0.02, textTop / h));

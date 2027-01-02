@@ -39,11 +39,16 @@ export default function TagEditor() {
   const dirty = Object.keys(changes).length > 0;
   const writable = canWrite(track?.filePath) && !!read;
   const now = useRef({});
-  now.current = { track, dirty, changes, form, saving, finding };
+  now.current = { track, dirty, changes, form, saving, finding, read };
 
   // ── Which song ─────────────────────────────────────────────────────────────
   // (an answer that comes back after another song was opened is dropped: `openRef` is the newest)
   const openRef = useRef(null);
+  // One of several, from Care: `rest` are the songs after it, `find` the search each one opens with.
+  const search = (next, tags) => {
+    if (next.rest) setPage(next.find ?? 'details');
+    if (next.find && tags && canWrite(next.filePath)) setFinding(next.find);
+  };
   const open = useCallback(async (next) => {
     openRef.current = next.filePath;
     setAsk(null); setFinding(null); setMenu(null); setMessage(null);
@@ -51,6 +56,7 @@ export default function TagEditor() {
     if (openRef.current !== next.filePath) return;
     const start = savedForm(next, tags);
     setSong({ track: next, saved: start, form: start, read: tags, art: next.thumb ?? null, chosen: null });
+    search(next, tags);
     api.readArtwork(next.filePath).then((url) => setSong((s) => (s.track === next ? { ...s, art: url ?? s.art } : s)));
   }, []);
   useEffect(() => {
@@ -58,7 +64,11 @@ export default function TagEditor() {
     const offs = [
       api.onTagEditorLoad((next) => {
         const { track: t, dirty: d } = now.current;
-        if (t && t.filePath === next.filePath) { setAsk(null); return; }
+        if (t && t.filePath === next.filePath) {
+          setAsk(null);
+          if (next.rest) { setSong((s) => ({ ...s, track: { ...s.track, rest: next.rest, find: next.find } })); search(next, now.current.read); }
+          return;
+        }
         if (t && d) setAsk(next); else open(next);
       }),
       api.onEditorAskClose(() => setAsk('close')),
@@ -98,6 +108,8 @@ export default function TagEditor() {
     say('Saved', SAVED_MS);
     return true;
   }, [say]);
+  const following = track?.rest?.length ? { ...track.rest[0], rest: track.rest.slice(1), find: track.find } : null;
+  const saveAndGo = async () => { if (await save() && openRef.current === track.filePath) open(following); };
   // The answer about unsaved changes.
   const answer = async (keep) => {
     if (keep && !await save()) { setAsk(null); return; }
@@ -179,8 +191,9 @@ export default function TagEditor() {
               <Button kind="main" autoFocus disabled={saving} onClick={() => answer(true)}>Save</Button>
             </> : <>
               <p role="status">{about}<span>{state}</span></p>
+              {following && <Button className="te-next" title={`${track.rest.length.toLocaleString('en-US')} more`} onClick={() => (dirty ? setAsk(following) : open(following))}>{dirty ? 'Skip' : 'Next song'}</Button>}
               {writable && page === 'details' && <Button onClick={() => setFinding('details')}>Search online</Button>}
-              {writable && <Button kind="main" disabled={!dirty || saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</Button>}
+              {writable && <Button kind="main" disabled={!dirty || saving} onClick={following ? saveAndGo : save}>{saving ? 'Saving…' : following ? 'Save and next' : 'Save'}</Button>}
             </>}
           </footer>
         </section>

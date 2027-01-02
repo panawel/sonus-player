@@ -1,5 +1,4 @@
-// The lists played lately (lists-played.json), newest first. Nothing shows them yet: they are kept
-// from now on so that Listen has something to show when it comes.
+// The lists played lately (lists-played.json), newest first, for Listen (next/listen.js).
 import { createStore } from './store.js';
 
 export const LISTS_KEPT = 30;

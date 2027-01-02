@@ -1,0 +1,42 @@
+/* Listen (Listen.jsx). The picture behind is stageLayout's `listen`. */
+.nx-listen { bottom: 0; }
+.nx-listen::before { content: ""; position: absolute; inset: 0; left: calc(var(--nx-list-left) * -1); background: linear-gradient(90deg, rgba(0, 0, 0, .66), rgba(0, 0, 0, .5) 42%, transparent 72%); pointer-events: none; }
+.nx-listen > * { position: absolute; }
+.nx-listen > header { position: absolute; left: 0; right: 0; top: 0; z-index: 1; }
+/* (it stands on the shelf: a low window takes room from above it) */
+.nx-listen-up { left: var(--nx-pad); right: var(--nx-pad); bottom: calc(100% - var(--top) + 74px); text-align: left; pointer-events: none; }
+.nx-listen-up > * { text-align: left; }
+.nx-listen-up h2 { max-width: min(760px, 100%); padding-bottom: .14em; margin-bottom: -.04em; font-size: clamp(36px, min(6.4vw, 11vh), 88px); font-weight: 800; letter-spacing: -.045em; line-height: 1; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.nx-listen-up h2[data-long=l] { font-size: clamp(30px, min(4.6vw, 8vh), 60px); letter-spacing: -.035em; }
+.nx-listen-up h2[data-long=xl] { font-size: clamp(24px, min(3.2vw, 6vh), 42px); letter-spacing: -.03em; line-height: 1.06; }
+.nx-listen-up p { font-size: 17px; font-weight: 600; color: rgba(255, 255, 255, .9); font-variant-numeric: tabular-nums; }
+.nx-listen-up .nx-listen-lead { margin-bottom: 6px; font-size: 16px; }
+.nx-listen-up > div { display: flex; gap: 10px; margin-top: 20px; }
+.nx-listen-up .nx-button { pointer-events: auto; -webkit-app-region: no-drag; height: 44px; padding: 0 22px; border-radius: 22px; font-size: 15px; }
+.nx-listen-tabs { left: calc(var(--nx-pad) - 8px); right: 0; top: calc(var(--top) - 46px); display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.nx-listen-tabs button { flex: none; height: 38px; padding: 0 8px; border-radius: 10px; font-size: 18px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; color: rgba(255, 255, 255, .72); transition: color var(--nx-quick); -webkit-app-region: no-drag; }
+.nx-listen-tabs button:is(:hover, [aria-selected=true]) { color: #fff; }
+.nx-listen-tabs button[aria-selected=true] { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 7px; }
+.nx-listen-shelf { left: 0; right: 0; top: var(--top); height: var(--tall); }
+.nx-listen .nx-tag { width: auto !important; padding: 5px; background: none; justify-content: flex-end; }
+.nx-listen .nx-tag > div { display: none; }
+.nx-listen .nx-tag .nx-b { background: rgba(12, 12, 16, .8); }
+.nx-listen .nx-tag .nx-b:hover { background: rgb(12, 12, 16); }
+:root[data-kbd-nav] .nx-listen:has(.nx-wall-room:focus-visible) .nx-tag .nx-b { box-shadow: 0 0 0 2.5px #fff; }
+.nx-listen-names { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.nx-listen-names > div { position: absolute; left: 0; top: 0; visibility: hidden; text-align: center; }
+.nx-listen :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; line-height: 1.32; }
+.nx-listen-shelf b { font-size: 14.5px; font-weight: 650; }
+.nx-listen-shelf span { font-size: 13px; color: var(--nx-text-2); }
+.nx-listen-plain { display: flex; gap: 18px; height: 100%; padding: 8px var(--nx-pad); overflow-x: auto; scrollbar-width: none; list-style: none; }
+.nx-listen-plain li { flex: none; width: calc(var(--tall) - 66px); }
+.nx-listen-plain button { width: 100%; -webkit-app-region: no-drag; }
+.nx-listen-plain .nx-cover { display: block; width: 100%; aspect-ratio: 1; margin-bottom: 8px; border-radius: 14px; }
+.nx-listen[data-low] .nx-listen-up { bottom: calc(100% - var(--top) + 56px); display: flex; align-items: center; gap: 14px; }
+.nx-listen[data-low] .nx-listen-up :is(p, .nx-button + .nx-button) { display: none; }
+.nx-listen[data-low] .nx-listen-up h2 { flex: 1; min-width: 0; font-size: 26px; line-height: 1.15; -webkit-line-clamp: 1; }
+.nx-listen[data-low] .nx-listen-up > div { margin: 0; }
+.nx-listen[data-low] .nx-listen-up .nx-button { height: 38px; }
+.nx[data-kind=column] .nx-listen::before { left: 0; background: linear-gradient(transparent, rgba(0, 0, 0, .62) 34%); }
+.nx[data-kind=column] .nx-listen-tabs { gap: 2px; }
+.nx[data-kind=column] .nx-listen-tabs button { font-size: clamp(14px, 3.4vw, 18px); }

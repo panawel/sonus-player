@@ -1,0 +1,44 @@
+/* Care, and the panel and card that change many songs (Care.jsx, FixPanel.jsx, FixCard.jsx). */
+.nx-care { overflow-y: auto; scrollbar-width: none; outline: 0; mask-image: linear-gradient(#000 calc(100% - 40px), transparent); }
+.nx-care::-webkit-scrollbar { display: none; }
+.nx-care > header { flex: none; }
+.nx-care-in { padding: 0 var(--nx-pad) 48px; text-align: left; }
+.nx-care-in > h1 { font-size: clamp(40px, 6.2vw, 72px); letter-spacing: -.04em; line-height: 1.06; text-align: left; }
+.nx-care-all { font-size: 18px; font-weight: 600; color: var(--nx-text-2); text-align: left; }
+.nx-care-gaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 6px; margin: 30px -8px 0; }
+.nx-care-gaps button { padding: 8px 8px 12px; border-radius: 18px; text-align: left; }
+.nx-care-gaps button:hover:not(:disabled) { background: var(--nx-hover); }
+.nx-care-gaps b { display: block; font-size: clamp(32px, 4.4vw, 54px); font-weight: 800; letter-spacing: -.045em; line-height: 1.12; font-variant-numeric: tabular-nums; }
+.nx-care-gaps span { white-space: nowrap; font-size: clamp(13.5px, 1.5vw, 15px); font-weight: 600; color: var(--nx-text-2); }
+.nx-care-gaps button:disabled { opacity: 1; cursor: default; }
+.nx-care-gaps button:disabled b { opacity: .5; }
+.nx-care h2 { margin: 34px 0 12px; font-size: 16px; font-weight: 700; text-align: left; }
+.nx-care-years { display: flex; align-items: stretch; height: clamp(90px, 22vh, 190px); }
+.nx-care-years > * { flex: 1 1 0; min-width: 0; padding: 0 1px; display: flex; align-items: flex-end; }
+.nx-care-years i { display: block; width: 100%; height: max(3px, calc(var(--part) * 100%)); border-radius: 4px 4px 2px 2px; background: rgba(255, 255, 255, .5); transition: background var(--nx-quick); }
+.nx-care-years button:is(:hover, :focus-visible) { outline: 0; }
+.nx-care-years button:is(:hover, :focus-visible) i { background: #fff; }
+.nx-care-at { display: flex; justify-content: space-between; gap: 12px; min-height: 20px; margin-top: 8px; font-size: 14px; color: var(--nx-text-3); font-variant-numeric: tabular-nums; }
+.nx-care-at b { color: #fff; font-weight: 600; }
+.nx-care-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); column-gap: 56px; }
+.nx-care-bar { display: grid; grid-template-columns: 112px 1fr auto; align-items: center; gap: 12px; width: calc(100% + 20px); height: 32px; margin: 0 -10px; padding: 0 10px; border-radius: 10px; font-size: 14px; font-weight: 600; text-align: left; }
+.nx-care-bar:hover { background: var(--nx-hover); }
+.nx-care-bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-care-bar i { height: 8px; width: max(8px, calc(var(--part) * 100%)); border-radius: 4px; background: #fff; }
+.nx-care-bar em { min-width: 48px; font-style: normal; text-align: right; color: var(--nx-text-2); font-variant-numeric: tabular-nums; }
+
+.nx-fix { display: flex; flex-direction: column; -webkit-app-region: no-drag; animation: nx-page var(--nx-slow) var(--nx-ease) both; }
+.nx-fix > header { display: flex; align-items: center; justify-content: space-between; padding: 18px 12px 10px 20px; }
+.nx-fix h2 { font-size: 23px; font-weight: 750; letter-spacing: -.025em; }
+.nx-fix header .nx-icon { width: 18px; height: 18px; }
+.nx-fix-in { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 4px 20px 16px; display: flex; flex-direction: column; gap: 13px; }
+.nx-fix-in > * { flex: none; }
+.nx-fix-cover > span { display: flex; align-items: center; gap: 12px; }
+.nx-fix-cover img { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; }
+.nx-fix-cover > .nx-button { width: 100%; }
+.nx-fix > footer { padding: 12px 20px 20px; }
+.nx-fix > footer p { min-height: 54px; margin-bottom: 12px; font-size: 13.5px; line-height: 1.35; color: var(--nx-text-2); text-align: left; text-wrap: pretty; }
+.nx-fix > footer .nx-button { width: 100%; height: 44px; border-radius: 22px; }
+/* (a narrow window has no room beside the list: it stands over it, and can't be seen through) */
+.nx .nx-right.nx-fix.nx-fix--over { z-index: 7; width: min(320px, 100% - 24px); background: rgba(24, 24, 30, .97); }
+.nx:has(.nx-fix--over) { --nx-right-used: 0px; }

@@ -56,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'tags', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'find', 'wall', 'small', 'upnext', 'sets', 'chill', 'addmusic', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'tags', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'find', 'wall', 'small', 'upnext', 'sets', 'chill', 'addmusic', 'care', 'listen', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -4850,7 +4850,10 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const glass = [], setVibrancy = mainWindow.setVibrancy;
     mainWindow.setVibrancy = (...a) => { glass.push(a[0]); return setVibrancy.apply(mainWindow, a); };
     menuItem('view-new-design').click();
-    let s = await waitFor(st, v => v.isNew && v.title === 'Next 1' && v.t > was.t + 0.4);
+    let s = await waitFor(st, v => v.isNew && v.page === 'listen' && v.t > was.t + 0.2);
+    check(s.page === 'listen', `it opens on Listen (${s.page})`);
+    await execN(`window.__sonusTest.setView('now_playing'); 0`);
+    s = await waitFor(st, v => v.isNew && v.title === 'Next 1' && v.t > was.t + 0.4);
     check(s.isNew && !s.isOld && s.same && s.cur === 1 && !s.paused && s.stops === 0, `View > New Design shows the new design, and the song plays on untouched (${JSON.stringify(s)})`);
     check(s.title === 'Next 1', `with its title (${s.title})`);
     for (let i = 0; i < 60 && !(menuItem('view-new-design').checked && glass.length); i++) await sleep(50);
@@ -5335,7 +5338,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     }
     await execL(`document.querySelector('h1 .nx-drop').click(); 0`);
     const places = await waitFor(`[...document.querySelectorAll('.nx-menu button')].map(b => b.textContent).join(', ')`, v => !!v);
-    check(/^(Wall, )?Songs, Albums, Artists, Genres, Favourites, New Set, Search everything…, Add music…$/.test(places), `in a narrow window the page's name is the menu of places (${places})`);
+    check(/^Listen, (Wall, )?Songs, Albums, Artists, Genres, Favourites, New Set, Search everything…, Add music…$/.test(places), `in a narrow window the page's name is the menu of places (${places})`);
     await key('Escape');
     mainWindow.setContentSize(1200, 760);
     await sleep(300);
@@ -5347,6 +5350,22 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     for (const f of files) await fs.rm(f, { force: true });
   } catch (err) {
     failures.push(`new library error: ${err.stack || err}`);
+  }
+
+  // ── One change for many songs (smokeCare.mjs) ────────────────────────────
+  if (wants('care')) try {
+    const { smokeCare } = await import('./smokeCare.mjs');
+    await smokeCare({ mainWindow, editorWindow: getTagEditorWindow, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, parse: parseFilePaths });
+  } catch (err) {
+    failures.push(`care error: ${err.stack || err}`);
+  }
+
+  // ── Listen (smokeListen.mjs) ────────────────────────────
+  if (wants('listen')) try {
+    const { smokeListen } = await import('./smokeListen.mjs');
+    await smokeListen({ mainWindow, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, waitFor, sleep, parse: parseFilePaths });
+  } catch (err) {
+    failures.push(`listen error: ${err.stack || err}`);
   }
 
   // ── The new design's first launch and Add Music (smokeAdd.mjs) ────────────
