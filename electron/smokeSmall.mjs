@@ -91,8 +91,14 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
   const items = smallPlayer.menu().items;
   const labels = items.map((i) => i.label).filter(Boolean);
   check(['Shuffle', 'Add to Favourites', 'Keep on Top', 'Full Window', 'Hide Player'].every((l) => labels.includes(l)), `the right-click menu has its items (${labels.join(', ')})`);
+  const heartItem = () => smallPlayer.menu().items.map((i) => i.label).find((l) => /Favourites/.test(l ?? ''));
+  const h0 = await execM(`window.__sonusTest.getFavourites().length`);
   items.find((i) => i.label === 'Add to Favourites').click();
-  check(await waitFor(`window.__sonusTest.getLibrary()[0].favourite`, (x) => x === true) === true, 'Add to Favourites marks the song that plays');
+  const marked = await until(heartItem, (l) => l === 'Remove from Favourites');
+  const hearts = await execM(`window.__sonusTest.getFavourites().length`);
+  check(marked === 'Remove from Favourites' && hearts === h0 + 1, `Add to Favourites marks the song that plays, and the menu then offers to remove it ("${marked}", ${hearts})`);
+  smallPlayer.menu().items.find((i) => i.label === marked)?.click();
+  check(await until(heartItem, (l) => l === 'Add to Favourites') === 'Add to Favourites', 'and it can be taken off again');
   check(small().isAlwaysOnTop(), 'it starts on top of other windows');
   smallPlayer.setOnTop(false);
   check(!small().isAlwaysOnTop(), 'and Keep on Top turns that off');

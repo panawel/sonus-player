@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useDndMonitor, useDroppable } from '@dnd-kit/core';
+import { isFavourite } from '../player/favourites.js';
 import { SongRow } from './SongRow.jsx';
 import { ROWS, gridOf, clickHeading, stepBefore } from './songs.js';
 
@@ -59,7 +60,7 @@ export default function SongList({ songs, label = 'Songs', current, isPlaying, s
     s.selectSingle(i);
     open([path], where);
   }, []);
-  const heart = useCallback((song) => at.current.onHeart([song.filePath], !song.favourite), []);
+  const heart = useCallback((song) => at.current.onHeart([song.filePath], !isFavourite(song.filePath)), []);
 
   // ── Dropping songs between two rows (My order only) ────────────────────────
   const { setNodeRef: dropRef } = useDroppable({ id: 'song-list', disabled: !onMove });

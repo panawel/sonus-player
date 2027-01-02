@@ -39,6 +39,7 @@ import {
   LIBRARY_YEAR_COL_BREAKPOINT, LIBRARY_GENRE_COL_BREAKPOINT, extraColumnFitCount,
 } from './trackUtils.js';
 import { usePlayer } from './player/playerContext.js';
+import { useFavourites } from './player/favourites.js';
 import './index.css';
 
 // ULTRA_COMPACT_PANEL_BREAKPOINT and NARROW_LAYOUT_BREAKPOINT (imported from
@@ -102,11 +103,12 @@ export default function App() {
   const {
     shellRef, visiblePathsRef, playQueueRef, forcedNextQueueRef, libraryRef, currentTrackRef,
     library, setLibrary, presentLibrary, currentTrack, setCurrentTrack, isPlaying, duration, artworkRgb, toast, isStripMode,
-    isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
+    isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource: source,
     playTrack, playTrackFresh, startList, playTracksNext, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
     visitors, addToLibrary, addTracks, removeTracks, setFavourite, buildSession, remountShell,
   } = usePlayer();
+  const queueSource = source?.item?.type === 'page' ? null : source; // (a page of the new design: nothing here to go to)
   const [view, setView] = useState('library');
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -1082,12 +1084,11 @@ export default function App() {
   // The track menu's songs: the library's own, or the one playing that it doesn't have.
   const inLibrary = (fp) => library.find(t => t.filePath === fp);
   const songFor = (fp) => inLibrary(fp) ?? visitors.find(t => t.filePath === fp) ?? (currentTrack?.filePath === fp ? currentTrack : null);
+  const favourites = useFavourites();
   const menuAllFavourite = React.useMemo(() => {
     if (!trackMenu) return false;
-    const picked = new Set(trackMenu.filePaths); // (one pass: it can be the whole library)
-    const found = [...library, ...visitors].filter(t => picked.has(t.filePath));
-    return found.length > 0 && found.every(t => t.favourite);
-  }, [trackMenu, library, visitors]);
+    return trackMenu.filePaths.length > 0 && trackMenu.filePaths.every(p => favourites.has(p));
+  }, [trackMenu, favourites]);
 
   const menuCommands = {
     'add-music': handleAddFiles,

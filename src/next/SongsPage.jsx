@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { summarizeTracks, formatTotalDuration } from '../trackUtils.js';
+import { useFavourites } from '../player/favourites.js';
 import { Button, IconButton } from './ui/Button.jsx';
 import Field from './ui/Field.jsx';
 import SongList, { Headings } from './SongList.jsx';
@@ -10,7 +11,8 @@ const count = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'song' : 'songs'}
 // Two or more chosen: what can be done with them, in the header's place.
 function Chosen({ songs, on }) {
   const seconds = songs.reduce((s, t) => s + (Number(t.duration) || 0), 0);
-  const loved = songs.every((t) => t.favourite);
+  const favourites = useFavourites();
+  const loved = songs.every((t) => favourites.has(t.filePath));
   const paths = () => songs.map((t) => t.filePath);
   return (
     <div className="nx-chosen" role="toolbar" aria-label={`${count(songs.length)} chosen`}>

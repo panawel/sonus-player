@@ -2,6 +2,7 @@ import { IconButton, Button } from './ui/Button.jsx';
 import { SongSeek, Volume } from './ui/Lines.jsx';
 import { Transport } from './PlayerBar.jsx';
 import LyricsSpotlight from '../LyricsSpotlight.jsx';
+import { useFavourite } from '../player/favourites.js';
 import { isRTL } from '../audioUtils.js';
 
 // The song itself: its name on its own picture (useStage.js draws that), the controls under it, and
@@ -12,6 +13,7 @@ export default function NowPlaying({ song, duration, transport, volume, panel, h
   // Long titles are set smaller, so they stay whole in two or three lines.
   const long = title.length > 48 ? 'xl' : title.length > 24 ? 'l' : title.length > 13 ? 'm' : 's';
   const path = song?.filePath ?? 'none';
+  const loved = useFavourite(path);
   return <>
     <section className="nx-now" aria-label="Now playing">
       <div ref={textRef} className="nx-words">
@@ -27,7 +29,7 @@ export default function NowPlaying({ song, duration, transport, volume, panel, h
           <div className="nx-buttons-l"><Volume value={volume} onChange={on.volume} onMute={on.mute} /></div>
           <div className="nx-buttons-c"><Transport {...transport} /></div>
           <div className="nx-buttons-r">
-            <IconButton name="heart" label={song?.favourite ? 'Remove from Favourites' : 'Add to Favourites'} on={!!song?.favourite} disabled={!song} onClick={on.heart} />
+            <IconButton name="heart" label={loved ? 'Remove from Favourites' : 'Add to Favourites'} on={loved} disabled={!song} onClick={on.heart} />
             <IconButton name="lyrics" label={hasLyrics ? 'Lyrics' : 'This song has no lyrics'} on={panel === 'lyrics'} disabled={!hasLyrics} onClick={on.lyrics} />
             {!welcome && <IconButton name="songs" label="Library" onClick={on.library} />}
             <IconButton name="small" label="Small player" disabled={!song} onClick={on.small} />

@@ -15,6 +15,7 @@
 //   onOpened()          songs opened from Finder start to play: show the song
 //   buildSession(), applySession(saved, tracks, { hasTrack })   its part of the session. A shell without
 //                       them leaves the other shell's part as it was
+//   source              what the Library's own list is called, when Play is pressed with nothing loaded
 //   menu                { command: handler } for menu items that belong to a screen
 //
 // The playing time is not here: it would re-render everything (playbackClock.js).
@@ -23,10 +24,29 @@ import { FastAverageColor } from 'fast-average-color';
 import { useSmallFeed } from './useSmallFeed.js';
 import { playbackClock } from '../playbackClock.js';
 import { glowRgb } from '../glowColor.js';
-import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, queueToSaved, queueFromSaved } from '../playQueue.js';
+import { startQueue, neighbour, markPlayed, queueSequence, withShuffle, withAdded, fixedQueue, undoUpNext, queueFromSaved } from '../playQueue.js';
+import { upNextStore, playQueueRef, addedRef as forcedNextQueueRef, addSongs, moveSongs, removeSongs, clearSongs } from './upNextStore.js';
+import { favouritesStore, isFavourite, withHearts } from './favourites.js';
+import { setsStore, newSet, addToSet, removeFromSet, moveInSet, renameSet, deleteSet, putSetBack, withDetails } from './setsStore.js';
+import { listsPlayedStore, withList } from './listsPlayed.js';
+import { restoreKept, createKeptSaver } from './keptData.js';
+import { createUndoSteps } from './undoSteps.js';
 import { missingPathsOf, presentTracks, diffMissing, markMissing, lostMessage, backMessage } from '../missingTracks.js';
-import { removalStep, putBack, UNDO_STEPS } from '../undoRemove.js';
+import { removalStep, putBack } from '../undoRemove.js';
 
+const songCount = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'song' : 'songs'}`;
+// Songs kept for Previous, and for Up next's Played.
+const HISTORY_KEPT = 50;
+// What to say when a file of the user's own making was damaged or can't be read.
+const keptNotice = (problems = []) => problems.map(({ name, kind }) => {
+  const what = { favourites: 'favourites', sets: 'Sets' }[name];
+  if (!what) return null;
+  return kind === 'recovered' ? `The file with your ${what} was damaged, so Sonus restored its latest backup.`
+    : kind === 'damaged' ? `The file with your ${what} was damaged and had no backup. Sonus kept the damaged file.`
+    : `Sonus couldn't read your ${what}, so it won't save changes to them until you reopen it.`;
+}).filter(Boolean).join(' ');
+
+const refreshSets = (tracks) => { const s = setsStore.get(), sets = withDetails(s.sets, tracks); if (sets !== s.sets) setsStore.set({ ...s, sets }); };
 const readVolume = () => { try { const v = parseFloat(localStorage.getItem('sonus.volume')); return v >= 0 && v <= 1 ? v : 1; } catch { return 1; } };
 
 export function usePlayerCore({ look = 'classic' } = {}) {
@@ -65,13 +85,13 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   // count again but scrubbing around the middle never double-counts.
   const playRecordedRef = useRef(false);
 
-  // What's playing (playQueue.js): the list a song was started from and its order. A ref, not
-  // state: nothing renders it, and next/previous/shuffle must read the latest at once. The
-  // Library's list is live (what it shows: its sort and search), hence these mirrors.
-  const playQueueRef = useRef(null);
-  // The song playing came from "Play Next" (not from the list): the list carries on from where
-  // it was (its `at`), not from wherever this song happens to sit in it.
-  const fromPlayNextRef = useRef(false);
+  // What's playing (playQueue.js): the list a song was started from and its order, `playQueueRef`, and
+  // the songs the user added to play first, `forcedNextQueueRef`. Both are the two halves of
+  // upNextStore.js, which the page can follow; here next/previous/shuffle read the latest at once.
+  // The list's own place is its `at`. An added song never moves it: the list carries on from there,
+  // not from wherever that song happens to sit in it.
+  // In the old design the Library's list is live (what it shows: its sort and search), hence this
+  // mirror. In the new one every list is fixed when it starts.
   const visiblePathsRef = useRef([]);
   const libraryByPath = React.useMemo(() => new Map(library.map(t => [t.filePath, t])), [library]);
   // Every song that can be played: the library and the visitors (a song in both is the library's).
@@ -115,6 +135,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   // The session (see "The session" below): applied once the library is back; saved only after.
   const applySessionRef = useRef(() => {});
   const sessionReadyRef = useRef(false);
+  const keptRef = useRef(null);
+  const [keptSaver] = useState(() => createKeptSaver());
   // Applied once the restored "current" track's <audio> fires loadedmetadata - can't seek
   // before that, the element has no seekable duration yet.
   const pendingResumeTimeRef = useRef(0);
@@ -162,7 +184,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     if (!isBack && currentTrack && currentTrack.filePath !== track.filePath) {
       setPlaybackHistory(prev => {
         const newHistory = [...prev, currentTrack];
-        if (newHistory.length > 10) newHistory.shift();
+        if (newHistory.length > HISTORY_KEPT) newHistory.shift();
         return newHistory;
       });
     }
@@ -205,9 +227,11 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   // player's Shuffle decides. It replaces whatever list was playing; "Play Next" songs stay.
   // A song whose file is missing doesn't interrupt what is playing: its file is looked for once
   // more (a drive plugged in a moment ago), and if it still isn't there the toast says so.
+  const takeNextRef = useRef(null);
   const startListRef = useRef(null);
   const startList = React.useCallback((tracks, opts = {}) => {
-    const { kind = 'list', start = null, shuffle, source = null, isBack = false, rechecked = false } = opts;
+    const { start = null, shuffle, source = null, isBack = false, rechecked = false } = opts;
+    const kind = lookRef.current === 'new' ? 'list' : opts.kind ?? 'list'; // (see playQueueRef)
     if (!tracks || tracks.length === 0) return null;
     const isPresent = (t) => !missingPathsRef.current.has(t.filePath);
     if (start ? !isPresent(start) : !tracks.some(isPresent)) {
@@ -223,18 +247,18 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       q = markPlayed(q, neighbour(q, paths, q.at ?? paths[0], 1, { wrap: true, playable: (p) => !missingPathsRef.current.has(p) }), paths);
     }
     playQueueRef.current = q;
-    fromPlayNextRef.current = false;
-    // Another list takes over: songs that were only visiting are done.
-    setVisitors(v => (v.some(t => paths.includes(t.filePath)) ? v : v.length ? [] : v));
+    // Another list takes over: songs that were only visiting are done (but for those still to play).
+    setVisitors(v => {
+      if (v.some(t => paths.includes(t.filePath))) return v;
+      const staying = v.filter(t => forcedNextQueueRef.current.includes(t.filePath));
+      return staying.length === v.length ? v : staying;
+    });
     const first = start ?? tracks.find(t => t.filePath === q.at) ?? tracks[0];
+    listsPlayedStore.set(withList(listsPlayedStore.get(), { at: Date.now(), source, paths, start: first.filePath }));
     playTrack(first, isBack, source);
     return first;
   }, [playTrack]);
   startListRef.current = startList;
-
-  // "Play Next" tracks the user explicitly queued - drained by playNext() ahead of its
-  // shuffle/sequential pick, since shuffle's random index otherwise ignores them entirely.
-  const forcedNextQueueRef = useRef([]);
 
   // `ms` longer than usual = something the user must get to read: until then no other toast takes its place.
   const toastHoldRef = useRef(0);
@@ -248,6 +272,60 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     setToast({ msg, id, text, actions });
     setTimeout(() => setToast(t => t?.id === id ? null : t), ms);
   }, []);
+
+  // Edit > Undo (⌘Z): everything done to the music, one step at a time (undoSteps.js).
+  const [undoSteps] = useState(() => createUndoSteps());
+  const undo = React.useCallback((step) => {
+    const done = undoSteps.undo(step);
+    if (done) showToast(done.said);
+  }, [undoSteps, showToast]);
+
+  // ── Up next, changed by hand (the new design) ──────────────────────────────
+  // `change` is one of upNextStore.js's pure functions. True if it changed anything.
+  const editUpNext = React.useCallback((change) => {
+    const before = upNextStore.get();
+    const after = change(before);
+    if (after.queue === before.queue && after.added === before.added) return false;
+    upNextStore.set(after);
+    undoSteps.add({ undo: () => upNextStore.set(undoUpNext(upNextStore.get(), before, after)), said: 'Up next is back as it was' });
+    return true;
+  }, [undoSteps]);
+  // Songs the user adds: they play before the list goes on, and the library's order is not touched.
+  // The song playing now is left out. Returns how many were added.
+  const addToUpNext = React.useCallback((filePaths, { first = false } = {}) => {
+    const paths = filePaths.filter(p => songByPathRef.current.has(p) && p !== currentTrackRef.current?.filePath);
+    if (paths.length) editUpNext(s => addSongs(s, paths, { first }));
+    return paths.length;
+  }, [editUpNext]);
+  // The same for songs that may be new to the library (Finder, the add dialog): those join it, at its end.
+  const addNewToUpNext = React.useCallback((tracks, first) => {
+    const have = new Set(libraryRef.current.map(t => t.filePath));
+    const fresh = tracks.filter(t => !have.has(t.filePath));
+    if (fresh.length) setLibrary(lib => [...lib, ...fresh]);
+    const paths = tracks.map(t => t.filePath).filter(p => p !== currentTrackRef.current?.filePath);
+    if (paths.length) editUpNext(s => addSongs(s, paths, { first }));
+    return paths.length;
+  }, [editUpNext]);
+  // { paths, from, to, before }: see moveSongs in upNextStore.js
+  const moveInUpNext = React.useCallback((move) => {
+    const current = currentTrackRef.current?.filePath ?? null;
+    const paths = move.paths.filter(p => songByPathRef.current.has(p) && (move.from || p !== current));
+    return paths.length > 0 && editUpNext(s => moveSongs(s, { ...move, to: current ? move.to : 'added', paths, current }));
+  }, [editUpNext]);
+  const removeFromUpNext = React.useCallback((which) => editUpNext(s => removeSongs(s, which)), [editUpNext]);
+  const clearUpNext = React.useCallback(() => editUpNext(clearSongs), [editUpNext]);
+  // Plays a song of Up next now. Of the list, it goes on from there; the songs added stay.
+  const jumpTo = React.useCallback(async (filePath, from) => {
+    if (missingPathsRef.current.has(filePath)) await checkMissingRef.current?.([filePath]);
+    const track = songByPathRef.current.get(filePath);
+    if (!track) return;
+    if (missingPathsRef.current.has(filePath)) { showToast(`"${track.title}" can't be found. Is its drive connected?`); return; }
+    if (from === 'added') forcedNextQueueRef.current = forcedNextQueueRef.current.filter(p => p !== filePath);
+    else playQueueRef.current = markPlayed(playQueueRef.current, filePath, visiblePathsRef.current);
+    playTrack(track);
+  }, [playTrack, showToast]);
+  // The new design is coming on (PlayerHost.jsx): the old one's live Library list stays as it is now.
+  const fixList = React.useCallback(() => { playQueueRef.current = fixedQueue(playQueueRef.current, visiblePathsRef.current); }, []);
 
   // Songs opened from Finder (a double-click, Open With, the "Sonus - Play" service): they play, in
   // order, and the library stays exactly as it is. The ones it doesn't have are `visitors`.
@@ -345,7 +423,9 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       setRestoreAttempted(true);
       return;
     }
-    window.electronAPI.loadLibraryState().then(({ tracks, currentTrackPath, currentTime: savedTime, failedOpenCount, session, libraryRecovered, libraryDamaged, libraryUnreadable, visitors: savedVisitors, opened }) => {
+    window.electronAPI.loadLibraryState().then(({ tracks, currentTrackPath, currentTime: savedTime, failedOpenCount, session, libraryRecovered, libraryDamaged, libraryUnreadable, kept, keptProblems, visitors: savedVisitors, opened }) => {
+      restoreKept(kept);
+      keptRef.current = kept;
       // main.js falls back to the saved session when every file handed to us on
       // launch was unreadable - say so rather than silently ignoring the open.
       if (failedOpenCount > 0) {
@@ -354,7 +434,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       const notice = libraryRecovered ? 'Your library file was damaged, so Sonus restored its latest backup.'
         : libraryDamaged ? 'Your library file was damaged and had no backup. Sonus kept the damaged file.'
         : libraryUnreadable ? "Sonus couldn't read your library, so it won't save changes until you reopen it." : null;
-      if (notice) showToast(notice, 10000);
+      const notices = [notice, keptNotice(keptProblems)].filter(Boolean).join(' ');
+      if (notices) showToast(notices, 10000);
       const isOpen = !!opened?.length || !!currentTrackRef.current; // something plays (or is about to) already
       if (tracks.length > 0 && libraryRef.current.length === 0) {
         setLibrary(tracks);
@@ -370,13 +451,14 @@ export function usePlayerCore({ look = 'classic' } = {}) {
         pendingResumeTimeRef.current = savedTime || 0;
         setCurrentTrack(restoredCurrent);
       }
-      if (session && (everySong.length > 0 || isOpen)) applySessionRef.current(session, everySong, { hasTrack: !!restoredCurrent, openedFiles: isOpen });
+      if (session && (everySong.length > 0 || isOpen)) applySessionRef.current(session, everySong, { hasTrack: !!restoredCurrent, openedFiles: isOpen, upNext: kept?.['up-next'] });
       if (opened?.length) playOpenedRef.current(opened);
     }).finally(() => {
       setRestoreAttempted(true);
       sessionReadyRef.current = true; // from now on the session may be saved (never before: it would overwrite the saved one with defaults)
+      keptSaver.start(keptRef.current);
     });
-  }, [showToast]);
+  }, [showToast, keptSaver]);
 
   // Debounced so rapid changes (bulk add, drag-reorder) don't spam disk writes. Gated on
   // restoreAttempted (and keyed on it) rather than just checking library.length, so once the
@@ -407,6 +489,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       startList(list, { kind: library.length === 0 ? 'library' : 'list', start: list[0] });
       return;
     }
+
+    if (lookRef.current === 'new') { addNewToUpNext(newTracks, action === 'play-next'); return; }
 
     if (action === 'play-next') {
       // Every selected track becomes "play next", whether or not it was
@@ -440,25 +524,18 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     showToastRef.current?.(fresh.length === 1 ? 'Added to your library' : `Added ${fresh.length.toLocaleString('en-US')} songs to your library`);
   }, []);
 
-  // Edit > Undo (⌘Z): puts back the songs removed last, where they were (undoRemove.js).
-  const removedRef = useRef([]);
-  const undoStep = React.useCallback((step) => {
-    if (!removedRef.current.includes(step)) return; // (undone already)
-    removedRef.current = removedRef.current.filter(s => s !== step);
-    setLibrary(lib => putBack(lib, step));
-    showToastRef.current?.(step.length === 1 ? `"${step[0].track.title}" is back in your library` : `${step.length.toLocaleString('en-US')} songs are back in your library`);
-  }, []);
-  const undoRemove = React.useCallback(() => { const step = removedRef.current.at(-1); if (step) undoStep(step); }, [undoStep]);
-
   const removeTracks = React.useCallback((tracksToRemovePaths) => {
     if (!tracksToRemovePaths || tracksToRemovePaths.length === 0) return;
 
     const removing = new Set(tracksToRemovePaths);
     const step = removalStep(libraryRef.current, removing);
     if (step.length > 0) {
-      removedRef.current = [...removedRef.current, step].slice(-UNDO_STEPS);
+      const back = undoSteps.add({
+        undo: () => setLibrary(lib => putBack(lib, step)),
+        said: step.length === 1 ? `"${step[0].track.title}" is back in your library` : `${songCount(step.length)} are back in your library`,
+      });
       const what = `Removed ${step.length === 1 ? `"${step[0].track.title}"` : `${step.length.toLocaleString('en-US')} songs`}`;
-      showToastRef.current?.(`${what}. Press ⌘Z to undo.`, undefined, { text: what, actions: [{ label: 'Undo', onPick: () => undoStep(step) }] });
+      showToastRef.current?.(`${what}. Press ⌘Z to undo.`, undefined, { text: what, actions: [{ label: 'Undo', onPick: () => undo(back) }] });
     }
     setLibrary(prevLib => prevLib.filter(t => !removing.has(t.filePath)));
     setVisitors(v => (v.some(t => removing.has(t.filePath)) ? v.filter(t => !removing.has(t.filePath)) : v));
@@ -466,13 +543,17 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     shellRef.current.onTracksRemoved?.(tracksToRemovePaths);
 
     if (currentTrack && removing.has(currentTrack.filePath)) {
-       // Advance within the *displayed* (sorted) order, matching what the user sees.
+       // The new design goes on with what is up next, as it shows.
+       // In the old one, advance within the *displayed* (sorted) order, matching what the user sees.
        const sorted = shellRef.current.sorted ?? library;
        const currentIndex = sorted.findIndex(t => t.filePath === currentTrack.filePath);
        const canPlay = (t) => !removing.has(t.filePath) && !missingPathsRef.current.has(t.filePath);
-       const next = sorted.slice(currentIndex + 1).find(canPlay) ?? sorted.findLast(canPlay);
+       const next = lookRef.current === 'new' ? takeNextRef.current({ wrap: true, except: removing })
+         : sorted.slice(currentIndex + 1).find(canPlay) ?? sorted.findLast(canPlay);
        if (next) {
-         playTrack(next, isPlaying);
+         // (the list's place was the song that is gone; takeNext knows better, above)
+         if (lookRef.current !== 'new' && removing.has(playQueueRef.current?.at)) playQueueRef.current = markPlayed(playQueueRef.current, next.filePath, visiblePathsRef.current);
+         playTrack(next, isPlaying || lookRef.current === 'new'); // (a song that is gone is nothing to go back to)
        } else {
          setCurrentTrack(null);
          setIsPlaying(false);
@@ -482,7 +563,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
          }
        }
     }
-  }, [currentTrack, library, playTrack, isPlaying, undoStep]);
+  }, [currentTrack, library, playTrack, isPlaying, undo, undoSteps]);
 
   // Finder Services ("Add to Queue in Sonus" / "Play Next in Sonus"). Unlike a
   // double-click, these add the songs to the library and never change what's
@@ -490,6 +571,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   // many tracks were actually queued.
   const queueTracksFromService = React.useCallback((action, newTracks) => {
     const lib = libraryRef.current;
+    if (lookRef.current === 'new') return addNewToUpNext(newTracks, action === 'play-next');
 
     if (action === 'play-next') {
       // Every selected track becomes "play next", whether or not it was
@@ -525,13 +607,17 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     setLibrary([...lib, ...uniqueNew]);
     playQueueRef.current = withAdded(playQueueRef.current, uniqueNew.map(t => t.filePath), currentTrackRef.current?.filePath);
     return uniqueNew.length;
-  }, []);
+  }, [addNewToUpNext]);
 
   React.useEffect(() => {
     if (!window.electronAPI) return;
     const unsub = window.electronAPI.onServiceAction?.(({ action, tracks }) => {
       if (!tracks || tracks.length === 0) return;
       const added = queueTracksFromService(action, tracks);
+      if (lookRef.current === 'new') {
+        showToast(added === 0 ? 'That song is playing now' : action === 'play-next' ? `${songCount(added)} playing next` : `Added ${songCount(added)} to Up next`);
+        return;
+      }
       if (added === 0) {
         showToast('Already in queue');
         return;
@@ -550,17 +636,63 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     setLibrary(lib => lib.map(t => byPath.get(t.filePath) ?? t));
     setVisitors(v => (v.some(t => byPath.has(t.filePath)) ? v.map(t => byPath.get(t.filePath) ?? t) : v));
     setCurrentTrack(ct => ct && byPath.has(ct.filePath) ? byPath.get(ct.filePath) : ct);
+    refreshSets(updated);
   }, []);
 
-  // Hearts (kept in favourites.json by main, per file).
+  // Songs only playing that are wanted for good (a heart, a Set): they join the library first.
+  const keepVisitors = React.useCallback((paths) => {
+    if (lookRef.current === 'new') addToLibrary(paths);
+  }, [addToLibrary]);
+
+  // Hearts (favourites.js). Old design: ⌘Z there is for removed songs only, as it always was.
   const setFavourite = React.useCallback((paths, on) => {
-    const marking = new Set(paths);
-    const mark = (t) => (marking.has(t.filePath) && !!t.favourite !== on ? { ...t, favourite: on } : t);
-    window.electronAPI?.setFavourite?.(paths, on);
-    setLibrary(lib => lib.map(mark));
-    setVisitors(v => v.map(mark));
-    setCurrentTrack(ct => (ct ? mark(ct) : ct));
-  }, []);
+    const before = favouritesStore.get();
+    const now = Date.now();
+    const changing = paths.filter(p => before.has(p) !== on);
+    if (!changing.length) return;
+    if (on) keepVisitors(changing);
+    favouritesStore.set(withHearts(before, changing.map(p => [p, on ? now : null])));
+    if (lookRef.current !== 'new') return;
+    undoSteps.add({
+      undo: () => favouritesStore.set(withHearts(favouritesStore.get(), changing.map(p => [p, before.get(p) ?? null]))),
+      said: changing.length === 1 ? (on ? 'No longer in Favourites' : 'Back in Favourites') : `${songCount(changing.length)} ${on ? 'no longer' : 'back'} in Favourites`,
+    });
+  }, [keepVisitors, undoSteps]);
+
+  // ── Sets (setsStore.js). Each change can be undone ─────────────────────────
+  const editSet = React.useCallback((id, change, said) => {
+    const before = setsStore.get().sets;
+    const sets = change(before, Date.now());
+    if (sets.length === before.length && sets.every((s, i) => s === before[i])) return false;
+    setsStore.set({ ...setsStore.get(), sets });
+    undoSteps.add({ undo: () => setsStore.set({ ...setsStore.get(), sets: putSetBack(setsStore.get().sets, id, before) }), said });
+    return true;
+  }, [undoSteps]);
+  const songsAt = (paths) => paths.map(p => songByPathRef.current.get(p)).filter(Boolean);
+  const nameOf = (id) => setsStore.get().sets.find(s => s.id === id)?.name || 'The Set';
+  const keepVisitorsRef = useRef(keepVisitors);
+  keepVisitorsRef.current = keepVisitors;
+  const [sets] = useState(() => ({ // (made once: everything in it reads what is true by then)
+    /** Returns its id. */
+    make: (name, paths = []) => {
+      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      keepVisitorsRef.current(paths);
+      editSet(id, (all, now) => newSet(all, { id, name, tracks: songsAt(paths), now }), `"${name}" is gone again`);
+      return id;
+    },
+    /** Returns how many were not in it already. */
+    add: (id, paths) => {
+      const size = () => setsStore.get().sets.find(s => s.id === id)?.songs.length ?? 0;
+      const was = size();
+      keepVisitorsRef.current(paths);
+      editSet(id, (all, now) => addToSet(all, id, songsAt(paths), now), `"${nameOf(id)}" is back as it was`);
+      return size() - was;
+    },
+    remove: (id, paths) => editSet(id, (all, now) => removeFromSet(all, id, paths, now), `"${nameOf(id)}" is back as it was`),
+    move: (id, paths, before) => editSet(id, (all, now) => moveInSet(all, id, paths, before, now), `"${nameOf(id)}" is back as it was`),
+    rename: (id, name) => editSet(id, (all, now) => renameSet(all, id, name, now), `It is called "${nameOf(id)}" again`),
+    delete: (id) => editSet(id, (all) => deleteSet(all, id), `"${nameOf(id)}" is back`),
+  }));
 
   // Looks for the files of these songs (all of them by default) and marks who is missing and who
   // is back. Nothing is ever removed for being missing: an unplugged drive is not a deleted song.
@@ -641,6 +773,12 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   // actually drives playback priority and already works correctly under shuffle.
   const playTracksNext = React.useCallback((filePaths) => {
     if (!filePaths || filePaths.length === 0) return;
+    if (lookRef.current === 'new') {
+      // Nothing playing: they start at once. The library's own order is never touched.
+      if (currentTrackRef.current) addToUpNext(filePaths, { first: true });
+      else startList(filePaths.map(p => songByPathRef.current.get(p)).filter(Boolean));
+      return;
+    }
 
     // Sort into the library's existing order (not click/selection order) so multi-select
     // lands in a predictable, top-to-bottom sequence rather than whatever order rows were
@@ -656,6 +794,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     if (!currentTrack) {
       // Nothing playing - the first one starts immediately; any rest queue up right after it.
       const [first, ...rest] = tracksToQueue;
+      playQueueRef.current = markPlayed(playQueueRef.current, first.filePath, visiblePathsRef.current);
       playTrack(first, false);
       if (rest.length > 0) {
         setLibrary(lib => {
@@ -674,7 +813,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       return [...withoutQueued.slice(0, insertAt), ...tracksToQueue, ...withoutQueued.slice(insertAt)];
     });
     forcedNextQueueRef.current = [...tracksToQueue.map(t => t.filePath), ...forcedNextQueueRef.current];
-  }, [library, currentTrack, playTrack]);
+  }, [library, currentTrack, playTrack, addToUpNext, startList]);
 
   // Space = global play/pause. Skips text fields (typing) and buttons (space
   // already "clicks" a focused button natively — double-toggling would undo it).
@@ -717,6 +856,31 @@ export function usePlayerCore({ look = 'classic' } = {}) {
   // Scrolls the shell's list to a song, if that list is on screen.
   const reveal = (filePath, force) => shellRef.current.revealTrack?.(filePath, force);
 
+  // The song that plays next, taken from Up next (the only place that decides it), or null at the end.
+  const takeNext = React.useCallback(({ wrap, except = null }) => {
+    const byPath = songByPathRef.current;
+    const playable = (p) => byPath.has(p) && !missingPathsRef.current.has(p) && !except?.has(p);
+
+    // Songs the user added take priority over both shuffle and sequential order - they're an
+    // explicit request. Any that were removed from the library before their turn, or whose file is
+    // missing, are skipped.
+    const added = forcedNextQueueRef.current;
+    const i = added.findIndex(playable);
+    forcedNextQueueRef.current = i < 0 ? (added.length ? [] : added) : added.slice(i + 1);
+    if (i >= 0) return byPath.get(added[i]);
+
+    // Then the list that is playing (playQueue.js), in its order. A song that ends the list with
+    // Repeat off stops; Repeat All, or Next pressed by hand, goes round to its first song. No list
+    // yet (a restored session from before lists, or a song started some other way): the Library.
+    const live = visiblePathsRef.current;
+    const current = currentTrackRef.current?.filePath ?? null;
+    const q = playQueueRef.current ?? startQueue({ kind: lookRef.current === 'new' ? 'list' : 'library', paths: live, start: current, shuffle: isShuffleRef.current });
+    const nextPath = neighbour(q, live, q.at ?? current, 1, { wrap, playable });
+    playQueueRef.current = nextPath ? markPlayed(q, nextPath, live) : q;
+    return nextPath ? byPath.get(nextPath) : null;
+  }, []);
+  takeNextRef.current = takeNext;
+
   const playNext = React.useCallback((isAutoPlay = false) => {
     if (songByPathRef.current.size === 0 || !currentTrack) return;
     
@@ -729,31 +893,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       return;
     }
 
-    // Queued "Play Next" tracks take priority over both shuffle and sequential order -
-    // they're an explicit request to play a specific track next. Skip over any that were
-    // removed from the library before their turn, or whose file is missing.
-    while (forcedNextQueueRef.current.length > 0) {
-      const forcedPath = forcedNextQueueRef.current.shift();
-      const forced = songByPathRef.current.get(forcedPath);
-      if (forced && !missingPathsRef.current.has(forcedPath)) {
-        fromPlayNextRef.current = true;
-        playTrack(forced, false);
-        reveal(forcedPath, !isAutoPlay);
-        return;
-      }
-    }
-
-    // Then the list that is playing (playQueue.js), in its order. A song that ends the list with
-    // Repeat off stops; Repeat All, or Next pressed by hand, goes round to its first song. No list
-    // yet (a restored session from before lists, or a song started some other way): the Library.
-    const live = visiblePathsRef.current;
-    const byPath = songByPathRef.current;
-    let q = playQueueRef.current;
-    if (!q) q = startQueue({ kind: 'library', paths: live, start: currentTrack.filePath, shuffle: isShuffleRef.current });
-    const from = fromPlayNextRef.current && q.at ? q.at : currentTrack.filePath;
-    const nextPath = neighbour(q, live, from, 1, { wrap: repeatMode === 'all' || !isAutoPlay, playable: (p) => byPath.has(p) && !missingPathsRef.current.has(p) });
-    if (!nextPath) {
-      playQueueRef.current = q;
+    const next = takeNext({ wrap: repeatMode === 'all' || !isAutoPlay });
+    if (!next) {
       setIsPlaying(false);
       if (audioRef.current) {
         audioRef.current.currentTime = 0;
@@ -761,11 +902,9 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       }
       return;
     }
-    playQueueRef.current = markPlayed(q, nextPath, live);
-    fromPlayNextRef.current = false;
-    playTrack(byPath.get(nextPath), false);
-    reveal(nextPath, !isAutoPlay);
-  }, [currentTrack, repeatMode, playTrack]);
+    playTrack(next, false);
+    reveal(next.filePath, !isAutoPlay);
+  }, [currentTrack, repeatMode, playTrack, takeNext]);
   const playNextRef = useRef(playNext);
   playNextRef.current = playNext;
 
@@ -777,7 +916,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     const live = visiblePathsRef.current;
     const byPath = songByPathRef.current;
     const q = playQueueRef.current;
-    if (q && !fromPlayNextRef.current && queueSequence(q, live).includes(currentTrack.filePath)) {
+    if (q && (q.at ?? currentTrack.filePath) === currentTrack.filePath && queueSequence(q, live).includes(currentTrack.filePath)) {
       const prevPath = neighbour(q, live, currentTrack.filePath, -1, { wrap: repeatMode === 'all', playable: (p) => byPath.has(p) && !missingPathsRef.current.has(p) });
       if (prevPath) {
         playQueueRef.current = markPlayed(q, prevPath, live);
@@ -835,8 +974,13 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       const list = visible?.length ? visible : sorted ?? library;
       if (list.length === 0) return;
       const selected = shellRef.current.selectedPaths?.() ?? [];
+      // (songs already waiting in Up next come first, unless one is highlighted)
+      if (lookRef.current === 'new' && selected.length !== 1 && forcedNextQueueRef.current.length) {
+        const waiting = takeNext({ wrap: true });
+        if (waiting) { playTrack(waiting); return; }
+      }
       const startTrack = selected.length === 1 ? list.find(t => t.filePath === selected[0]) ?? null : null;
-      const first = startList(list, { kind: 'library', start: startTrack });
+      const first = startList(list, { kind: 'library', start: startTrack, source: shellRef.current.source });
       if (first) reveal(first.filePath, true);
       return;
     }
@@ -848,7 +992,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       if (audioRef.current.error) retryCurrentRef.current();
       else audioRef.current.play();
     }
-  }, [currentTrack, library, startList, isPlaying]);
+  }, [currentTrack, library, startList, isPlaying, playTrack, takeNext]);
   togglePlayRef.current = togglePlay;
 
   const toggleRepeat = () => {
@@ -927,6 +1071,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       const withSaved = (list) => list.map(t => t.filePath === filePath ? { ...t, ...savedFields, thumb } : t);
       setLibrary(withSaved);
       setVisitors(withSaved);
+      const edited = songByPathRef.current.get(filePath);
+      if (edited) refreshSets([{ ...edited, ...savedFields }]);
       setCurrentTrack(ct => (ct && ct.filePath === filePath) ? { ...ct, ...savedFields, thumb } : ct);
 
       // The <audio> reload below deliberately lives OUT here, not inside the
@@ -974,8 +1120,11 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       isShuffle: st.isShuffle,
       repeatMode: st.repeatMode,
       queueSource: st.queueSource ? { label: st.queueSource.label, item: pickItem(st.queueSource.item) } : null,
-      playNext: [...forcedNextQueueRef.current],
-      playing: queueToSaved(playQueueRef.current),
+      // (the lists themselves are in up-next.json, whole. The two old fields would come back with the
+      // kept session above)
+      place: playQueueRef.current?.at ?? null,
+      playNext: undefined,
+      playing: undefined,
       history: st.playbackHistory.map(h => h.filePath),
       visitors: st.visitors.map(t => t.filePath),
       ...shellRef.current.buildSession?.(), // the page, its scroll, what was open beside the song
@@ -996,6 +1145,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     const onUnload = () => {
       if (!sessionReadyRef.current) return;
       window.electronAPI?.saveSessionSync?.(buildSession());
+      keptSaver.saveNow();
       // The library list's own save waits for half a second of quiet: one change just before the
       // window closes would otherwise be lost.
       const st = sessionLiveRef.current;
@@ -1003,18 +1153,24 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     };
     window.addEventListener('beforeunload', onUnload);
     return () => { clearInterval(timer); window.removeEventListener('beforeunload', onUnload); };
-  }, [buildSession]);
+  }, [buildSession, keptSaver]);
   // Puts a saved session back (called once, right after the library is restored). A launch
   // that opened files from Finder plays those, so only the controls come back then.
-  applySessionRef.current = (ss, tracks, { hasTrack, openedFiles }) => {
+  applySessionRef.current = (ss, tracks, { hasTrack, openedFiles, upNext }) => {
     setIsShuffle(!!ss.isShuffle);
     isShuffleRef.current = !!ss.isShuffle; // (opened songs start playing before the next render)
     setRepeatMode(ss.repeatMode || 'off');
     keptSessionRef.current = ss;
-    if (openedFiles) return;
     const byPath = new Map(tracks.map(t => [t.filePath, t]));
-    forcedNextQueueRef.current = (ss.playNext || []).filter(p => byPath.has(p));
-    playQueueRef.current = hasTrack ? queueFromSaved(ss.playing, { livePaths: tracks.map(t => t.filePath), exists: (p) => byPath.has(p) }) : null;
+    // (a session saved before up-next.json had the lists itself)
+    const added = (upNext ? upNext.added : ss.playNext || []).filter(p => byPath.has(p));
+    if (openedFiles) {
+      if (lookRef.current === 'new') forcedNextQueueRef.current = added; // (another list starting leaves them be)
+      return;
+    }
+    const livePaths = tracks.map(t => t.filePath);
+    const q = hasTrack ? queueFromSaved(upNext ? upNext.queue : ss.playing, { places: [ss.place, ss.currentTrackPath], livePaths, exists: (p) => byPath.has(p) }) : null;
+    upNextStore.set({ added, queue: lookRef.current === 'new' ? fixedQueue(q, livePaths) : q });
     setPlaybackHistory((ss.history || []).map(p => byPath.get(p)).filter(Boolean));
     setQueueSource(hasTrack ? ss.queueSource || null : null);
     shellRef.current.applySession?.(ss, tracks, { hasTrack });
@@ -1031,7 +1187,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     'toggle-shuffle': () => toggleShuffle(),
     'cycle-repeat': toggleRepeat,
     // ⌘Z belongs to the text being typed first.
-    'undo': () => (document.activeElement?.matches?.('input, textarea') ? document.execCommand('undo') : undoRemove()),
+    'undo': () => (document.activeElement?.matches?.('input, textarea') ? document.execCommand('undo') : undo()),
   };
   React.useEffect(() => {
     const unsub = window.electronAPI?.onMenuCommand?.((command) => (menuCommandsRef.current[command] ?? shellRef.current.menu?.[command])?.());
@@ -1073,7 +1229,7 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     },
     // (from the new design's small player only)
     volume: (v) => { if (Number.isFinite(v)) setVolume(Math.min(1, Math.max(0, v))); },
-    favourite: () => { const t = currentTrackRef.current; if (t) setFavourite([t.filePath], !t.favourite); },
+    favourite: () => { const t = currentTrackRef.current; if (t) setFavourite([t.filePath], !isFavourite(t.filePath)); },
     'edit-tags': () => { if (currentTrackRef.current) window.electronAPI?.openTagEditor?.(currentTrackRef.current); },
   };
   React.useEffect(() => window.electronAPI?.onStripCommand?.(({ cmd, value }) => stripCommandsRef.current[cmd]?.(value)), []);
@@ -1125,8 +1281,8 @@ export function usePlayerCore({ look = 'classic' } = {}) {
     shellRef, visiblePathsRef, playQueueRef, forcedNextQueueRef, libraryRef, currentTrackRef,
     library, setLibrary, presentLibrary, currentTrack, setCurrentTrack, isPlaying, duration, artworkRgb, toast, isStripMode: isStripMode || isSmall, // (another window is the player: nothing to draw here)
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, queueSource,
-    playTrack, playTrackFresh, startList, playTracksNext, playNext, playPrev, togglePlay,
+    playTrack, playTrackFresh, startList, playTracksNext, addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, fixList, playbackHistory, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo, volume, setVolume, toggleMute,
-    visitors, addToLibrary, addTracks, removeTracks, setFavourite, buildSession, keptSessionRef,
+    visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, keptSessionRef,
   };
 }

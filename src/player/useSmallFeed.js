@@ -3,6 +3,7 @@
 // time as <audio> reports it, and the beat on a slow timer of its own.
 import { useEffect, useState } from 'react';
 import { playbackClock } from '../playbackClock.js';
+import { useFavourite } from './favourites.js';
 import { createLevels } from '../next/levels.js';
 
 const BEAT_MS = 1000 / 15;
@@ -16,14 +17,15 @@ export function useSmallFeed({ audioRef, currentTrack, isPlaying, duration, volu
     return off;
   }, []);
 
+  const favourite = useFavourite(currentTrack?.filePath);
   useEffect(() => {
     if (!isSmall) return;
     const t = currentTrack;
     api().tellSmall('song', {
-      track: t ? { filePath: t.filePath, title: t.title, artist: t.artist, album: t.album, thumb: t.thumb, lyrics: t.lyrics, favourite: !!t.favourite } : null,
+      track: t ? { filePath: t.filePath, title: t.title, artist: t.artist, album: t.album, thumb: t.thumb, lyrics: t.lyrics, favourite } : null,
       isPlaying, duration, volume, isShuffle, repeatMode,
     });
-  }, [isSmall, currentTrack, isPlaying, duration, volume, isShuffle, repeatMode]);
+  }, [isSmall, currentTrack, favourite, isPlaying, duration, volume, isShuffle, repeatMode]);
 
   useEffect(() => {
     if (!isSmall) return undefined;

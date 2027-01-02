@@ -13,8 +13,8 @@ const VIEWS = new Set(['home', 'library', 'now_playing']);
 const SMALL = new Set(['card', 'square', 'compact']);
 const REPEAT = new Set(['off', 'all', 'one']);
 export const SESSION_LIST_MAX = 500; // queue / history / a mix's songs: far more than anyone keeps
-// The list that is playing (src/playQueue.js, QUEUE_SAVE_MAX there): a details page or a decade
-// can hold thousands of songs, and a Library shuffle keeps its next this-many.
+// The list that is playing in a session saved before up-next.json had it (keptFiles.mjs), and
+// the songs playing that are not in the library.
 export const SESSION_PLAYING_MAX = 5000;
 
 const isStr = (v) => typeof v === 'string' && v.length > 0;
@@ -60,7 +60,8 @@ export function sanitizeSession(raw) {
     isChillMode: s.isChillMode === true,
     isLyricsOpen: s.isLyricsOpen === true,
     npBeside: s.npBeside === true,
-    playNext: paths(s.playNext),
+    place: isStr(s.place) ? s.place : null, // where the list that plays is (the list: up-next.json)
+    playNext: paths(s.playNext), // (this and `playing`: only in a session saved before up-next.json)
     playing,
     history: paths(s.history),
     visitors: plPaths(s.visitors) ?? [], // songs playing that are not in the library (opened from Finder)
