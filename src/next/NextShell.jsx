@@ -13,7 +13,6 @@ import { useTrackSelection } from '../useTrackSelection.js';
 import { searchWords, trackMatchesWords } from '../librarySearch.js';
 import { coverCache, coverKey } from '../coverCache.js';
 import { neighbour } from '../playQueue.js';
-import AddTracksDialog from '../AddTracksDialog.jsx';
 import { useStage } from './useStage.js';
 import { layoutKind } from './stageLayout.js';
 import { useSaved, useScrolls } from './useSaved.js';
@@ -38,6 +37,8 @@ import SetTitle from './SetTitle.jsx';
 import { gather } from './gather.js';
 import Picker from './ui/Picker.jsx';
 import Chill from './Chill.jsx';
+import AddCard from './AddCard.jsx';
+import FirstRun from './FirstRun.jsx';
 import SongDrag from './SongDrag.jsx';
 import Menu from './ui/Menu.jsx';
 import { IconButton } from './ui/Button.jsx';
@@ -75,7 +76,7 @@ export default function NextShell() {
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, volume, setVolume, toggleMute,
     startList, playTracksNext, playNext, playPrev, togglePlay,
     handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
-    artworkRgb, visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, switchLook,
+    artworkRgb, visitors, addToLibrary, adding, closeAdding, undoAdding, restoreAttempted, libraryTrouble, removeTracks, setFavourite, sets, buildSession, switchLook,
     addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, playbackHistory, queueSource, showToast,
   } = usePlayer();
   const size = useWindowSize();
@@ -186,10 +187,25 @@ export default function NextShell() {
   // (moving songs by hand makes sense only in My order, with every song there)
   const canMove = sort.field === 'manual' && !words;
 
+  // ── Adding music: the button, File > Add Music, or dropped on the window ───
+  // (no question first: it goes in, and the card says what came of it)
+  const askForFiles = () => window.electronAPI?.chooseMusic?.();
+  const onDrop = (e) => {
+    e.preventDefault();
+    const paths = [...(e.dataTransfer.files || [])].map((f) => window.electronAPI?.getPathForFile(f)).filter(Boolean);
+    if (paths.length) window.electronAPI.addMusic(paths);
+  };
+  // The first launch: the covers come up on a bare wall while the songs are counted over it. Playing one
+  // of them, or going anywhere else, ends that; the card goes on counting.
+  const firstRun = !!adding?.first && !(adding.finished && !adding.added);
+  useEffect(() => { if (firstRun) setWanted('wall'); }, [firstRun, setWanted]);
+  const counting = firstRun && (page === 'wall' || (!library.length && !currentTrack));
+  const welcome = restoreAttempted && !library.length && !currentTrack;
+
   // ── The wall: one cover for each album ─────────────────────────────────────
   const [wallSort, setWallSort] = useSaved('wallSort', readWallSort);
   const onWall = page === 'wall';
-  const wallAlbums = useMemo(() => (onWall ? sortAlbums(albumsOf(library), wallSort) : []), [onWall, library, wallSort]);
+  const wallAlbums = useMemo(() => (!onWall ? [] : counting ? albumsOf(library) : sortAlbums(albumsOf(library), wallSort)), [onWall, library, wallSort, counting]);
   const albums = useMemo(() => (words ? wallAlbums.filter((a) => albumMatches(a, words)) : wallAlbums), [wallAlbums, words]);
   const wallRef = useRef(null);
   // ── Albums as a grid, and the names of artists and genres ──────────────────
@@ -199,20 +215,6 @@ export default function NextShell() {
   const gridAlbums = useMemo(() => (words ? gridAll.filter((a) => albumMatches(a, words)) : gridAll), [gridAll, words]);
   const names = useMemo(() => (page === 'artists' ? artistsOf(library) : page === 'genres' ? genresOf(library) : []), [page, library]);
   const shownNames = useMemo(() => (words ? names.filter((n) => words.every((w) => n.id.includes(w))) : names), [names, words]);
-
-  // ── Adding music: the button, File > Add Music, or dropped on the window ───
-  const [pending, setPending] = useState(null);
-  const takeIn = (tracks) => {
-    if (!tracks?.length) return;
-    if (libraryRef.current.length > 0) setPending(tracks);
-    else addTracks('play', tracks);
-  };
-  const askForFiles = async () => takeIn(await window.electronAPI?.readFiles?.());
-  const onDrop = async (e) => {
-    e.preventDefault();
-    const paths = [...(e.dataTransfer.files || [])].map((f) => window.electronAPI?.getPathForFile(f)).filter(Boolean);
-    if (paths.length) takeIn(await window.electronAPI.parseFiles(paths));
-  };
 
   // ── The picture ────────────────────────────────────────────────────────────
   const canvasRef = useRef(null);
@@ -326,7 +328,6 @@ export default function NextShell() {
       else if (listed) selection.selectAll();
     },
     down: (e) => {
-      if (pending) { if (e.key === 'Escape') setPending(null); return; }
       if (menu || picking) return;
       if (e.key === 'Escape') {
         if (page === 'now') return;
@@ -357,7 +358,7 @@ export default function NextShell() {
   };
 
   // Test hooks, like App.jsx's: only when the page is loaded with ?test=1.
-  const test = useLatest({ show, act: (name, ...args) => ({ addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, playNext: playTracksNext, heart: setFavourite, makeSet: sets.make, addToSet: sets.add, moveInSet: sets.move, removeFromSet: sets.remove, renameSet: sets.rename, removeFromLibrary: removeTracks, deleteSet: sets.delete })[name](...args) });
+  const test = useLatest({ show, act: (name, ...args) => ({ remove: removeTracks, addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo, playNext: playTracksNext, heart: setFavourite, makeSet: sets.make, addToSet: sets.add, moveInSet: sets.move, removeFromSet: sets.remove, renameSet: sets.rename, deleteSet: sets.delete })[name](...args) });
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('test')) return undefined;
     window.__sonusTest = {
@@ -366,7 +367,6 @@ export default function NextShell() {
       setView: (v) => { test.show(v === 'library' ? 'songs' : isPage(v) ? v : 'now'); setBeside(v === 'now_playing' ? 'lyrics' : null); }, // (speed measurements)
       getView: () => pageRef.current, setQuery,
       patchCurrentTrack: (patch) => setCurrentTrack((t) => (t ? { ...t, ...patch } : t)),
-      openAddDialog: setPending,
       getSession: () => buildSession(),
       getFavourites: () => [...favouritesStore.get()], getSets: () => setsStore.get().sets,
       // (what Up next's and the Sets' own screens will call)
@@ -377,11 +377,20 @@ export default function NextShell() {
   }, [buildSession, forcedNextQueueRef, libraryRef, playQueueRef, setCurrentTrack, setLibrary, switchLook, setBeside, test]);
   if (window.__sonusRenders) window.__sonusRenders.app++;
 
+  const onAdd = useLatest({
+    stop: () => window.electronAPI?.stopAdding?.(), close: closeAdding, undo: undoAdding,
+    play: () => {
+      const byPath = new Map(library.map((t) => [t.filePath, t]));
+      startList(adding.paths.map((p) => byPath.get(p)).filter(Boolean), { start: null, source: { label: PAGES.songs, item: { type: 'page', key: 'songs' } } });
+      closeAdding();
+    },
+    playNext: () => { queueUp(adding.paths, true); closeAdding(); },
+  });
   const on = useLatest({
     shuffle: toggleShuffle, previous: playPrev, play: togglePlay, next: () => playNext(false), repeat: toggleRepeat,
     seek: handleSeekChange, seekDown: handleSeekMouseDown, seekUp: handleSeekMouseUp, seekTo, volume: setVolume, mute: toggleMute,
     small: () => window.electronAPI?.openSmallPlayer?.(),
-    grow: () => go('now'), library: () => go(lastLibraryRef.current), add: askForFiles,
+    grow: () => go('now'), library: () => go(lastLibraryRef.current),
     lyrics: () => setBeside(panel === 'lyrics' ? null : 'lyrics'),
     upNext: () => {
       if (page === 'now') setBeside(panel === 'next' ? null : 'next');
@@ -423,7 +432,7 @@ export default function NextShell() {
   const library1 = { query, onQuery: setQuery, searchRef, onPlaces: wide ? null : (spot) => setMenu({ at: spot, items: [...placeItems(places, here, go, askForFiles),
     // (no room for the switch there)
     ...(page === 'albums' && width < 620 ? ['-', { label: 'Single songs', checked: gridKind === 'singles', onPick: () => setGridKind(gridKind === 'singles' ? 'albums' : 'singles') }] : [])] }) };
-  const room = { size, left: wide ? 238 : 0, right: nextBeside ? 300 : 0, stageRef, setLight, fly, current: path };
+  const room = { size, left: wide && !counting ? 238 : 0, right: nextBeside ? 300 : 0, stageRef, setLight, fly, current: path };
   const top = startRef.current ?? (one ? spotsRef.current.get(where) : scrolls[page]) ?? 0;
   const onScroll = (y) => { topRef.current = y; if (query) return; if (one) spotsRef.current.set(where, y); else saveScroll(page, y); };
   const grid = { width, scrollTop: top, onScroll, last: openedRef.current.get(where), setLight, current: path };
@@ -436,12 +445,12 @@ export default function NextShell() {
       {!drawn && currentTrack?.thumb && <img className="nx-plain" src={currentTrack.thumb} alt="" />}
 
       <SongDrag chosen={() => selection.selectedPathsRef.current}>
-        {page === 'now' ? <div inert={chilling} className={chilling && chillUp ? 'nx-under' : undefined}>
+        {page === 'now' ? (library.length > 0 || currentTrack) && <div inert={chilling} className={chilling && chillUp ? 'nx-under' : undefined}>
           <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode && !chilling} canChill={wide} inLibrary={!visitors.some((v) => v.filePath === path)} welcome={!library.length} textRef={textRef}>{panel === 'next' && upNext}</NowPlaying>
         </div> : <>
-          {wide && <Sidebar groups={places} here={here} onGo={go} onAdd={askForFiles} />}
+          {wide && !counting && <Sidebar groups={places} here={here} onGo={go} onAdd={askForFiles} />}
           {onWall ? (
-            <WallPage {...library1} apiRef={wallRef} albums={albums} sort={wallSort} onSortMenu={(spot) => openAlbumSort(spot, wallSort, setWallSort)} {...room}
+            <WallPage {...library1} bare={counting} apiRef={wallRef} albums={albums} sort={wallSort} onSortMenu={(spot) => openAlbumSort(spot, wallSort, setWallSort)} {...room}
               at={startRef.current ?? (scrolls.wall || 0) / 100} onScroll={(x) => { topRef.current = x; saveScroll('wall', x * 100); }} on={onAlbum} />
           ) : one ? (
             <SongPage key={where} {...library1} title={one.title ?? one.name} album={page === 'album' ? one : null} covers={page === 'album' ? undefined : one.albums} stack={kept?.stack}
@@ -458,22 +467,20 @@ export default function NextShell() {
               empty={page === 'artists' ? 'No song here names its artist' : 'No song here names its genre'} />
           ) : <SongsPage key={page} {...library1} title={PAGES[page]} all={all} songs={songs} sort={sort} onSort={setSort} onSortMenu={openSortMenu} width={width} selection={selection} on={onList} empty="" listProps={listProps} />}
           {wide && <div className="nx-grip" aria-hidden="true" />}
-          <PlayerBar {...shared}><UpNextButton on={nextBeside} onClick={on.upNext} onDrop={onList.queue} /><IconButton name="small" label="Small player" disabled={!currentTrack} onClick={on.small} /></PlayerBar>
+          {!counting && <PlayerBar {...shared}><UpNextButton on={nextBeside} onClick={on.upNext} onDrop={onList.queue} /><IconButton name="small" label="Small player" disabled={!currentTrack} onClick={on.small} /></PlayerBar>}
           {nextBeside && upNext}
         </>}
       </SongDrag>
 
-      {chilling && <Chill {...shared} artworkRgb={artworkRgb} isPlaying={isPlaying} hold={!!menu || !!pending || !!picking} onUp={setChillUp} onLeave={() => setChill(false)} />}
+      {chilling && <Chill {...shared} artworkRgb={artworkRgb} isPlaying={isPlaying} hold={!!menu || !!picking} onUp={setChillUp} onLeave={() => setChill(false)} />}
       {menu && <Menu at={menu.at} items={menu.items} onClose={() => setMenu(null)} />}
       {picking && (
         <Picker at={picking.at} title={`Add ${picking.paths.length === 1 ? 'this song' : count(picking.paths.length)} to`} label="Set" placeholder="Type a name" createEmpty="New Set" createMark={<NewMark />}
           items={[...sets1].sort((a, b) => b.changedAt - a.changedAt).map((s) => { const shown = mySets.find((m) => m.id === s.id); return { id: s.id, label: s.name, mark: <Stack covers={shown.stack} />, note: count(shown.songs.length) }; })}
           onPick={(s) => addToSet(s.id, picking.paths)} onCreate={(text) => makeSet(text, picking.paths)} onClose={() => setPicking(null)} />
       )}
-      {pending && (
-        <AddTracksDialog tracks={pending} compact={kind === 'short'} hasCurrentTrack={!!currentTrack}
-          onResolve={(action) => { const tracks = pending; setPending(null); if (action !== 'cancel') addTracks(action, tracks); }} />
-      )}
+      {(welcome || counting) && <FirstRun adding={adding} busy={firstRun} trouble={firstRun ? null : libraryTrouble} onChoose={askForFiles} onStop={onAdd.stop} />}
+      {adding && !counting && <AddCard adding={adding} on={onAdd} />}
       {toast && <Toast key={toast.id} text={toast.text ?? toast.msg} actions={toast.actions} />}
     </div>
   );

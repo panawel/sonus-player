@@ -97,7 +97,7 @@ export async function smokeSets({ mainWindow, parseFilePaths, fixture, check, wa
   await waitFor(st, (v) => v.rows === '324');
 
   // a song that leaves the library is not shown, and is there again when it returns
-  await act('removeFromLibrary', at(2));
+  await act('remove', at(2));
   s = await waitFor(st, (v) => v.rows === '34');
   await act('moveInSet', `window.__sonusTest.getSets()[0].id`, at(4), at(3).slice(1, -1));
   const moved = await waitFor(st, (v) => v.rows === '43');
