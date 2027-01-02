@@ -49,7 +49,12 @@ async function memoryMb() {
 export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, enterStripMode, getStripWindow, smallPlayer }) {
   const result = { mode, app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, arch: process.arch,
     platform: process.platform, os: process.getSystemVersion(), cpu: os.cpus()[0]?.model, displayHz: screen.getPrimaryDisplay().displayFrequency };
-  const js = (code) => mainWindow.webContents.executeJavaScript(code, true);
+  // (a page nobody can see is given no frames, so what waits for one would wait for ever: stop and say why)
+  const js = (code) => {
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('The test stopped: Sonus\'s window was covered, or the Mac was in use or asleep. Run it again with Sonus in front and nobody at the Mac.')), 45000); });
+    return Promise.race([mainWindow.webContents.executeJavaScript(code, true), late]).finally(() => clearTimeout(timer));
+  };
   const print = () => { console.log(`PERF_RESULT:${JSON.stringify(result)}`); app.exit(0); };
 
   // Launch: from the process starting to the first song row painted. The new design opens on Now Playing, which
@@ -280,6 +285,12 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await play(false);
     states.wallPaused = await watch();
     await play(true);
+    // Its pages: the grid of albums scrolled through the whole library, and a genre's, with its long row of covers.
+    await view('albums');
+    result.albumsScroll = await js(scroll);
+    await view('genre:rock');
+    states.genrePlaying = await watch();
+    result.genreScroll = await js(scroll);
     await view('now_playing');
     await sleep(3000);
     result.memoryAfterWallMb = await steadyMemoryMb();
