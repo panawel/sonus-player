@@ -107,6 +107,14 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       ...(powerMonitor.getSystemIdleTime() * 1000 < SAMPLE_MS ? { macInUse: true } : null), ...(page.hidden ? { covered: true } : null),
     };
   };
+  // One reading can be 70 MB off (the graphics process takes and gives back in steps): the middle of seven, over 18s.
+  const steadyMemoryMb = async () => {
+    const all = [];
+    for (let i = 0; i < 7; i++) { if (i) await sleep(3000); all.push(await memoryMb()); }
+    const size = (m) => m.footprint ?? m.workingSet;
+    all.sort((a, b) => size(a) - size(b));
+    return { ...all[3], lowest: size(all[0]), highest: size(all[6]) };
+  };
   const view = async (name) => { await js(`window.__sonusTest.setView('${name}')`); await sleep(2500); };
   const play = async (on) => {
     await js(on ? `(async () => { const a = document.querySelector('audio'); a.muted = true; a.currentTime = 0; await a.play(); })()` : `document.querySelector('audio').pause()`);
@@ -177,7 +185,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   states.nowPlayingPlaying = await watch();
   result.nowPlayingFrames = await js('window.__perf.frames(3000)');
   result.memoryMb = {
-    ...(await memoryMb()),
+    ...(await steadyMemoryMb()),
     pageHeap: round(await js('performance.memory.usedJSHeapSize') / 1048576, 0),
     mainHeap: round(process.memoryUsage().heapUsed / 1048576, 0),
   };
@@ -186,7 +194,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await view('wall');
     await sleep(2000); // (its covers are in)
     states.wallPlaying = await watch();
-    result.wallMemoryMb = await memoryMb();
+    result.wallMemoryMb = await steadyMemoryMb();
     // (the pointer on the covers, where it is for anyone who scrolls them)
     const [w, h] = mainWindow.getContentSize();
     mainWindow.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(w * 0.6), y: Math.round(h * 0.45) });
@@ -201,9 +209,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await play(true);
     await view('now_playing');
     await sleep(3000);
-    result.memoryAfterWallMb = await memoryMb();
-    await sleep(12000); // (the graphics card's driver gives memory back in its own time)
-    result.memoryAfterWallLaterMb = await memoryMb();
+    result.memoryAfterWallMb = await steadyMemoryMb();
   }
   await play(false);
   states.nowPlayingPaused = await watch();

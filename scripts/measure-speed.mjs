@@ -72,7 +72,7 @@ function launch(mode) {
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
-    const timer = setTimeout(() => child.kill('SIGKILL'), 240000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 360000);
     child.on('error', reject);
     child.on('close', () => {
       clearTimeout(timer);
