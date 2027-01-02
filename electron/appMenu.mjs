@@ -22,6 +22,7 @@ export const MENU_COMMANDS = [
   'previous',
   'toggle-shuffle',
   'cycle-repeat',
+  'toggle-favourite',
   'go-to-current',
   'enter-chill',
   'exit-chill',
@@ -82,13 +83,14 @@ export function controlsMenuTemplate({ send }) {
     { id: 'controls-shuffle', label: 'Shuffle', type: 'checkbox', checked: false, accelerator: 'Shift+CommandOrControl+S', click: () => send('toggle-shuffle') },
     { id: 'controls-repeat', label: 'Repeat: Off', accelerator: 'Alt+CommandOrControl+R', click: () => send('cycle-repeat') },
     { type: 'separator' },
+    { id: 'controls-favourite', label: 'Add to Favourites', accelerator: 'CommandOrControl+D', enabled: false, click: () => send('toggle-favourite') },
     { id: 'controls-go-to-current', label: 'Go to Current Song', accelerator: 'CommandOrControl+L', enabled: false, click: () => send('go-to-current') },
   ];
 }
 
 const REPEAT_LABEL = { off: 'Off', all: 'All', one: 'One' };
 
-// state: { hasTrack, isPlaying, isShuffle, repeatMode, look } as reported by the renderer.
+// state: { hasTrack, isPlaying, isShuffle, repeatMode, look, isFavourite } as reported by the renderer.
 export function applyMenuState(menu, state) {
   if (!menu) return;
   const item = (id) => menu.getMenuItemById(id);
@@ -100,6 +102,7 @@ export function applyMenuState(menu, state) {
   set('controls-play-pause', { label: state.isPlaying ? 'Pause' : 'Play' });
   set('controls-next', { enabled: hasTrack });
   set('controls-previous', { enabled: hasTrack });
+  set('controls-favourite', { enabled: hasTrack, label: state.isFavourite ? 'Remove from Favourites' : 'Add to Favourites' });
   set('controls-go-to-current', { enabled: hasTrack });
   set('view-new-design', { checked: state.look === 'new' });
   // (the new design's own names and small player)

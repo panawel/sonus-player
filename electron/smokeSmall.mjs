@@ -41,6 +41,26 @@ export async function smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixt
   await waitFor(st, (v) => v.cur === 1 && !v.paused && v.t > 0.3);
   await listen();
   const m = SMALL_MARGIN; // the window is larger than what shows, by the room for its shadow
+
+  // ── its button has room in both places, at every width (two parts of the app add buttons there)
+  const crowded = `(() => { const row = document.querySelector('.nx-bar, .nx-buttons'), edge = row.getBoundingClientRect();
+    const all = [...row.querySelectorAll('.nx-b, .nx-volume input, .nx-who')].map((e) => [e.getAttribute('aria-label') || e.className, e.getBoundingClientRect()]).filter(([, r]) => r.width);
+    const bad = all.filter(([, r]) => r.left < edge.left - 12 || r.right > edge.right + 12).map(([n]) => n + ' sticks out');
+    for (const [i, [n, a]] of all.entries()) for (const [o, b] of all.slice(i + 1)) if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) bad.push(n + ' on ' + o);
+    return bad.join(', '); })()`;
+  const tight = [];
+  for (const screenName of ['now_playing', 'library']) {
+    await execM(`window.__sonusTest.setView('${screenName}'); 0`);
+    for (const width of [380, 430, 470, 640, 760, 850, 930, 1000, 1180, 1300]) {
+      mainWindow.setContentSize(width, 700);
+      await waitFor(`innerWidth + (document.querySelector('.nx-bar, .nx-buttons') ? 0 : 9999)`, (x) => x === width);
+      const bad = await until(() => execM(crowded), (x) => x === '', 700);
+      if (bad) tight.push(`${screenName} ${width}: ${bad}`);
+    }
+  }
+  check(!tight.length, `the buttons beside it never overlap (${tight.join(' | ')})`);
+  mainWindow.setContentSize(1000, 700);
+  await waitFor('innerWidth', (x) => x === 1000);
   const before = mainWindow.getBounds();
 
   // ── opening, from the button in the player bar

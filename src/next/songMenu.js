@@ -14,6 +14,7 @@ export function songMenu({ songs, inList, visitors = [], more = [], on }) {
   const canTag = one && TAGGABLE.some((x) => one.filePath.toLowerCase().endsWith(x));
   return [
     inList && { label: one ? 'Play next' : `Play ${many(songs.length)} songs next`, onPick: () => on.playNext(paths) },
+    inList && { label: one ? 'Add to Up next' : `Add ${many(songs.length)} songs to Up next`, onPick: () => on.addToUpNext(paths) },
     guest && { label: 'Add to library', onPick: () => on.addToLibrary(paths) },
     guest && visitors.length > 1 && { label: `Add all ${many(visitors.length)} songs to library`, onPick: () => on.addToLibrary(visitors.map((v) => v.filePath)) },
     { label: loved ? 'Remove from Favourites' : 'Add to Favourites', onPick: () => on.favourite(paths, !loved) },

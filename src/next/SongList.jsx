@@ -80,8 +80,8 @@ export default function SongList({ songs, label = 'Songs', current, isPlaying, s
   const stopDrag = () => { trackRef.current?.(); trackRef.current = null; pointerRef.current = null; insertRef.current = null; setInsert(null); };
   useEffect(() => () => trackRef.current?.(), []);
   useDndMonitor({
-    onDragStart() {
-      if (!at.current.onMove) return;
+    onDragStart({ active }) {
+      if (!at.current.onMove || active.data.current.paths) return; // (not one of these rows: Up next's)
       const follow = (e) => { pointerRef.current = { x: e.clientX, y: e.clientY }; place(); };
       window.addEventListener('pointermove', follow);
       trackRef.current = () => window.removeEventListener('pointermove', follow);
