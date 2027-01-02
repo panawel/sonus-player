@@ -272,10 +272,11 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     },
     /** One more drawing after the picture (wall.js), or null. It says when it is done, and lets go by itself. */
     setPass(next) { if (pass && pass !== next) pass.destroy(); pass = next; next?.attach(wake); wake(); },
-    /** The next picture starts as a square here (its middle and half its side) and grows into its place. */
-    growFrom({ x, y, s: half }) {
+    /** The next picture starts as a square here (its middle and half its side) and grows into its place;
+     *  `thing`: into the framed cover or the record of its look. */
+    growFrom({ x, y, s: half }, thing = false) {
       if (calm) return;
-      for (const [k, v] of [['ax', x], ['ay', y], ['as', half], ['focus', 1]]) springs[k] = { x: v, v: 0 };
+      for (const [k, v] of thing ? [['ox', x], ['oy', y], ['os', half], ['oa', 1], ['disc', 0]] : [['ax', x], ['ay', y], ['as', half], ['focus', 1]]) springs[k] = { x: v, v: 0 };
       if (covers.a) { drop(covers.a); covers.a = null; }
       mix = 1;
       wake();

@@ -27,8 +27,11 @@
 .nx-words h1[data-long=m] { font-size: clamp(36px, 5vw, 72px); }
 .nx-words h1[data-long=l] { font-size: clamp(32px, 4vw, 58px); letter-spacing: -.035em; }
 .nx-words h1[data-long=xl] { font-size: clamp(28px, 3vw, 44px); letter-spacing: -.03em; line-height: 1.06; }
+/* (above the words a framed cover or a record needs room) */
+.nx:is([data-look=framed], [data-look=vinyl])[data-kind=wide]:not([data-panel=none]) .nx-words h1 { font-size: clamp(30px, 3.4vw, 50px); -webkit-line-clamp: 2; }
+.nx:is([data-look=framed], [data-look=vinyl])[data-kind=wide]:not([data-panel=none]) .nx-words h1:is([data-long=l], [data-long=xl]) { font-size: clamp(26px, 2.6vw, 38px); letter-spacing: -.03em; line-height: 1.08; }
 .nx-words p { font-size: 22px; font-weight: 600; color: rgba(255, 255, 255, .9); margin-top: 6px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nx-words p button { font-weight: inherit; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: block; }
+.nx-words p button { font-weight: inherit; max-width: 100%; margin-right: auto; overflow: hidden; text-overflow: ellipsis; display: block; }
 .nx-words p button:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
 
 /* ── the controls ─────────────────────────────────────────────────────────── */
@@ -102,7 +105,7 @@
 .nx-chill { transition: opacity .6s; }
 .nx-chill[inert] { opacity: 0; pointer-events: none; }
 /* (the way in and the way out are in the same corner; dark, because what is under them can be white) */
-.nx-corner { position: absolute; right: 24px; top: 20px; z-index: 1; }
+.nx-corner { position: absolute; right: 24px; top: 20px; z-index: 1; display: flex; gap: 8px; }
 .nx-corner .nx-button { background: rgba(0, 0, 0, .58); }
 .nx-corner .nx-button:hover { background: rgba(0, 0, 0, .78); }
 .nx-chill-scenes { position: absolute; right: 44px; bottom: 44px; display: flex; gap: 12px; }

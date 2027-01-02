@@ -20,7 +20,7 @@ const lightCover = async ({ thumb, name }) => {
 // A small window gives its own `layout` (the shape of stageLayout's), its `level` (the beat, when the
 // <audio> is in another window, in place of getAudio) and `coverPx` (how large a cover it needs);
 // `onCover` is called when a cover has been handed to the picture.
-export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, page, size, getAudio, layout = stageLayout, level, coverPx, onCover }) {
+export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, page, look, size, getAudio, layout = stageLayout, level, coverPx, onCover }) {
   const stageRef = useRef(null);
   const levelsRef = useRef(null);
   const levelRef = useRef(level);
@@ -42,13 +42,16 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
   const { w, h } = size;
   const title = track?.title;
   useLayoutEffect(() => {
-    const place = () => stageRef.current?.setLayout(layout({ w, h, panel, page, textTop: textRef.current ? textRef.current.getBoundingClientRect().top - canvasRef.current.getBoundingClientRect().top : undefined }));
+    const place = () => {
+      const text = textRef.current?.getBoundingClientRect(), box = text && canvasRef.current.getBoundingClientRect();
+      stageRef.current?.setLayout(layout({ w, h, panel, page, look, ...(text ? { textTop: text.top - box.top, textLeft: text.left - box.left, textRight: text.right - box.left } : null) }));
+    };
     place();
     stageRef.current?.resize(w, h, window.devicePixelRatio);
     const watch = new ResizeObserver(place); // a longer title starts higher
     if (textRef.current) watch.observe(textRef.current);
     return () => watch.disconnect();
-  }, [w, h, panel, page, title, textRef, canvasRef, layout]);
+  }, [w, h, panel, page, look, title, textRef, canvasRef, layout]);
 
   useEffect(() => { stageRef.current?.setPlaying(isPlaying); }, [isPlaying]);
   useEffect(() => { stageRef.current?.setActive(active); }, [active]);
@@ -77,9 +80,9 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
     const cover = stageRef.current?.cover === from.id ? null : await lightCover(from);
     if (!start() || !stageRef.current) { cover?.source.close?.(); return false; }
     if (cover) stageRef.current.setCover({ key: from.id, ...cover, again: () => lightCover(from) });
-    stageRef.current.growFrom(tile());
+    stageRef.current.growFrom(tile(), look === 'framed' || look === 'vinyl');
     return true;
-  }, []);
+  }, [look]);
   const lit = !!lightOn;
   useEffect(() => {
     if (lit) return undefined;
