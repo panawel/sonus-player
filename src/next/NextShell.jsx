@@ -17,6 +17,7 @@ import AddTracksDialog from '../AddTracksDialog.jsx';
 import { useStage } from './useStage.js';
 import { layoutKind } from './stageLayout.js';
 import { useSaved, useScrolls } from './useSaved.js';
+import { useTimedLyrics } from './useTimedLyrics.js';
 import { SORTS, MY_ORDER, readSort, pickSort, sortSongs, moveSongs, ROWS } from './songs.js';
 import { songMenu } from './songMenu.js';
 import NowPlaying from './NowPlaying.jsx';
@@ -54,7 +55,7 @@ export default function NextShell() {
     library, setLibrary, currentTrack, setCurrentTrack, isPlaying, duration, toast, isStripMode,
     isShuffle, toggleShuffle, repeatMode, toggleRepeat, volume, setVolume, toggleMute,
     startList, playTracksNext, playNext, playPrev, togglePlay,
-    handleSeekChange, handleSeekMouseDown, handleSeekMouseUp,
+    handleSeekChange, handleSeekMouseDown, handleSeekMouseUp, seekTo,
     visitors, addToLibrary, addTracks, removeTracks, setFavourite, sets, buildSession, switchLook,
     addToUpNext, moveInUpNext, removeFromUpNext, clearUpNext, jumpTo,
   } = usePlayer();
@@ -84,7 +85,8 @@ export default function NextShell() {
 
   // ── Beside the song: its lyrics, or nothing (its cover whole) ──────────────
   const [lyricsOn, setLyricsOn] = useSaved('panel', (p) => p === 'lyrics' || p === undefined);
-  const hasLyrics = !!currentTrack?.lyrics?.trim();
+  const timed = useTimedLyrics(path);
+  const hasLyrics = !!currentTrack?.lyrics?.trim() || !!timed.lines;
   const panel = page === 'now' && kind !== 'short' && lyricsOn && hasLyrics ? 'lyrics' : null;
 
   // ── The songs of this page: in order, then searched ────────────────────────
@@ -223,7 +225,7 @@ export default function NextShell() {
 
   const on = useLatest({
     shuffle: toggleShuffle, previous: playPrev, play: togglePlay, next: () => playNext(false), repeat: toggleRepeat,
-    seek: handleSeekChange, seekDown: handleSeekMouseDown, seekUp: handleSeekMouseUp, volume: setVolume, mute: toggleMute,
+    seek: handleSeekChange, seekDown: handleSeekMouseDown, seekUp: handleSeekMouseUp, seekTo, volume: setVolume, mute: toggleMute,
     grow: () => go('now'), library: () => go(lastLibraryRef.current), add: askForFiles,
     lyrics: () => setLyricsOn(panel ? null : 'lyrics'),
     heart: () => setFavourite([path], !isFavourite(path)),
@@ -242,7 +244,7 @@ export default function NextShell() {
       <canvas ref={canvasRef} className="nx-stage" aria-hidden="true" />
       {!drawn && currentTrack?.thumb && <img className="nx-plain" src={currentTrack.thumb} alt="" />}
 
-      {page === 'now' ? <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} welcome={!library.length} textRef={textRef} /> : (
+      {page === 'now' ? <NowPlaying {...shared} panel={panel} hasLyrics={hasLyrics} timed={timed} active={!isStripMode} welcome={!library.length} textRef={textRef} /> : (
         <SongDrag chosen={() => selection.selectedPathsRef.current}>
           {wide && <Sidebar groups={places} here={page} onGo={go} onAdd={askForFiles} />}
           <SongsPage key={page} title={PAGES[page]} all={all} songs={songs} query={query} onQuery={setQuery} searchRef={searchRef} sort={sort} onSort={setSort} onSortMenu={openSortMenu}

@@ -5,6 +5,8 @@
 //   node scripts/measure-speed.mjs [same] --new-design   the new design instead (View > New Design)
 //   node scripts/measure-speed.mjs [same] --why     what the GPU is busy with while a song plays
 //
+//   node scripts/measure-speed.mjs [same] --new-design --lyrics   Now Playing alone, its timed lyrics moving
+//
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus
 // and leave the Mac alone while it runs (~2 min), on power: the GPU number includes every app. The
 // electron/perfTest.mjs header says what each number means. Prints the result and saves it as a .json file.
@@ -13,6 +15,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import NodeID3 from 'node-id3';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 
@@ -34,6 +37,9 @@ function makeLibrary() {
   fs.mkdirSync(music);
   const source = path.join(profile, 'source.mp3');
   fs.copyFileSync(path.join(root, 'test-fixture.mp3'), source);
+  // A line every two and a half seconds: the new design's lyrics light and glide while it measures.
+  const timed = Array.from({ length: 40 }, (_, i) => `[${String(Math.floor(i * 2.5 / 60)).padStart(2, '0')}:${((i * 2.5) % 60).toFixed(2).padStart(5, '0')}]Line ${i + 1} of a made-up song for measuring`).join('\n');
+  NodeID3.update({ unsynchronisedLyrics: { language: 'eng', text: timed } }, source);
   const { mtimeMs } = fs.statSync(source);
   const genres = ['Rock', 'Jazz', 'Pop', 'Electronic', 'Classical', 'Soul', 'Folk', 'Metal'];
   const lyrics = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a made-up song for measuring`).join('\n');
@@ -88,6 +94,8 @@ try {
   makeLibrary();
   if (args.includes('--why')) {
     console.log(JSON.stringify((await launch('why')).why, null, 2));
+  } else if (args.includes('--lyrics')) {
+    console.log(JSON.stringify((await launch('lyrics')).lyrics));
   } else {
     await launch('launch'); // the first one fills the caches: not counted
     const times = [];

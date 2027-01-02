@@ -9,7 +9,7 @@ import * as mm from 'music-metadata';
 import windowStateKeeper from 'electron-window-state';
 import { normalizePicture, pictureToDataUrl } from './artwork.mjs';
 import { createTagWriter, readTagFields } from './tagWriter.mjs';
-import { plainWords } from './lyrics.mjs';
+import { plainWords, readLyrics } from './lyrics.mjs';
 import { createIndexStore, diffPaths, LYRICS_READ } from './indexStore.mjs';
 import { createLibraryStore } from './libraryStore.mjs';
 import { createKeptFiles } from './keptFiles.mjs';
@@ -1290,6 +1290,25 @@ ipcMain.handle('fs:readArtwork', async (event, filePath) => {
       artworkCache.delete(artworkCache.keys().next().value);
     }
     return dataUrl;
+  } catch {
+    return null;
+  }
+});
+
+// A song's lyrics with the time of each line, or null. Read from the file when it plays, not kept in
+// the index: that would grow with every song's times, and songs already in it are not read again.
+const timedLyricsCache = new Map(); // path -> { mtimeMs, lines }, the last few
+ipcMain.handle('lyrics:read', async (event, filePath) => {
+  try {
+    const { mtimeMs } = await fs.stat(filePath);
+    const known = timedLyricsCache.get(filePath);
+    if (known?.mtimeMs === mtimeMs) return known.lines;
+    const { lines } = readLyrics(await mm.parseFile(filePath, { duration: false, skipCovers: true }));
+    const timed = lines?.some((l) => l.time !== null && l.text) ? lines.map(({ time, text }) => ({ time, text })) : null;
+    timedLyricsCache.delete(filePath);
+    timedLyricsCache.set(filePath, { mtimeMs, lines: timed });
+    if (timedLyricsCache.size > 8) timedLyricsCache.delete(timedLyricsCache.keys().next().value);
+    return timed;
   } catch {
     return null;
   }

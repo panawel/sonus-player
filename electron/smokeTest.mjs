@@ -56,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'library', 'upnext', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'upnext', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -4923,6 +4923,125 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     mainWindow.setVibrancy = setVibrancy;
   } catch (err) {
     failures.push(`new design error: ${err.stack || err}`);
+  }
+
+  // ── Timed lyrics in the new design: the line being sung lights, the words follow ──────────
+  if (wants('lyrics')) try {
+    const execY = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+    const file = (n) => path.join(app.getPath('userData'), `smoke-words-${n}`);
+    const files = ['1.mp3', '2.mp3', '3.flac', '4.wav'].map(file);
+    for (const f of files.slice(0, 2)) await fs.copyFile(path.join(__dirname, '..', 'test-fixture.mp3'), f);
+    // FLAC and WAV: 20 seconds of silence (a FLAC with no sound in it: read here, never played)
+    const wav = Buffer.alloc(44 + 320000);
+    wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(320000, 40);
+    await fs.writeFile(files[3], wav);
+    const info = Buffer.alloc(34);
+    info.writeUInt16BE(4608, 0); info.writeUInt16BE(4608, 2); info[11] = 8000 >> 4; info[12] = 0; info[13] = 0xF0; info.writeUInt32BE(160000, 14);
+    await fs.writeFile(files[2], Buffer.concat([Buffer.from('fLaC'), Buffer.from([0x80, 0, 0, 34]), info]));
+    await parseFilePaths(files); // (in the index before they have times, like a library from before this)
+    // a line every half second from 1s, a pause at 4.5s, then one every second; far more than fit
+    const code = (s) => `[00:${s.toFixed(2).padStart(5, '0')}]`;
+    const lrc = (word) => [...Array.from({ length: 7 }, (_, i) => `${code(1 + i * 0.5)}${word} ${i + 1}`), code(4.5), ...Array.from({ length: 12 }, (_, i) => `${code(7 + i)}${word} ${i + 8}`)].join('\n');
+    const readBack = await execY(`(async () => { const out = []; for (const [f, text] of ${JSON.stringify(files.map((f, i) => [f, lrc(i === 1 ? 'שורה' : 'Line')]))}) { const r = await window.electronAPI.writeTag(f, { lyrics: text }); const l = await window.electronAPI.readTimedLyrics(f); out.push([!!r?.success, l?.length, l?.[0]?.time, l?.filter(x => x.time === 4500 && !x.text).length]); } return out; })()`);
+    check(readBack.every((r) => JSON.stringify(r) === '[true,20,1000,1]'), `MP3, FLAC and WAV give back the times they were saved with, pause included (${JSON.stringify(readBack)})`);
+    const tracks = (await parseFilePaths(files)).map((t, i) => ({ ...t, title: `Words ${i + 1}` }));
+    tracks[0].lyrics = null; // (as the index has a song whose words are only among its timed ones)
+    mainWindow.setContentSize(1200, 760);
+    if (!await execY(`!!document.querySelector('.nx')`)) menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v === 'new');
+    await execY(`window.__sonusTest.setLibrary(${JSON.stringify(tracks)}); window.__sonusTest.setView('library'); 0`);
+    await waitFor(`document.querySelectorAll('.nx-row').length`, v => v === 4);
+    await sleep(500);
+    await execY(`document.querySelector('.nx-row[aria-posinset="1"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    await execY(`window.__sonusTest.setView('now_playing'); 0`);
+    const st = `(() => { const a = document.querySelector('audio'), sc = document.querySelector('.nx-lyrics .lyrics-spot-scroll'), lit = [...document.querySelectorAll('.nx-lyrics [data-spot=lit]')], r = lit[0]?.getBoundingClientRect(), b = sc?.getBoundingClientRect();
+      return { t: a?.currentTime, paused: !a || a.paused, timed: !!document.querySelector('.nx-lyrics [data-timed]'), lines: document.querySelectorAll('.nx-lyrics .lyrics-spot-line').length, lit: lit.map(e => e.textContent).join('|'), top: Math.round(sc?.scrollTop ?? -1), dir: document.querySelector('.nx-lyrics .lyrics-spot')?.dir, at: r ? (r.top + r.height / 2 - b.top) / b.height : null, right: r && Math.round(b.right - r.right) }; })()`;
+    const seek = (s) => execY(`document.querySelector('audio').currentTime = ${s}; 0`);
+    let s = await waitFor(st, v => v.timed && !v.paused);
+    check(s.timed && s.lines === 19, `a song with times and no words in the index shows its lines (${JSON.stringify(s)})`);
+
+    // in the page, from the frame each line lights: how far from its time (the light starts early)
+    await seek(0);
+    const moments = await execY(`new Promise((done) => { const a = document.querySelector('audio'), out = []; let was = null, gone = null; const t0 = performance.now();
+      (function look() { const lit = document.querySelector('.nx-lyrics [data-spot=lit]')?.textContent ?? ''; if (lit !== was) { out.push([lit, +a.currentTime.toFixed(3), document.querySelectorAll('.nx-lyrics [data-spot=lit]').length]); was = lit; } if (a.currentTime > 7.3 || performance.now() - t0 > 20000) done(out); else requestAnimationFrame(look); })(); })`);
+    const want = [...Array.from({ length: 7 }, (_, i) => [`Line ${i + 1}`, 1 + i * 0.5]), ['', 4.5], ['Line 8', 7]];
+    const from = moments.findIndex((m) => m[0] === 'Line 1'), heard = moments.slice(from);
+    const off = want.map(([, t], i) => (heard[i]?.[1] ?? 99) - t);
+    metrics.lyricsLateMs = Math.round(Math.max(...off) * 1000);
+    check(from >= 0 && want.every(([text], i) => heard[i]?.[0] === text && heard[i][2] <= 1), `each line lights alone, in turn, and none in the pause (${JSON.stringify(moments)})`);
+    check(off.every((o) => o > -0.45 * SLOW && o < 0.1 * (SLOW - 1)), `before the voice, and not long before (${off.map((o) => Math.round(o * 1000)).join(', ')} ms)`);
+
+    // light and glide are ours, 60 a second: a CSS transition or a smooth scroll draws at the display's full rate
+    await execY(`document.querySelector('audio').loop = true; 0`);
+    await seek(8.5);
+    const motion = await execY(`new Promise((done) => { const a = document.querySelector('audio'), names = new Set(); let steps = 0; const t0 = performance.now();
+      const o = new MutationObserver((l) => { if (l.some(m => m.target.style.opacity)) steps++; }); o.observe(document.querySelector('.nx-lyrics'), { attributes: true, attributeFilter: ['style'], subtree: true });
+      (function look() { for (const x of document.getAnimations()) if (x.playState === 'running' && x.effect?.target?.closest?.('.lyrics-spot')) names.add(x.transitionProperty || x.animationName); if (performance.now() - t0 > 3000) { o.disconnect(); done({ names: [...names], steps, t: a.currentTime }); } else setTimeout(look, 15); })(); })`);
+    metrics.lyricsStepsPerLine = Math.round(motion.steps / 3);
+    check(motion.names.length === 0 && motion.steps > 6 && motion.steps <= 90, `three or four new lines take about 17 frames each, and no CSS transition (${JSON.stringify(motion)})`);
+    await seek(12.3);
+    s = await waitFor(st, v => v.lit === 'Line 13' && Math.abs(v.at - 0.42) < 0.04);
+    check(s.lit === 'Line 13' && Math.abs(s.at - 0.42) < 0.04, `after a jump the words glide to the line, a little above the middle (${JSON.stringify(s)})`);
+
+    // paused: nothing moves, and no timer is left behind
+    await execY(`document.querySelector('audio').pause(); 0`);
+    await waitFor(st, v => v.paused);
+    await seek(15.2);
+    s = await waitFor(st, v => v.lit === 'Line 16');
+    check(s.lit === 'Line 16', `a jump while paused lights its line (${s.lit})`);
+    await sleep(1300);
+    check((await execY(st)).lit === 'Line 16', 'and it stays there');
+    // scrolled by hand, with a real wheel
+    const box = await execY(`(() => { const r = document.querySelector('.nx-lyrics').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    await waitFor(st, v => Math.abs(v.at - 0.42) < 0.04);
+    const before = (await execY(st)).top;
+    for (let i = 0; i < 6; i++) { mainWindow.webContents.sendInputEvent({ type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: 120 }); await sleep(30); }
+    s = await waitFor(st, v => v.top < before - 150);
+    await sleep(400);
+    const put = (await execY(st)).top;
+    await seek(7.2);
+    await execY(`document.querySelector('audio').play(); 0`);
+    s = await waitFor(st, v => v.lit === 'Line 9');
+    check(put < before - 150 && Math.abs(s.top - put) <= 2 && s.lit === 'Line 9', `scrolled by hand the words stay where they were put, and the light goes on (${before} → ${put} → ${s.top}, ${s.lit})`);
+    s = await waitFor(st, v => Math.abs(v.at - 0.42) < 0.04 && Math.abs(v.top - put) > 20, { timeout: 8000 });
+    check(Math.abs(s.at - 0.42) < 0.04, `a few seconds later they follow the song again (${JSON.stringify(s)})`);
+
+    // a click on a line goes to it, and Space is still Play
+    await execY(`document.querySelector('audio').pause(); 0`);
+    const target = await execY(`(() => { const e = [...document.querySelectorAll('.nx-lyrics .lyrics-spot-line')].find(e => e.dataset.spot === 'dim' && e.getBoundingClientRect().top > 250 && e.getBoundingClientRect().bottom < innerHeight - 150); const r = e.getBoundingClientRect(); return { text: e.textContent, x: Math.round(r.left + 40), y: Math.round(r.top + r.height / 2) }; })()`);
+    for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) mainWindow.webContents.sendInputEvent({ type, x: target.x, y: target.y, button: 'left', clickCount: 1 });
+    s = await waitFor(st, v => v.lit === target.text);
+    const n = Number(target.text.split(' ')[1]), goal = n < 8 ? 0.5 + n * 0.5 : n - 1;
+    check(s.lit === target.text && Math.abs(s.t - goal) < 0.1, `a click on a line goes to it ("${target.text}" at ${goal}s: ${s.t}s, "${s.lit}")`);
+    for (const type of ['keyDown', 'keyUp']) mainWindow.webContents.sendInputEvent({ type, keyCode: 'Space' });
+    s = await waitFor(st, v => !v.paused);
+    check(!s.paused && s.t > goal - 0.1, `and Space plays on from there (${JSON.stringify(s)})`);
+
+    // saving the playing song opens its sound again: the light must not jump to the start and back
+    await seek(9.2);
+    await waitFor(st, v => v.lit === 'Line 10');
+    const seen = await execY(`(async () => { const seen = new Set(), low = { top: 1e9 }; let on = true; (function look() { seen.add(document.querySelector('.nx-lyrics [data-spot=lit]')?.textContent ?? 'none'); low.top = Math.min(low.top, document.querySelector('.nx-lyrics .lyrics-spot-scroll')?.scrollTop ?? 0); if (on) requestAnimationFrame(look); })();
+      const r = await window.electronAPI.writeTag(${JSON.stringify(files[0])}, { title: 'Words saved' }); await new Promise(r => setTimeout(r, 900)); on = false; return { ok: !!r?.success, seen: [...seen], top: low.top }; })()`);
+    check(seen.ok && seen.seen.every((l) => /^Line (9|1\d)$/.test(l)) && seen.top > 50, `saving the playing song doesn't send the light to the start (${JSON.stringify(seen)})`);
+
+    // Hebrew, from the right; then a song without times looks as it always did
+    await execY(`document.querySelector('audio').loop = true; 0`);
+    menuItem('controls-next').click();
+    await waitFor(st, v => v.dir === 'rtl');
+    await execY(`document.querySelector('audio').loop = true; 0`);
+    await seek(8.1);
+    s = await waitFor(st, v => v.lit === 'שורה 9');
+    check(s.dir === 'rtl' && s.lit === 'שורה 9' && s.timed, `Hebrew lines light too, from the right (${JSON.stringify(s)})`);
+    await execY(`document.querySelector('audio').pause(); 0`); // (two saves at once would cut the first one's play() short)
+    await execY(`window.electronAPI.writeTag(${JSON.stringify(files[1])}, { lyrics: '' }).then(() => window.electronAPI.writeTag(${JSON.stringify(files[1])}, { lyrics: 'plain one\\nplain two' }))`);
+    s = await waitFor(st, v => v.lines === 2 && !v.timed);
+    check(s.lines === 2 && !s.timed, `words without times are the reading light they always were (${JSON.stringify(s)})`);
+    if (await execY(`!!document.querySelector('.nx')`)) menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v !== 'new');
+  } catch (err) {
+    failures.push(`timed lyrics error: ${err.stack || err}`);
   }
 
   // ── The new design's Library: the sidebar, the list, the player bar ──────────────────────
