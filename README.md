@@ -210,6 +210,7 @@ It only goes online when **you** click one of these:
 | When you click | What it contacts | Why |
 | --- | --- | --- |
 | **Search Online** in the Tag Editor | iTunes Search API, MusicBrainz, Cover Art Archive, lrclib, lyrics.ovh | Find tags, covers and lyrics for the song you're editing |
+| **Find timed lyrics** in the new design's Tag Editor | lrclib, and lyrics.ovh when it has nothing | Find the song's lyrics with the time of each line. Sends its title, artist and length |
 | **Start Mix** on a song | MusicBrainz, ListenBrainz Labs, Deezer | Find similar songs in your library (free, no account) |
 | **Search in YouTube** | Opens youtube.com in your browser | You asked it to |
 

@@ -1,0 +1,107 @@
+/* The Tag Editor's window (TagEditor.jsx): 1040 x 640, never another size. Nothing here moves by itself. */
+.te { position: fixed; inset: 0; overflow: hidden; background: #0b0c10; }
+
+/* ── the cover: sharp from edge to edge at the left, melting into its own colours ── */
+.te-back, .te-glow { position: absolute; inset: 0; }
+.te-glow { overflow: hidden; }
+.te-glow img { position: absolute; left: -12%; top: -40%; width: 124%; height: 180%; object-fit: cover; filter: blur(70px) saturate(1.4) brightness(.62); will-change: transform; }
+.te-back[data-bare] .te-glow { filter: brightness(.75); }
+/* under the form: the light is held down, so that white reads on any cover */
+.te-back::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 30%, rgba(8, 8, 12, .44) 50%); }
+.te-sharp { position: absolute; left: -64px; top: 0; width: 640px; height: 640px; object-fit: cover; will-change: transform; mask: linear-gradient(90deg, #000 54%, rgba(0, 0, 0, .86) 63%, rgba(0, 0, 0, .4) 76%, rgba(0, 0, 0, .1) 86%, transparent 92%); }
+
+/* ── the form ─────────────────────────────────────────────────────────────── */
+.te-form > section { position: absolute; left: 500px; right: 36px; top: 26px; bottom: 26px; display: flex; flex-direction: column; }
+.te-cover { position: absolute; left: 28px; bottom: 26px; display: flex; gap: 8px; }
+.te-cover .nx-button { background: rgba(20, 20, 26, .68); }
+.te-cover .nx-button:hover { background: rgba(44, 44, 52, .82); }
+.te nav { display: flex; gap: 4px; margin: 0 0 18px -2px; flex: none; }
+.te nav button { height: 34px; padding: 0 15px; border-radius: 17px; font-weight: 600; color: var(--nx-text-2); }
+.te nav button:hover { background: var(--nx-hover); }
+.te nav [aria-selected=true] { background: rgba(255, 255, 255, .2); color: #fff; }
+.te-page { flex: 1; min-height: 0; }
+.te footer { display: flex; align-items: center; gap: 8px; flex: none; margin-top: 16px; min-height: 38px; }
+.te-form footer p { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--nx-text-2); }
+.te-form footer p span { display: block; font-weight: 600; color: #fff; }
+.te-form footer b { font-size: 15px; color: #fff; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+.te-details { display: flex; flex-direction: column; gap: 12px; }
+.te-details > [data-row] { display: grid; gap: 12px; }
+.te-details > [data-row=two] { grid-template-columns: 1fr 1fr; }
+.te-details > [data-row=four] { grid-template-columns: 78px 1fr 116px 116px; }
+.te-details > [data-row=wide] { grid-template-columns: 1fr 78px; }
+.te-title > div { height: 54px; }
+.te-title input { font-size: 26px; font-weight: 750 !important; letter-spacing: -.02em; }
+
+/* ── the lyrics ───────────────────────────────────────────────────────────── */
+.te-lyrics { height: 100%; display: flex; flex-direction: column; gap: 12px; }
+.te-lyrics textarea { flex: 1; resize: none; padding: 14px 16px; border: 0; border-radius: 16px; outline: 0; background: rgba(0, 0, 0, .28); color: #fff; font: 600 17px/1.5 var(--nx-font); user-select: text; overscroll-behavior: contain; }
+.te-lyrics textarea:focus { box-shadow: 0 0 0 2px rgba(255, 255, 255, .7); }
+.te-lyrics textarea::placeholder { color: var(--nx-text-3); }
+.te-lines { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative; margin-left: -12px; padding: 10px 0 60px; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 44px), transparent); }
+.te-lines > div { display: flex; align-items: center; height: 38px; border-radius: 10px; color: var(--nx-text-2); }
+.te-lines > div:hover { background: rgba(255, 255, 255, .06); }
+.te-lines > div:focus-within { background: rgba(0, 0, 0, .35); color: #fff; }
+.te-lines :is(time, button) { flex: none; width: 58px; padding-left: 12px; text-align: left; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--nx-text-3); }
+.te-lines button:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.te-lines input { flex: 1; min-width: 0; height: 100%; padding: 0 12px 0 0; background: none; border: 0; outline: 0 !important; box-shadow: none !important; font-size: 18px; font-weight: 650; letter-spacing: -.01em; user-select: text; }
+.te-lines input::placeholder { color: var(--nx-text-3); font-weight: 500; font-size: 15px; opacity: .8; }
+.te-lines > [data-lit] { background: rgba(255, 255, 255, .2); color: #fff; }
+.te-tools { display: flex; align-items: center; gap: 8px; flex: none; }
+.te-tools .nx-b { margin-left: -8px; }
+.te-tools span { flex: 1; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ── found online, beside what is there ───────────────────────────────────── */
+.te-find { position: absolute; inset: 0; padding: 62px 36px 26px; display: flex; flex-direction: column; outline: 0; background: rgba(12, 12, 16, .8); backdrop-filter: blur(50px); }
+.te-find h1 { font-size: 30px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; flex: none; }
+.te-find > footer { justify-content: flex-end; }
+.te-two { flex: 1; min-height: 0; display: grid; gap: 28px; margin-top: 18px; }
+.te-two[data-kind=details] { grid-template-columns: 350px 1fr; }
+.te-two[data-kind=lyrics] { grid-template-columns: 1fr 1fr; }
+.te-wait { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; }
+.te-wait p { font-size: 20px; font-weight: 700; letter-spacing: -.015em; }
+.te-wait span { color: var(--nx-text-2); }
+.te-wait .nx-button { margin-top: 14px; }
+
+.te-results { overflow-y: auto; margin-left: -10px; outline-offset: -2px; border-radius: 14px; scrollbar-width: none; }
+.te-results [role=option] { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 13px; }
+.te-results [role=option]:hover { background: var(--nx-hover); }
+.te-results [aria-selected=true] { background: var(--nx-fill-chosen) !important; }
+.te-results i { flex: none; width: 46px; height: 46px; border-radius: 9px; overflow: hidden; background: var(--nx-fill); }
+.te-results img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.te-results span { min-width: 0; font-size: 13px; color: var(--nx-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.te-results b { display: block; font-size: 15px; font-weight: 650; color: #fff; overflow: hidden; text-overflow: ellipsis; }
+
+.te-compare { overflow-y: auto; scrollbar-width: none; }
+.te-compare label { display: grid; grid-template-columns: 20px 84px 1fr 1fr; gap: 14px; align-items: center; min-height: 44px; padding: 6px 12px; border-radius: 12px; }
+.te-compare label:hover { background: var(--nx-hover); }
+.te-compare b { font-size: 13px; font-weight: 600; color: var(--nx-text-2); }
+.te-compare span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.te-compare b + span { color: var(--nx-text-3); font-weight: 500; }
+.te-compare label:has(:checked) b + span { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .45); }
+.te-compare label:not(:has(:checked)) :is(span, i):last-child { opacity: .5; }
+.te-compare i { font-style: normal; color: var(--nx-text-3); }
+.te-compare img { display: block; width: 104px; height: 104px; object-fit: cover; border-radius: 12px; }
+.te-compare b + i img { opacity: .6; }
+.te-compare p { padding: 12px; color: var(--nx-text-2); }
+.te-find input:is([type=checkbox], [type=radio]) { appearance: none; flex: none; width: 20px; height: 20px; margin: 0; border-radius: 50%; box-shadow: inset 0 0 0 1.6px rgba(255, 255, 255, .5); }
+.te-find input:checked { background: #fff; box-shadow: none; }
+.te-find input[type=checkbox]:checked::after { content: ""; display: block; width: 9px; height: 5px; margin: 6px 0 0 5.5px; border: solid var(--nx-ink); border-width: 0 0 2.2px 2.2px; rotate: -45deg; }
+
+.te-offers { display: flex; gap: 8px; margin-top: 16px; flex: none; }
+.te-offers label { display: flex; align-items: baseline; gap: 8px; min-width: 0; height: 36px; line-height: 36px; padding: 0 15px; border-radius: 18px; background: var(--nx-fill); font-size: 13px; font-variant-numeric: tabular-nums; color: var(--nx-text-2); -webkit-app-region: no-drag; }
+.te-offers label:hover { background: var(--nx-fill-hover); }
+.te-offers label:has(:checked) { background: #fff; color: rgba(16, 16, 20, .72); }
+.te-offers label:has(:checked) b { color: var(--nx-ink); }
+.te-offers label:has(:focus-visible) { box-shadow: 0 0 0 2px #0b0c10, 0 0 0 4px #fff; }
+.te-offers input { position: absolute; opacity: 0; }
+.te-offers b { font-size: 14px; font-weight: 650; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.te-note { flex: none; margin-top: 12px; font-size: 14px; color: var(--nx-text-2); }
+.te-two > section { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.te-two h2 { font-size: 13px; font-weight: 600; color: var(--nx-text-2); margin-bottom: 8px; }
+.te-two h2 em { font-style: normal; font-weight: 500; color: var(--nx-text-3); margin-left: 7px; }
+.te-words { flex: 1; overflow-y: auto; padding: 14px 18px; border-radius: 16px; background: rgba(0, 0, 0, .28); color: var(--nx-text-3); user-select: text; scrollbar-width: none; }
+.te-words p { display: flex; gap: 4px; padding: 3px 0; font-size: 16px; font-weight: 600; color: #fff; }
+.te-words time { flex: none; width: 48px; font-size: 13px; line-height: 21px; font-variant-numeric: tabular-nums; color: var(--nx-text-3); }
+.te-words span { flex: 1; min-width: 0; }
+.te-compare label, .te-results { -webkit-app-region: no-drag; }

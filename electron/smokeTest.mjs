@@ -56,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'wall', 'small', 'upnext', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'tags', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'pages', 'wall', 'small', 'upnext', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -5310,6 +5310,15 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     for (const f of files) await fs.rm(f, { force: true });
   } catch (err) {
     failures.push(`new library error: ${err.stack || err}`);
+  }
+
+  // ── The new design's Tag Editor (smokeTags.mjs) ───────────────────────────
+  if (wants('tags')) try {
+    const { smokeTags } = await import('./smokeTags.mjs');
+    await smokeTags({ mainWindow, openTagEditor, getTagEditorWindow, parseFilePaths, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, SLOW });
+  } catch (err) {
+    failures.push(`tags error: ${err.stack || err}`);
+    getTagEditorWindow()?.destroy();
   }
 
   // ── The small player: a window of its own (smokeSmall.mjs) ──
