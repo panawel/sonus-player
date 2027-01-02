@@ -56,7 +56,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // gate before a build or release. A mistyped name is a failure, never a silent
   // skip (a filter that matches nothing would otherwise report success).
   const SECTIONS = ['tracklist', 'header', 'mini', 'menus', 'adddialog', 'split', 'strip', 'listrows', 'chillend', 'chillswitch', 'tagwrite', 'folder', 'writers', 'reindex',
-    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'upnext', 'session'];
+    'fileopen', 'save-playing', 'reopen', 'tageditor', 'bench', 'frames', 'mix', 'queue', 'missing', 'shell', 'next', 'lyrics', 'library', 'wall', 'upnext', 'session'];
   const only = (process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length) ?? process.env.SONUS_SMOKE_ONLY ?? '')
     .split(',').map(s => s.trim()).filter(Boolean);
   for (const name of only.filter(s => !SECTIONS.includes(s))) {
@@ -5045,6 +5045,136 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   }
 
   // ── The new design's Library: the sidebar, the list, the player bar ──────────────────────
+  // ── The wall of covers (src/next/wall.js). Drawn by the graphics card: its canvas says what it did
+  // (data-frames, data-covers), the cover pointed at is named for screen readers, and that is what is read here.
+  if (wants('wall')) try {
+    const execW = (c) => mainWindow.webContents.executeJavaScript(c, true);
+    const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+    const ALBUMS = 400, source = path.join(app.getPath('userData'), 'smoke-wall.mp3');
+    await fs.copyFile(path.join(__dirname, '..', 'test-fixture.mp3'), source);
+    const files = Array.from({ length: ALBUMS * 2 }, (_, n) => path.join(app.getPath('userData'), `smoke-wall-${String(n).padStart(3, '0')}.mp3`));
+    for (const f of files) await fs.link(source, f);
+    const one = (await parseFilePaths(files.slice(0, 1)))[0];
+    const three = (n) => String(n).padStart(3, '0');
+    // (two songs each, the second first in the library; album 000 was added last, so it stands first)
+    const parsed = files.map((filePath, n) => { const a = n >> 1; return { ...one, filePath, title: `Song ${three(a)} ${n % 2 ? 'one' : 'two'}`, trackNumber: n % 2 ? '1' : '2', artist: `Artist ${a % 30}`, albumArtist: '', album: `Album ${three(a)}`, dateAdded: 1e12 - a * 1e8 }; });
+    mainWindow.setContentSize(900, 600);
+    if (await execW(`window.__sonusTest.getSession().isShuffle`)) menuItem('controls-shuffle').click();
+    await execW(`localStorage.removeItem('sonus.next'); 0`);
+    if (!await execW(`!!document.querySelector('.nx')`)) menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v === 'new');
+    await execW(`window.__sonusTest.setLibrary(${JSON.stringify(parsed)}); window.__sonusTest.setView('wall'); 0`);
+    const st = `(() => { const a = document.querySelector('audio'), nx = document.querySelector('.nx'), c = document.querySelector('.nx-stage'); return { page: nx?.dataset.page, state: c.dataset.state, frames: Number(c.dataset.frames), covers: c.dataset.covers === undefined ? null : Number(c.dataset.covers),
+      at: document.querySelector('#nx-wall-at')?.getAttribute('aria-label')?.slice(0, 9) ?? null, of: Number(document.querySelector('.nx-wall-room')?.getAttribute('aria-label').replace(/\\D/g, '') || 0), line: Number(document.querySelector('.nx-ruler')?.getAttribute('aria-valuenow') ?? -1), cur: a ? Number((a.src.match(/smoke-wall-(\\d{3})/) || [])[1]) : null, query: document.querySelector('.nx-field input')?.value, menu: !!document.querySelector('.nx-menu') }; })()`;
+    const key = async (keyCode, modifiers = []) => { for (const type of ['keyDown', ...(keyCode.length === 1 && !modifiers.length ? ['char'] : []), 'keyUp']) mainWindow.webContents.sendInputEvent({ type, keyCode, modifiers }); await sleep(80); };
+    const mouse = (type, p, more) => mainWindow.webContents.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'left', clickCount: 1, ...more });
+    const still = { timeout: 45000 * SLOW };
+    let s = await waitFor(st, v => v.page === 'wall' && v.covers > 20 && v.state === 'still', still);
+    check(s.page === 'wall' && s.of === ALBUMS && s.covers > 20 && s.covers <= 120, `the wall has one cover for each album, and only those around the view are on the graphics card (${s.of} albums, ${s.covers} covers)`);
+    await sleep(700);
+    const later = await execW(st);
+    check(s.state === 'still' && later.frames === s.frames, `at rest, with nothing playing, nothing is drawn (${later.frames - s.frames} frames)`);
+
+    // pointing, and the way to a cover by pointer
+    const middle = { x: 570, y: 280 };
+    mouse('mouseMove', { x: middle.x - 4, y: middle.y }); mouse('mouseMove', middle);
+    s = await waitFor(st, v => !!v.at && v.state === 'still', still);
+    check(/^Album \d{3}$/.test(s.at), `the cover pointed at is named (${s.at})`);
+    const pointed = Number(s.at.slice(6));
+    mouse('mouseDown', middle); mouse('mouseUp', middle);
+    s = await waitFor(st, v => v.page === 'now' && v.cur !== null, still);
+    check(s.page === 'now' && s.cur === pointed * 2 + 1, `a click plays that album from its first song (album ${pointed}, file ${s.cur})`);
+    const queue = await execW(`window.__sonusTest.getQueue().paths.length`);
+    check(queue === 2, `and the album is the list that plays (${queue} songs)`);
+    s = await waitFor(st, v => v.covers === null, still);
+    check(s.covers === null, `once the wall is left its covers are given back (${s.covers})`);
+    await execW(`document.querySelector('audio').pause(); 0`);
+
+    // moving it, and coming back to the same place
+    await execW(`document.querySelector('[aria-label=Library]').click(); 0`);
+    await waitFor(st, v => v.page === 'wall' && v.covers > 20, still);
+    mouse('mouseMove', { x: 800, y: 400 });
+    for (let i = 0; i < 12; i++) { mainWindow.webContents.sendInputEvent({ type: 'mouseWheel', x: 570, y: 280, deltaX: 0, deltaY: -400, canScroll: true }); await sleep(20); }
+    const moved = await waitFor(st, v => v.line > 10 && v.state === 'still', still);
+    check(moved.line > 10 && moved.covers <= 120, `the wheel moves along the wall (${moved.line}% of the way, ${moved.covers} covers held)`);
+    // with the pointer resting on it, as it is for anyone scrolling: other covers come under it all the time
+    mouse('mouseMove', middle);
+    const drawn = await execW(`(async () => { const c = document.querySelector('.nx-stage'), room = document.querySelector('.nx-wall-room'), from = Number(c.dataset.frames); let n = 0; const until = performance.now() + ${2500 * SLOW}; while (performance.now() < until || n < 20) { await new Promise(requestAnimationFrame); n++; room.dispatchEvent(new WheelEvent('wheel', { deltaX: n % 40 < 20 ? 90 : -90 })); } return { n, drawn: Number(c.dataset.frames) - from }; })()`);
+    check(drawn.drawn > 3 && drawn.drawn <= drawn.n + 2, `it is drawn at most once for each frame of the display (${drawn.drawn} drawings in ${drawn.n} frames)`);
+    Object.assign(moved, await waitFor(st, v => v.state === 'still', still));
+    await sleep(400);
+    const songs = await execW(`(() => { const r = document.querySelector('[data-place=songs]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    mouse('mouseMove', songs); mouse('mouseDown', songs); mouse('mouseUp', songs);
+    s = await waitFor(st, v => v.page === 'songs');
+    check(s.page === 'songs', `the sidebar is in front of the covers: a click on it opens its page (${s.page})`);
+    await key('[', ['meta']);
+    s = await waitFor(st, v => v.page === 'wall' && v.line === moved.line, still);
+    check(s.page === 'wall' && s.line === moved.line, `and back is the same place on the wall (${s.line}%, was ${moved.line}%)`);
+
+    // keys
+    await execW(`document.querySelector('.nx-wall-room').focus(); 0`);
+    await key('Home'); s = await waitFor(st, v => v.at === 'Album 000');
+    for (const k of ['Right', 'Down', 'Down', 'Down', 'Down', 'Down']) await key(k);
+    s = await waitFor(st, v => v.at === 'Album 009' && v.state === 'still', still);
+    check(s.at === 'Album 009', `the arrows go from cover to cover, and stop at the last row (${s.at})`);
+    const tag = await execW(`(() => { const t = document.querySelector('.nx-tag').getBoundingClientRect(), b = document.querySelector('.nx-bar').getBoundingClientRect(); return { bottom: Math.round(t.bottom), bar: Math.round(b.top) }; })()`); // (16px above the bar is where the tag is held back, over a cover that the bar hides)
+    check(tag.bottom < tag.bar - 18, `the last row comes up clear of the player bar (${JSON.stringify(tag)})`);
+    await key('End'); s = await waitFor(st, v => v.at === `Album ${ALBUMS - 1}` && v.line === 100 && v.state === 'still', still);
+    check(s.at === `Album ${ALBUMS - 1}` && s.line === 100, `End is the last cover (${s.at}, ${s.line}%)`);
+
+    // searching deals only what matches; Escape gives the wall back where it was
+    for (const c of '037') await key(c);
+    s = await waitFor(st, v => v.of === 1);
+    check(s.query === '037' && s.of === 1, `typing finds an album ("${s.query}", ${s.of} cover)`);
+    await key('Escape');
+    s = await waitFor(st, v => v.of === ALBUMS && v.line === 100, still);
+    check(s.of === ALBUMS && s.line === 100, `and Escape brings the wall back to where it was (${s.of}, ${s.line}%)`);
+
+    // the graphics card may lose everything: the wall comes back by itself
+    // (the covers' edges are the only strong contrast there, so that is what is measured)
+    const seen = async () => { const shot = await mainWindow.webContents.capturePage({ x: 330, y: 110, width: 400, height: 200 }), d = shot.toBitmap(); let sum = 0, sq = 0; const n = d.length / 4; for (let i = 0; i < d.length; i += 4) { sum += d[i + 1]; sq += d[i + 1] ** 2; } return Math.sqrt(sq / n - (sum / n) ** 2); };
+    const seenBefore = await seen();
+    await execW(`(() => { const x = document.querySelector('.nx-stage').getContext('webgl2').getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 200); })()`);
+    await sleep(600);
+    s = await waitFor(st, v => v.covers > 20 && v.state === 'still', still);
+    const after = await seen();
+    check(s.covers > 20 && after > seenBefore * 0.5, `covers lost by the graphics card are loaded again (${s.covers}, contrast ${seenBefore.toFixed(1)} then ${after.toFixed(1)})`);
+    for (const [w, h] of [[861, 640], [860, 640], [561, 640], [380, 640]]) {
+      mainWindow.setContentSize(w, h);
+      await waitFor(`innerWidth`, v => v === w, { timeout: 1500 });
+      await sleep(400);
+      const bad = await execW(`(() => { const all = [...document.querySelectorAll('.nx-wallbar > *, .nx-bar button')].filter(e => e.checkVisibility()).map(e => [e.className || e.tagName, e.getBoundingClientRect()]).filter(([, r]) => r.width); const out = all.filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5).map(([n]) => n); const top = all.filter(([, r]) => r.top < 70); for (let i = 1; i < top.length; i++) if (top[i][1].left < top[i - 1][1].right - 1) out.push(top[i][0] + ' on ' + top[i - 1][0]); return out; })()`);
+      check(bad.length === 0, `at ${w}x${h} the bar over the wall fits (${bad.join(', ')})`);
+    }
+    // Up next opens beside the wall: the wall moves over, and its last cover still comes up whole
+    mainWindow.setContentSize(1200, 760);
+    await waitFor(`innerWidth`, v => v === 1200);
+    await execW(`document.querySelector('.nx-bar [aria-label="Up next"]').click(); document.querySelector('.nx-wall-room').focus(); 0`);
+    await waitFor(`!!document.querySelector('.nx-right')`, v => v);
+    await key('Home'); await key('End');
+    s = await waitFor(st, v => v.at === `Album ${ALBUMS - 1}` && v.line === 100 && v.state === 'still', still);
+    const room = await execW(`({ tag: Math.round(document.querySelector('.nx-tag').getBoundingClientRect().right), panel: Math.round(document.querySelector('.nx-right').offsetLeft) })`);
+    check(room.tag <= room.panel, `Up next beside the wall does not stand over its last cover (${JSON.stringify(room)})`);
+    await execW(`document.querySelector('.nx-bar [aria-label="Up next"]').click(); 0`);
+    // The window's own buttons (27 to 87px from the left, 27 to 41 from the top: NEW_LOOK_BUTTONS in main.js)
+    // are inside a panel or beside it, never across its edge, and nothing is under them.
+    if (process.platform === 'darwin') check(mainWindow.getWindowButtonPosition()?.x === 27, `the new design has its own place for the window's buttons (${JSON.stringify(mainWindow.getWindowButtonPosition())})`);
+    for (const [w, h] of [[1200, 760], [861, 640], [860, 640], [561, 640], [380, 640], [700, 400]]) for (const view of ['wall', 'library', 'now_playing']) {
+      mainWindow.setContentSize(w, h);
+      await execW(`window.__sonusTest.setView('${view}'); 0`);
+      await waitFor(`innerWidth === ${w} && innerHeight === ${h} && !document.getAnimations().some(a => a.playState === 'running')`, v => v, { timeout: 2500 * SLOW });
+      const under = await execW(`(() => { const L = { l: 27, r: 87, t: 27, b: 41 }, out = []; for (const e of document.querySelectorAll('.nx *')) { if (!e.checkVisibility({ opacityProperty: true }) || e.closest('.nx-hidden-words')) continue; const r = e.getBoundingClientRect(); if (!r.width || r.left >= L.r + 8 || r.right <= L.l - 8 || r.top >= L.b + 6 || r.bottom <= L.t - 6) continue; const name = e.className?.baseVal ?? (e.className || e.tagName); if (e.matches('.nx-glass')) { if (r.left > L.l - 8 || r.top > L.t - 8 || r.right < L.r + 8 || r.bottom < L.b + 8) out.push(name + ' edge'); } else if (e.matches('button, input, a, [role=slider], img, h1, h2, svg') || [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) out.push(name); } return out; })()`);
+      check(under.length === 0, `the window's buttons have their own place at ${w}x${h} on ${view} (${under.slice(0, 4).join(', ')})`);
+    }
+    mainWindow.setContentSize(1200, 760);
+    await execW(`window.__sonusTest.setView('library'); window.__sonusTest.setLibrary([]); 0`);
+    menuItem('view-new-design').click();
+    await waitFor(`window.__sonusTest?.look`, v => v !== 'new');
+    for (const f of [source, ...files]) await fs.rm(f, { force: true });
+  } catch (err) {
+    failures.push('wall: ' + String(err?.stack || err));
+  }
+
   if (wants('library')) try {
     const execL = (c) => mainWindow.webContents.executeJavaScript(c, true);
     const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
@@ -5108,7 +5238,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     check(loved === 4, `its Favourite marks them all (${loved})`);
 
     // carrying them: between two rows, and to the sidebar
-    const carry = async (from, to) => { const a = await box(from), b = typeof to === 'string' ? await box(to) : to; mouse('mouseMove', a); mouse('mouseDown', a); for (const k of [0.1, 0.3, 0.6, 0.9, 1, 1]) { mouse('mouseMove', { x: Math.round(a.x + (b.x - a.x) * k), y: Math.round(a.y + (b.y - a.y) * k) }, { modifiers: ['leftButtonDown'] }); await sleep(60); } const held = await execL(`document.querySelector('.nx-carried')?.textContent ?? null`); mouse('mouseUp', b); await sleep(200); return held; };
+    const carry = async (from, to) => { const a = await box(from), b = typeof to === 'string' ? await box(to) : to; mouse('mouseMove', a); mouse('mouseDown', a); for (const k of [0.1, 0.3, 0.6, 0.9, 1, 1]) { mouse('mouseMove', { x: Math.round(a.x + (b.x - a.x) * k), y: Math.round(a.y + (b.y - a.y) * k) }, { modifiers: ['leftButtonDown'] }); await sleep(60); } await waitFor(`!!document.querySelector('.nx-carried')${typeof to === 'string' ? ` && !!document.querySelector('${to}[data-over]')` : ''}`, v => v, { timeout: 5000 * SLOW }); await sleep(150 * SLOW); const held = await execL(`document.querySelector('.nx-carried')?.textContent ?? null`); mouse('mouseUp', b); await sleep(200); return held; };
     const first = await box(row(1));
     const held = await carry(row(4), { x: first.x, y: first.y - 26 });
     s = await waitFor(st, v => v.names.startsWith('38'));
@@ -5168,7 +5298,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     }
     await execL(`document.querySelector('h1 .nx-drop').click(); 0`);
     const places = await waitFor(`[...document.querySelectorAll('.nx-menu button')].map(b => b.textContent).join(', ')`, v => !!v);
-    check(places === 'Songs, Favourites, Add music…', `in a narrow window the page's name is the menu of places (${places})`);
+    check(/^(Wall, )?Songs, Favourites, Add music…$/.test(places), `in a narrow window the page's name is the menu of places (${places})`);
     await key('Escape');
     mainWindow.setContentSize(1200, 760);
     await sleep(300);
@@ -5289,7 +5419,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     const key = async (keyCode, modifiers = []) => { for (const type of ['keyDown', 'keyUp']) mainWindow.webContents.sendInputEvent({ type, keyCode, modifiers }); await sleep(80); };
     const box = (js, dy = 0) => execU(`(() => { const r = (${js}).getBoundingClientRect(); return { x: Math.round(r.left + Math.min(120, r.width / 2)), y: Math.round(r.top + r.height / 2 + ${dy}) }; })()`);
     const click = async (js) => { const at = await box(js); mouse('mouseMove', at); mouse('mouseDown', at); mouse('mouseUp', at); await sleep(80); };
-    const carry = async (from, to, dy = 0) => { await settled(); const a = await box(from), b = await box(to, dy); mouse('mouseMove', a); mouse('mouseDown', a); for (const k of [0.1, 0.3, 0.6, 0.9, 1, 1]) { mouse('mouseMove', { x: Math.round(a.x + (b.x - a.x) * k), y: Math.round(a.y + (b.y - a.y) * k) }, { modifiers: ['leftButtonDown'] }); await sleep(60); } mouse('mouseUp', b); await sleep(100); };
+    const carry = async (from, to, dy = 0) => { await settled(); const a = await box(from), b = await box(to, dy); mouse('mouseMove', a); mouse('mouseDown', a); for (const k of [0.1, 0.3, 0.6, 0.9, 1, 1]) { mouse('mouseMove', { x: Math.round(a.x + (b.x - a.x) * k), y: Math.round(a.y + (b.y - a.y) * k) }, { modifiers: ['leftButtonDown'] }); await sleep(60); } await waitFor(`!!document.querySelector('.nx-carried')`, v => v, { timeout: 5000 * SLOW }); await sleep(400 * SLOW); mouse('mouseUp', b); await sleep(100); };
     const libRow = (n) => `[...document.querySelectorAll('.nx-page .nx-row')].find(r => r.querySelector('b').textContent === 'Up ${n}')`;
     const upRow = (n) => `[...document.querySelectorAll('.nx-up .nx-row')].find(r => r.querySelector('b').textContent === 'Up ${n}')`;
     const up = `(() => { const of = (part) => [...document.querySelectorAll('.nx-up .nx-row[data-part=' + part + ']')].sort((a, b) => a.ariaPosInSet - b.ariaPosInSet).map(r => r.querySelector('b').textContent.slice(3)).join(''); const s = ${st}; return { ...s, open: !!document.querySelector('.nx-up'), side: !!document.querySelector('.nx-up.nx-right'), shown: of('added') + '|' + of('list'), is: s.added + '|' + s.list, played: of('played'), note: document.querySelector('.nx-up-note')?.textContent ?? null, active: document.querySelector('.nx-up .nx-row[data-active] b')?.textContent ?? null }; })()`;
@@ -5379,10 +5509,11 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
       await waitFor(`innerWidth`, v => v === w, { timeout: 1500 });
       for (const view of ['library', 'now']) {
         await execU(`window.__sonusTest.setView('${view}'); 0`);
-        await sleep(60);
+        await execU(`new Promise(r => { let n = 0; const f = () => (++n > 4 ? r(0) : requestAnimationFrame(f)); f(); })`); // (the page is drawn at this width)
         await execU(`(document.querySelector('.nx-up') ?? document.querySelector('.nx-b--upnext').click()); 0`);
-        u = await waitFor(up, v => v.open);
-        await sleep(600);
+        u = await waitFor(up, v => v.open, { timeout: 8000 * SLOW });
+        await sleep(100);
+        await waitFor(`!document.getAnimations().some(a => a.playState === 'running')`, v => v, { timeout: 4000 * SLOW });
         const page = await execU(`window.__sonusTest.getView()`);
         const bad = await execU(`(() => { const all = [...document.querySelectorAll('.nx-bar button, .nx-now button, .nx-now input, .nx-up [role=tab], .nx-up-head button, .nx-up-head span, .nx-page > header button, .nx-page > header input, .nx-side button')].filter(e => e.checkVisibility({ visibilityProperty: true })).map(e => [e.className || e.getAttribute('aria-label') || e.textContent, e.getBoundingClientRect()]).filter(([, r]) => r.width);
           const out = all.filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5).map(([n]) => n);
