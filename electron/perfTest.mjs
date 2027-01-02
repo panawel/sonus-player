@@ -254,7 +254,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
   }
 
   // The new design's other screens: Listen, Care and the three Chill scenes, then 20,000 songs added to an empty library.
-  if (mode === 'screens') {
+  if (mode === 'screens' || mode === 'chill') { // (`chill`: only its scenes)
     const openMs = (name, ready) => js(`new Promise((done) => { const t = performance.now(); window.__sonusTest.setView('${name}'); const look = () => requestAnimationFrame(() => (document.querySelector('${ready}') ? setTimeout(() => done(Math.round(performance.now() - t))) : performance.now() - t > 8000 ? done(null) : look())); look(); })`);
     const until = async (code, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await js(code)) return true; await sleep(100); } return false; };
     app.focus({ steal: true });
@@ -264,7 +264,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     mainWindow.setContentSize(1280, 800);
     await play(true);
     result.screens = {};
-    for (const [name, ready] of [['listen', '.nx-listen h2'], ['care', '.nx-care-gaps']]) {
+    for (const [name, ready] of mode === 'chill' ? [] : [['listen', '.nx-listen h2'], ['care', '.nx-care-gaps']]) {
       const out = { openMs: await openMs(name, ready) };
       await sleep(2500);
       out.playing = await watch();
@@ -289,6 +289,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       result.screens[`chill ${scene}`] = out;
       await view('library');
     }
+    if (mode === 'chill') { print(); return; }
     // (new names of the same small file: reading a real collection from a disk takes longer)
     await play(false);
     await js(`(() => { const t = window.__sonusTest; t.act('remove', t.getLibrary().map((x) => x.filePath)); return 0; })()`);

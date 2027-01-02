@@ -61,6 +61,8 @@ export default function ChillLivingPhoto({ photoUrl, fx, sceneW, sceneH, scale, 
     if (!canvas) return undefined;
     let cancelled = false;
     let rafId = 0;
+    let timer = 0;
+    let onVisible = null;
     let gl = null;
     // Without WebGL the scene IS the still photo: ready once that is decoded.
     const fail = () => {
@@ -118,14 +120,19 @@ export default function ChillLivingPhoto({ photoUrl, fx, sceneW, sceneH, scale, 
         const uTime = uloc('uTime');
         const state = fx.create ? fx.create() : {};
 
-        canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(rafId); fail(); });
+        canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(rafId); clearTimeout(timer); fail(); });
 
         const t0 = performance.now();
         let last = 0;
         let frames = 0;
         const frame = (now) => {
-          rafId = requestAnimationFrame(frame);
-          if (document.hidden || now - last < 1000 / FPS - 2) return;
+          rafId = 0;
+          if (document.hidden) return; // (`onVisible` starts it again)
+          const since = now - last;
+          if (since < 1000 / FPS - 2) { rafId = requestAnimationFrame(frame); return; }
+          // A timer sets the pace: asking for every display frame keeps the whole window drawing at the
+          // display's rate, 120 a second on a MacBook Pro, for a picture that changes 30 times.
+          timer = setTimeout(() => { timer = 0; rafId = requestAnimationFrame(frame); }, 1000 / FPS - 6);
           const dt = Math.min(0.25, (now - last) / 1000);
           last = now;
           // The drawing buffer follows the window: no more than the photo's own
@@ -144,6 +151,8 @@ export default function ChillLivingPhoto({ photoUrl, fx, sceneW, sceneH, scale, 
           if (frames === 1) { canvas.dataset.gl = 'ok'; canvas.dataset.live = 'true'; onReadyRef.current?.(); }
           if (frames % 10 === 0) canvas.dataset.frames = String(frames);
         };
+        onVisible = () => { if (!document.hidden && !rafId && !timer && canvas.dataset.gl !== 'fallback') rafId = requestAnimationFrame(frame); };
+        document.addEventListener('visibilitychange', onVisible);
         rafId = requestAnimationFrame(frame);
       } catch {
         fail();
@@ -153,6 +162,8 @@ export default function ChillLivingPhoto({ photoUrl, fx, sceneW, sceneH, scale, 
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
+      clearTimeout(timer);
+      if (onVisible) document.removeEventListener('visibilitychange', onVisible);
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
     };
   }, [photoUrl, fx, sceneW, sceneH]);

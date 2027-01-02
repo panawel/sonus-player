@@ -1546,24 +1546,15 @@ input[type="range"].top-progress-bar--narrow {
 }
 .chill-shadow {
   position: absolute;
-  left: 0;
-  top: 0;
-  width: 2752px;
-  height: 1536px;
   background: #000;
   opacity: 0.55;
-  filter: blur(7px);
   pointer-events: none;
 }
-.chill-shadow--pin { opacity: 0.7; filter: blur(3px); }
+.chill-shadow--pin { opacity: 0.7; }
 /* A second copy of the photo, clipped to the tonearm / spindle pin, drawn
    OVER the disc so they stay in front of the artwork. */
 .chill-cut {
   position: absolute;
-  left: 0;
-  top: 0;
-  width: 2752px;
-  height: 1536px;
   background-size: 2752px 1536px;
   background-repeat: no-repeat;
   pointer-events: none;

@@ -92,11 +92,12 @@ export async function smokeListen({ mainWindow, fixture, check, waitFor, sleep, 
     mainWindow.setContentSize(w, h);
     await waitFor('innerWidth', (v) => v === w);
     await steady((v) => v.names.length > 1);
-    const bad = await exec(`(() => { const out = [], box = (s) => document.querySelector(s)?.getBoundingClientRect(), over = (a, b) => a && b && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    // (the names follow the picture, which a slow machine draws a few times a second)
+    const bad = await waitFor(`(() => { const out = [], box = (s) => document.querySelector(s)?.getBoundingClientRect(), over = (a, b) => a && b && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
       const bar = box('.nx-bar'), tabs = box('.nx-listen-tabs'), up = box('.nx-listen-up'), names = [...document.querySelectorAll('.nx-listen-names > div')].filter((e) => e.style.visibility === 'visible').map((e) => e.getBoundingClientRect());
       const places = box('.nx-listen h1 .nx-drop'); if (over(up, places)) out.push('words on the menu of places'); if (up.top < 30) out.push('the words run off the top: ' + Math.round(up.top)); if (over(up, tabs)) out.push('words on the choices');
       for (const r of names) { if (over(r, bar)) out.push('a name on the bar'); if (names.some((x) => x !== r && over(x, r))) out.push('a name on another'); }
-      for (const b of document.querySelectorAll('.nx-listen-up button')) { const r = b.getBoundingClientRect(); if (!r.width) continue; if (r.right > innerWidth || !b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) out.push(b.textContent + ' is covered'); } return [...new Set(out)]; })()`);
+      for (const b of document.querySelectorAll('.nx-listen-up button')) { const r = b.getBoundingClientRect(); if (!r.width) continue; if (r.right > innerWidth || !b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) out.push(b.textContent + ' is covered'); } return [...new Set(out)]; })()`, (v) => !v.length, 5000);
     check(!bad.length, `at ${w}x${h} everything on Listen has its place (${bad.join(', ')})`);
     await shot(`listen-4-${w}`);
   }
