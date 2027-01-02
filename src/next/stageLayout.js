@@ -11,8 +11,12 @@ export const layoutKind = (w, h) => (h <= SHORT_MAX_HEIGHT ? 'short' : w < SIDE_
 // colours: no cover in focus, and its light held low everywhere (`q3` left of the window).
 const PAGE = { focus: 0, q0: -1, q1: -0.5, q2: 1, q3: -0.3 };
 
+// Behind the wall of covers the light is brighter: words there stand on glass.
+const WALL = { ...PAGE, q2: 0.45, q3: 2 };
+
 // `page`: a page of text stands in front. `textTop`: where the song's title starts (css px from the top). The light is fully calm there.
 export function stageLayout({ w, h, panel, page, textTop = h * 0.6 }) {
+  if (page === 'wall') return { ax: w / 2, ay: h * 0.45, as: Math.max(w, h) * 0.6, ...WALL };
   if (page) return { ax: w / 2, ay: h / 2, as: Math.max(w, h) * 0.6, ...PAGE };
   const kind = layoutKind(w, h);
   const y = Math.min(0.98, Math.max(0.02, textTop / h));

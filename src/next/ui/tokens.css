@@ -27,6 +27,7 @@
   --nx-round-cover: 9px;
   /* the frame: the window's edge, the sidebar, the player bar, the right panel */
   --nx-gap: 12px;
+  --nx-lights: 104px; /* the window's own buttons end at 87px (NEW_LOOK_BUTTONS in main.js) */
   --nx-side: 214px;
   --nx-bar: 84px;
   --nx-right: 288px;

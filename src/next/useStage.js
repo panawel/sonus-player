@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { coverCache, coverKey } from '../coverCache.js';
 import { createStage } from './stage.js';
 import { createLevels } from './levels.js';
@@ -9,8 +9,14 @@ import { stageLayout } from './stageLayout.js';
 // After that its small picture stands in, and sharpens in place.
 const COVER_WAIT_MS = 180;
 
-// Keeps the picture behind Now Playing (stage.js) in step with the player. Returns whether this
-// Mac can draw it at all; without it the page shows the plain cover (NextShell.jsx).
+const lightCover = async ({ thumb, name }) => {
+  try { if (thumb) return await coverFromUrl(thumb); } catch { /* its own colours then */ }
+  return coverFromName(name);
+};
+
+// Keeps the picture behind Now Playing (stage.js) in step with the player. Returns whether
+// this Mac can draw it at all (`ok`; without it the page shows the plain cover), the stage itself for a
+// page that draws on it, and `setLight`: another cover's light instead of the song's, or null.
 // A small window gives its own `layout` (the shape of stageLayout's), its `level` (the beat, when the
 // <audio> is in another window, in place of getAudio) and `coverPx` (how large a cover it needs);
 // `onCover` is called when a cover has been handed to the picture.
@@ -22,6 +28,7 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
   const coverShown = useRef(onCover);
   coverShown.current = onCover;
   const [ok, setOk] = useState(true);
+  const [light, setLight] = useState(null); // { id, thumb, name }
 
   useLayoutEffect(() => {
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -58,7 +65,24 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
 
   // The cover: the song's own full-size one, as soon as it is read and decoded.
   const path = track?.filePath ?? null, thumb = track?.thumb ?? null, name = track ? `${track.title} ${track.artist}` : 'Sonus';
+  const lightOn = page === 'wall' ? light : null;
   useEffect(() => {
+    if (!lightOn || stageRef.current?.cover === lightOn.id) return undefined;
+    let on = true;
+    lightCover(lightOn).then((cover) => { if (on && stageRef.current) stageRef.current.setCover({ key: lightOn.id, ...cover, again: () => lightCover(lightOn) }); else cover.source.close?.(); });
+    return () => { on = false; };
+  }, [lightOn]);
+  // A cover of the wall is played: it comes to the front from where it stood. `start` starts the song.
+  const fly = useCallback(async (from, tile, start) => {
+    const cover = stageRef.current?.cover === from.id ? null : await lightCover(from);
+    if (!start() || !stageRef.current) { cover?.source.close?.(); return false; }
+    if (cover) stageRef.current.setCover({ key: from.id, ...cover, again: () => lightCover(from) });
+    stageRef.current.growFrom(tile());
+    return true;
+  }, []);
+  const lit = !!lightOn;
+  useEffect(() => {
+    if (lit) return undefined;
     let on = true, best = 0;
     const id = path ? coverKey(path, thumb) : name;
     const show = async (url, rank) => {
@@ -80,7 +104,7 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
     const timer = setTimeout(() => { if (!best) show(thumb, 1); }, COVER_WAIT_MS);
     coverCache.get(id).then((url) => { if (on) { clearTimeout(timer); show(url || thumb, 2); } });
     return () => { on = false; clearTimeout(timer); };
-  }, [path, thumb, name, coverPx]);
+  }, [path, thumb, name, lit, coverPx]);
 
-  return ok;
+  return { ok, stageRef, setLight, fly };
 }

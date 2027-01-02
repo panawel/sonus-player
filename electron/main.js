@@ -55,6 +55,9 @@ const LOOK = process.argv.find((a) => a.startsWith('--look='))?.slice('--look='.
 // next launch (the page's own copy, src/look.js, can't be read this early). Switching looks while
 // running takes the glass away or gives it back, which is right to look at and costs a little more.
 const NEW_LOOK_BACK = '#0b0c10'; // as .nx in src/next/next.css: shows at the edge while resizing
+// Where its close, minimize and zoom buttons stand: as far in from the corner of the sidebar as that corner is
+// round, so they are inside the panel, not across its edge. --nx-lights in tokens.css keeps the rest clear of them.
+const NEW_LOOK_BUTTONS = { x: 27, y: 27 };
 const lookPath = () => path.join(app.getPath('userData'), 'look.txt');
 const savedLook = () => { if (LOOK) return LOOK; try { return fsSync.readFileSync(lookPath(), 'utf8').trim(); } catch { return 'classic'; } };
 let windowGlass = true;
@@ -70,6 +73,7 @@ function windowLook(look) { // what the page is wearing (menu:set-state)
   setWindowGlass(look !== 'new');
   if (look === lookNow) return;
   lookNow = look;
+  mainWindow?.setWindowButtonPosition?.(look === 'new' ? NEW_LOOK_BUTTONS : null);
   fs.writeFile(lookPath(), look).catch(() => {});
 }
 if (PERF) {
@@ -455,6 +459,7 @@ function createWindow() {
     vibrancy: windowGlass ? 'under-window' : undefined,
     visualEffectState: 'active',
     titleBarStyle: 'hiddenInset',
+    ...(windowGlass ? null : { trafficLightPosition: NEW_LOOK_BUTTONS }),
     transparent: windowGlass,
     backgroundColor: windowGlass ? '#00000000' : NEW_LOOK_BACK,
     show: !reopenStrip && !reopenSmall,

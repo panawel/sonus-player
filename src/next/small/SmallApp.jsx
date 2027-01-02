@@ -45,7 +45,7 @@ export default function SmallApp() {
   useEffect(() => { const c = cardRef.current; setBox({ w: c.clientWidth, h: c.clientHeight }); }, []);
   // The window opens once its picture has the song's cover (or has none to wait for).
   const ready = () => requestAnimationFrame(() => requestAnimationFrame(() => api?.smallReady?.()));
-  const drawn = useStage({
+  const { ok: drawn } = useStage({
     canvasRef, textRef, track, isPlaying, active: !!box, panel: null, page: false, size: useMemo(() => box ?? { w: 1, h: 1 }, [box]),
     layout: smallLayout, level: () => beat.current, coverPx: COVER_PX, onCover: ready,
   });
