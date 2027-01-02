@@ -291,6 +291,13 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await view('genre:rock');
     states.genrePlaying = await watch();
     result.genreScroll = await js(scroll);
+    // Search everything (⌘K): how soon it is there, each letter, and what its glass costs while it stays open.
+    result.searchMs = await js(`(async () => { const drawn = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r))), out = {}; let t = performance.now();
+      document.querySelector('.nx-place--find').click(); await drawn(); out.open = Math.round(performance.now() - t);
+      const field = document.querySelector('.nx-finder input'), set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; out.letters = [];
+      for (const v of ['s', 'so', 'son', 'song']) { t = performance.now(); set.call(field, v); field.dispatchEvent(new Event('input', { bubbles: true })); await drawn(); out.letters.push(Math.round(performance.now() - t)); } return out; })()`);
+    states.searchPlaying = await watch();
+    await js(`document.querySelector('.nx-dialog').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 0`);
     await view('now_playing');
     await sleep(3000);
     result.memoryAfterWallMb = await steadyMemoryMb();
