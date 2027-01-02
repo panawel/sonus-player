@@ -55,6 +55,23 @@
   .nx-b--previous .nx-icon, .nx-b--next .nx-icon { width: 28px; height: 28px; }
 }
 
+/* ── Chill Mode: the scene is ChillScene.jsx's, these are its buttons ─────── */
+.nx .chill-scene { z-index: 4; color: var(--nx-text); }
+.nx-under { opacity: 0; } /* (the song's own screen waits under the scene) */
+.nx .chill-scrim { inset: 0; height: auto; background: linear-gradient(transparent 48%, rgba(0, 0, 0, .74)), radial-gradient(90% 80% at 0 100%, rgba(0, 0, 0, .62) 20%, transparent); }
+.nx-chill { transition: opacity .6s; }
+.nx-chill[inert] { opacity: 0; pointer-events: none; }
+/* (the way in and the way out are in the same corner; dark, because what is under them can be white) */
+.nx-corner { position: absolute; right: 24px; top: 20px; z-index: 1; }
+.nx-corner .nx-button { background: rgba(0, 0, 0, .58); }
+.nx-corner .nx-button:hover { background: rgba(0, 0, 0, .78); }
+.nx-chill-scenes { position: absolute; right: 44px; bottom: 44px; display: flex; gap: 12px; }
+.nx-chill-scenes button { width: clamp(84px, 10vw, 118px); text-align: center; font-size: 13.5px; font-weight: 600; color: var(--nx-text-2); }
+.nx-chill-scenes img { display: block; width: 100%; aspect-ratio: 118 / 70; object-fit: cover; border-radius: 12px; margin-bottom: 7px; filter: brightness(.75); transition: filter var(--nx-quick); }
+.nx-chill-scenes button:is(:hover, [aria-pressed=true]) { color: #fff; }
+.nx-chill-scenes button:is(:hover, [aria-pressed=true]) img { filter: none; }
+.nx-chill-scenes button[aria-pressed=true] img { box-shadow: 0 0 0 2.5px #fff; }
+
 /* ── the words ────────────────────────────────────────────────────────────── */
 .nx-lyrics { position: absolute; top: 44px; bottom: 0; left: max(56%, calc(var(--nx-edge) + var(--nx-col) + 40px)); right: 0; }
 .nx-lyrics .lyrics-spot-scroll { padding: 22cqh 56px 46cqh 12px; mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 72%, transparent 96%); scrollbar-width: none; }
