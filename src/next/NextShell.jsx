@@ -30,6 +30,7 @@ import PlayerBar, { UpNextButton } from './PlayerBar.jsx';
 import UpNext from './UpNext.jsx';
 import SongDrag from './SongDrag.jsx';
 import Menu from './ui/Menu.jsx';
+import { IconButton } from './ui/Button.jsx';
 import Toast from './ui/Toast.jsx';
 
 // From this width Up next fits beside a Library page; below it, its button opens it on Now Playing.
@@ -257,6 +258,7 @@ export default function NextShell() {
   const on = useLatest({
     shuffle: toggleShuffle, previous: playPrev, play: togglePlay, next: () => playNext(false), repeat: toggleRepeat,
     seek: handleSeekChange, seekDown: handleSeekMouseDown, seekUp: handleSeekMouseUp, seekTo, volume: setVolume, mute: toggleMute,
+    small: () => window.electronAPI?.openSmallPlayer?.(),
     grow: () => go('now'), library: () => go(lastLibraryRef.current), add: askForFiles,
     lyrics: () => setBeside(panel === 'lyrics' ? null : 'lyrics'),
     upNext: () => {
@@ -305,7 +307,7 @@ export default function NextShell() {
             empty="Press the heart on a song to keep it here"
             listProps={{ current: path, isPlaying, rows, words, resetKey: `${sort.field} ${sort.dir} ${query.trim()}`, scrollTop: scrolls[page] || 0, onScroll: (top) => { if (!query) saveScroll(page, top); },
               onTogglePlay: togglePlay, onRemove: removeTracks, onMove: canMove ? onList.move : null, reveal, onRevealed: () => setReveal(null), followRef }} />}
-          <PlayerBar {...shared}><UpNextButton on={nextBeside} onClick={on.upNext} onDrop={onList.queue} /></PlayerBar>
+          <PlayerBar {...shared}><UpNextButton on={nextBeside} onClick={on.upNext} onDrop={onList.queue} /><IconButton name="small" label="Small player" disabled={!currentTrack} onClick={on.small} /></PlayerBar>
           {nextBeside && upNext}
         </>}
       </SongDrag>

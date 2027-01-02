@@ -10,7 +10,7 @@ describe('sanitizeSession', () => {
       isChillMode: true, isLyricsOpen: true, npBeside: true, place: '/m/a.mp3', playNext: ['/m/b.mp3'], history: ['/m/c.mp3'], visitors: ['/m/v.mp3'],
       playing: { kind: 'list', paths: ['/m/a.mp3', '/m/d.mp3'], order: ['/m/d.mp3', '/m/a.mp3'], at: '/m/a.mp3' },
       mix: { seedPath: '/m/a.mp3', paths: ['/m/d.mp3'] }, scroll: { library: 400, home: 20 },
-      detailScrolls: { 'artist:X': 120 }, libraryScroll: 400, stripOpen: true,
+      detailScrolls: { 'artist:X': 120 }, libraryScroll: 400, stripOpen: true, smallPlayer: null,
     };
     expect(sanitizeSession(s)).toEqual(s);
   });
@@ -39,10 +39,14 @@ describe('sanitizeSession', () => {
 
 describe('launchPlan', () => {
   it('reopens the strip only if it was open, and never in the smoke suite', () => {
-    expect(launchPlan({ stripOpen: true })).toEqual({ openStrip: true });
-    expect(launchPlan({ stripOpen: false })).toEqual({ openStrip: false });
-    expect(launchPlan(null)).toEqual({ openStrip: false });
-    expect(launchPlan({ stripOpen: true }, { smoke: true })).toEqual({ openStrip: false });
+    expect(launchPlan({ stripOpen: true })).toEqual({ openStrip: true, openSmall: null });
+    expect(launchPlan({ stripOpen: false })).toEqual({ openStrip: false, openSmall: null });
+    expect(launchPlan(null)).toEqual({ openStrip: false, openSmall: null });
+    expect(launchPlan({ stripOpen: true }, { smoke: true })).toEqual({ openStrip: false, openSmall: null });
+    // the small player belongs to the new design: the old one must not stay hidden behind it
+    expect(launchPlan(sanitizeSession({ smallPlayer: 'card' }), { look: 'new' })).toEqual({ openStrip: false, openSmall: 'card' });
+    expect(launchPlan(sanitizeSession({ smallPlayer: 'card' }))).toEqual({ openStrip: false, openSmall: null });
+    expect(launchPlan(sanitizeSession({ smallPlayer: 'huge' }), { look: 'new' })).toEqual({ openStrip: false, openSmall: null });
   });
 });
 

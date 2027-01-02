@@ -17,15 +17,22 @@ const lightCover = async ({ thumb, name }) => {
 // Keeps the picture behind Now Playing (stage.js) in step with the player. Returns whether
 // this Mac can draw it at all (`ok`; without it the page shows the plain cover), the stage itself for a
 // page that draws on it, and `setLight`: another cover's light instead of the song's, or null.
-export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, page, size, getAudio }) {
+// A small window gives its own `layout` (the shape of stageLayout's), its `level` (the beat, when the
+// <audio> is in another window, in place of getAudio) and `coverPx` (how large a cover it needs);
+// `onCover` is called when a cover has been handed to the picture.
+export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, page, size, getAudio, layout = stageLayout, level, coverPx, onCover }) {
   const stageRef = useRef(null);
   const levelsRef = useRef(null);
+  const levelRef = useRef(level);
+  levelRef.current = level;
+  const coverShown = useRef(onCover);
+  coverShown.current = onCover;
   const [ok, setOk] = useState(true);
   const [light, setLight] = useState(null); // { id, thumb, name }
 
   useLayoutEffect(() => {
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    const stage = createStage(canvasRef.current, { calm, level: () => levelsRef.current?.read() ?? 0 });
+    const stage = createStage(canvasRef.current, { calm, level: () => levelRef.current?.() ?? levelsRef.current?.read() ?? 0 });
     stageRef.current = stage;
     setOk(stage.ok);
     return () => { stage.destroy(); stageRef.current = null; };
@@ -35,13 +42,13 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
   const { w, h } = size;
   const title = track?.title;
   useLayoutEffect(() => {
-    const place = () => stageRef.current?.setLayout(stageLayout({ w, h, panel, page, textTop: textRef.current?.getBoundingClientRect().top }));
+    const place = () => stageRef.current?.setLayout(layout({ w, h, panel, page, textTop: textRef.current ? textRef.current.getBoundingClientRect().top - canvasRef.current.getBoundingClientRect().top : undefined }));
     place();
     stageRef.current?.resize(w, h, window.devicePixelRatio);
     const watch = new ResizeObserver(place); // a longer title starts higher
     if (textRef.current) watch.observe(textRef.current);
     return () => watch.disconnect();
-  }, [w, h, panel, page, title, textRef]);
+  }, [w, h, panel, page, title, textRef, canvasRef, layout]);
 
   useEffect(() => { stageRef.current?.setPlaying(isPlaying); }, [isPlaying]);
   useEffect(() => { stageRef.current?.setActive(active); }, [active]);
@@ -49,7 +56,7 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
   // The beat. The <audio> exists only while a song is loaded.
   const hasTrack = !!track;
   useEffect(() => {
-    const audio = hasTrack && active ? getAudio() : null;
+    const audio = hasTrack && active ? getAudio?.() : null;
     if (!audio) return undefined;
     const levels = createLevels(audio);
     levelsRef.current = levels;
@@ -80,13 +87,14 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
     const id = path ? coverKey(path, thumb) : name;
     const show = async (url, rank) => {
       const make = async () => {
-        try { return url ? await coverFromUrl(url) : coverFromName(name); } catch (err) { if (rank < 2) throw err; return coverFromName(name); }
+        try { return url ? await coverFromUrl(url, coverPx) : coverFromName(name); } catch (err) { if (rank < 2) throw err; return coverFromName(name); }
       };
       let cover;
       try { cover = await make(); } catch { return; }
       if (!on || rank <= best || !stageRef.current) { cover.source.close?.(); return; }
       best = rank;
       stageRef.current.setCover({ key: id, ...cover, again: make });
+      coverShown.current?.();
     };
     // (nothing loaded: a moment's wait, or every launch would melt from this into the restored song)
     if (!path) { const t = setTimeout(() => show(null, 2), 700); return () => { on = false; clearTimeout(t); }; }
@@ -96,7 +104,7 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
     const timer = setTimeout(() => { if (!best) show(thumb, 1); }, COVER_WAIT_MS);
     coverCache.get(id).then((url) => { if (on) { clearTimeout(timer); show(url || thumb, 2); } });
     return () => { on = false; clearTimeout(timer); };
-  }, [path, thumb, name, lit]);
+  }, [path, thumb, name, lit, coverPx]);
 
   return { ok, stageRef, setLight, fly };
 }

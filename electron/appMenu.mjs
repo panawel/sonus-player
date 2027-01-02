@@ -105,6 +105,9 @@ export function applyMenuState(menu, state) {
   set('controls-favourite', { enabled: hasTrack, label: state.isFavourite ? 'Remove from Favourites' : 'Add to Favourites' });
   set('controls-go-to-current', { enabled: hasTrack });
   set('view-new-design', { checked: state.look === 'new' });
+  // (the new design's own names and small player)
+  set('file-mini', { label: state.look === 'new' ? 'Small Player' : 'Mini Mode' });
+  set('file-strip', { label: state.look === 'new' ? 'Dock Player' : 'Strip Mode' });
   // (the new design has no Chill mode yet)
   set('file-chill', { enabled: hasTrack && state.look !== 'new' });
   set('controls-shuffle', { checked: !!state.isShuffle });

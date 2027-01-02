@@ -37,13 +37,14 @@
 .nx-buttons-l input { flex: 0 0 76px !important; }
 .nx-buttons-r { justify-content: flex-end; margin-right: -9px; }
 .nx-buttons-r .nx-b { width: 38px; }
+@container (max-width: 570px) { .nx-buttons-r .nx-b { width: 32px; } }
 /* too little width for the volume's slider: every button stays, the slider goes */
 @container (max-width: 520px) {
   .nx-buttons { grid-template-columns: auto 1fr; }
   .nx-buttons-l { display: none !important; }
   .nx-buttons-c { margin-left: -11px; }
 }
-@container (max-width: 400px) { .nx-buttons-r .nx-b { width: 32px; } }
+@container (max-width: 400px) { .nx-buttons-r .nx-b--small { display: none; } } /* (it is in the File menu) */
 @container (max-width: 370px) {
   .nx-b { width: 36px; }
   .nx-b[data-play] { width: 50px; }
@@ -182,9 +183,15 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 .nx-bar .nx-volume input { flex: 0 0 64px; }
 .nx-bar .nx-seek { position: absolute; left: 84px; right: 20px; bottom: 6px; }
 @container (max-width: 720px) {
-  .nx-who { width: calc(100% - 84px - 326px); }
-  .nx-bar-c { left: auto; right: 94px; transform: none; }
+  .nx-who { width: calc(100% - 84px - 366px); }
+  .nx-bar-c { left: auto; right: 134px; transform: none; }
   .nx-bar .nx-volume { display: none; }
+}
+/* (the small player's button: also in the File menu, and on the song's own screen) */
+@container (max-width: 640px) {
+  .nx-who { width: calc(100% - 84px - 326px); }
+  .nx-bar-c { right: 94px; }
+  .nx-bar .nx-b--small { display: none; }
 }
 @container (max-width: 560px) {
   .nx-who { width: calc(100% - 84px - 240px); }

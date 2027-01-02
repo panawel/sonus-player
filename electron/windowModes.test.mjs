@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { modeBounds, NARROW_WIDTH, NARROW_HEIGHT, MINI_WIDTH, MINI_HEIGHT } from './windowModes.mjs';
+import { modeBounds, NARROW_WIDTH, NARROW_HEIGHT, MINI_WIDTH, MINI_HEIGHT, smallBounds, smallVisible, SMALL_SIZES, SMALL_MARGIN, SMALL_GAP } from './windowModes.mjs';
 
 const wa = { x: 0, y: 25, width: 1440, height: 875 };
 const min = [380, 180];
@@ -140,5 +140,29 @@ describe('strip mode geometry', () => {
     expect(stripCapsuleHeight(51)).toBe(40);
     expect(stripCapsuleHeight(91)).toBe(40);
     expect(stripCapsuleHeight(38)).toBe(32);
+  });
+});
+
+describe('smallBounds', () => {
+  const area = { x: 1440, y: 25, width: 1440, height: 800 };
+  it('the first time it stands in the bottom right corner of its screen', () => {
+    for (const size of Object.keys(SMALL_SIZES)) {
+      const b = smallBounds(size, area);
+      expect([b.width, b.height]).toEqual(SMALL_SIZES[size]);
+      expect([b.x + b.width, b.y + b.height]).toEqual([2880 - SMALL_GAP, 825 - SMALL_GAP]);
+    }
+  });
+  it('comes back to where it was left', () => {
+    expect(smallBounds('card', area, { x: 1600, y: 90 })).toEqual({ x: 1600, y: 90, width: 304, height: 486 });
+  });
+  it('is never off its screen, or under the menu bar, whatever was saved', () => {
+    expect(smallBounds('card', area, { x: -500, y: -500 })).toMatchObject({ x: 1440, y: 25 });
+    expect(smallBounds('card', area, { x: 9999, y: 9999 })).toMatchObject({ x: 2880 - 304, y: 825 - 486 });
+    expect(smallBounds('card', area, { x: 'a', y: null })).toEqual(smallBounds('card', area));
+  });
+  it('a see-through window is larger by its shadow, and what shows stays in the same place', () => {
+    const glass = smallBounds('card', area, { x: 1440, y: 25 }, true);
+    expect(glass).toEqual({ x: 1440 - SMALL_MARGIN, y: 25 - SMALL_MARGIN, width: 304 + 2 * SMALL_MARGIN, height: 486 + 2 * SMALL_MARGIN });
+    expect(smallVisible(glass, true)).toEqual({ x: 1440, y: 25, width: 304, height: 486 });
   });
 });
