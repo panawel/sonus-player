@@ -87,6 +87,19 @@ export async function smokeChill({ mainWindow, parseFilePaths, fixture, check, m
     if (id !== 'turntable') await press(`.nx-chill-scenes [data-scene-id=${id}]`);
     const up = await inChill(id);
     check(up?.scene === id && await exec(`localStorage.getItem('sonus.chillScene') === '${id}' && document.querySelector('.nx-chill-scenes [aria-pressed=true]').dataset.sceneId === '${id}'`), `its picture switches to the ${id} scene and it is remembered (${JSON.stringify(up)})`);
+    // The living photos rest with the music, and get going with it.
+    const photo = `(() => { const c = document.querySelector('.chill-living'); return { gl: c.dataset.gl, state: c.dataset.state, frames: Number(c.dataset.frames || 0), flash: document.querySelector('[data-chill-room-overlays]')?.dataset.flash ?? '0.00' }; })()`;
+    if (id !== 'turntable' && (await waitFor(photo, (v) => v && v.gl !== 'pending', 9000)).gl === 'ok') {
+      const going = await waitFor(photo, (v) => v.frames >= 10, 9000);
+      await exec(`document.querySelector('audio').pause(); 0`);
+      const rest = await waitFor(photo, (v) => v.state === 'still', 9000 * SLOW);
+      await sleep(1200);
+      const stillThere = await exec(photo);
+      check(going.state === 'moving' && rest.state === 'still' && stillThere.frames === rest.frames && rest.flash === '0.00', `paused, the ${id} scene comes to rest and draws nothing (${JSON.stringify([going, rest, stillThere])})`);
+      await exec(`document.querySelector('audio').play(); 0`);
+      const again = await waitFor(photo, (v) => v.state === 'moving' && v.frames >= rest.frames + 10, 9000 * SLOW);
+      check(again.state === 'moving' && again.frames >= rest.frames + 10, `and moves again with the music (${JSON.stringify(again)})`);
+    }
     await wake();
     await shot(`chill-${id}`);
     await exec(`(() => { const s = document.createElement('style'); s.id = 'smoke-bare'; s.textContent = '.nx-chill.nx-now > * { opacity: 0 !important; animation: none !important }'; document.head.append(s); })()`);

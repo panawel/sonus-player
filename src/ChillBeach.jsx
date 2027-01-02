@@ -21,7 +21,7 @@ export default function ChillBeach({ scene, framing, dpr, arts, artworkRgb, titl
   return (
     <>
       <ChillLivingPhoto
-        photoUrl={scene.photo} fx={scene.fx}
+        photoUrl={scene.photo} fx={scene.fx} liveState={{ isPlaying }}
         sceneW={BEACH_W} sceneH={BEACH_H} scale={framing.k * dpr} onFrame={onFrame} onReady={onReady}
       />
       <div className="chill-phone-sway" ref={swayRef}>
