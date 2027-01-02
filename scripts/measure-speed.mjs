@@ -5,6 +5,8 @@
 //   node scripts/measure-speed.mjs [same] --new-design   the new design instead (View > New Design)
 //   node scripts/measure-speed.mjs [same] --why     what the GPU is busy with while a song plays
 //
+//   node scripts/measure-speed.mjs [same] --new-design --lyrics   Now Playing alone, its timed lyrics moving
+//
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus
 // and leave the Mac alone while it runs (~2 min), on power: the GPU number includes every app. The
 // electron/perfTest.mjs header says what each number means. Prints the result and saves it as a .json file.
@@ -92,6 +94,8 @@ try {
   makeLibrary();
   if (args.includes('--why')) {
     console.log(JSON.stringify((await launch('why')).why, null, 2));
+  } else if (args.includes('--lyrics')) {
+    console.log(JSON.stringify((await launch('lyrics')).lyrics));
   } else {
     await launch('launch'); // the first one fills the caches: not counted
     const times = [];
