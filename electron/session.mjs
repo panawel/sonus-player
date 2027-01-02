@@ -10,6 +10,7 @@
 // half-written by a crash, and a bad value must never stop the app from opening.
 
 const VIEWS = new Set(['home', 'library', 'now_playing']);
+const SMALL = new Set(['card', 'square', 'compact']);
 const REPEAT = new Set(['off', 'all', 'one']);
 export const SESSION_LIST_MAX = 500; // queue / history / a mix's songs: far more than anyone keeps
 // The list that is playing (src/playQueue.js, QUEUE_SAVE_MAX there): a details page or a decade
@@ -68,11 +69,13 @@ export function sanitizeSession(raw) {
     detailScrolls: numbers(s.detailScrolls),
     libraryScroll: Number.isFinite(s.libraryScroll) && s.libraryScroll > 0 ? s.libraryScroll : 0,
     stripOpen: s.stripOpen === true,
+    smallPlayer: SMALL.has(s.smallPlayer) ? s.smallPlayer : null, // the new design's small player, if it was open
   };
 }
 
-// What main.js does at launch with the saved session: reopen the strip if it was open when the
-// app quit (never in the smoke suite, which always starts from a fresh profile anyway).
-export function launchPlan(session, { smoke = false } = {}) {
-  return { openStrip: !smoke && !!session?.stripOpen };
+// What main.js does at launch with the saved session: reopen the strip, or the new design's small
+// player, if it was open when the app quit (never in the smoke suite, which always starts from a fresh profile anyway).
+export function launchPlan(session, { smoke = false, look = 'classic' } = {}) {
+  const openStrip = !smoke && !!session?.stripOpen;
+  return { openStrip, openSmall: !smoke && !openStrip && look === 'new' ? session?.smallPlayer ?? null : null };
 }

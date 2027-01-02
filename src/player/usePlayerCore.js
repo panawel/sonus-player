@@ -1071,6 +1071,10 @@ export function usePlayerCore({ look = 'classic' } = {}) {
       a.currentTime = t;
       playbackClock.jump(t);
     },
+    // (from the new design's small player only)
+    volume: (v) => { if (Number.isFinite(v)) setVolume(Math.min(1, Math.max(0, v))); },
+    favourite: () => { const t = currentTrackRef.current; if (t) setFavourite([t.filePath], !t.favourite); },
+    'edit-tags': () => { if (currentTrackRef.current) window.electronAPI?.openTagEditor?.(currentTrackRef.current); },
   };
   React.useEffect(() => window.electronAPI?.onStripCommand?.(({ cmd, value }) => stripCommandsRef.current[cmd]?.(value)), []);
 

@@ -8,7 +8,8 @@
 // (Run through Electron as Node: it needs a WebSocket, which the system Node lacks.) Cases:
 //   1. a visible window (the mini player): exits on one Quit, keeps its size;
 //   2. the main window hidden (closed with the red button / Cmd+W): exits on one Quit;
-//   3. Strip mode: exits on one Quit, and reopens as the strip.
+//   3. Strip mode: exits on one Quit, and reopens as the strip;
+//   4. the new design's small player (the Card): the same, and also while it is hidden.
 // Prints one CHECK_QUIT_RESULT:{...} line and exits 0/1. Needs Swift (Xcode's command line tools)
 // to list on-screen windows.
 const { spawn, execFileSync } = require('child_process');
@@ -48,9 +49,10 @@ function launch(profile, extra = []) {
   return child.pid;
 }
 // Asks the main page (over the remote-debugging port) to close its window, as the red button does.
-async function closeMainWindow(port) {
+// `of`: part of another window's address, to close that one instead.
+async function closeMainWindow(port, of) {
   const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-  const page = targets.find((t) => t.type === 'page' && !t.url.includes('strip=1') && !t.url.includes('editor=1'));
+  const page = targets.find((t) => t.type === 'page' && (of ? t.url.includes(of) : !t.url.includes('strip=1') && !t.url.includes('editor=1')));
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r) => { ws.onopen = r; });
   ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'window.close(); 0' } }));
@@ -115,6 +117,36 @@ const kill = (pid) => { if (alive(pid)) try { process.kill(pid, 'SIGKILL'); } ca
       kill(pid);
       const st = JSON.parse(fs.readFileSync(path.join(p, 'window-state.json'), 'utf8'));
       check(st.width === 420 && st.height === 260, `strip: the window behind it keeps its size (${st.width}x${st.height})`);
+    }
+    // 4. the new design's small player
+    {
+      const p = newProfile('small'); profiles.push(p);
+      fs.writeFileSync(path.join(p, 'window-state.json'), windowState(900, 640));
+      fs.writeFileSync(path.join(p, 'session.json'), JSON.stringify({ smallPlayer: 'card' }));
+      const port = 9400 + Math.floor(Math.random() * 400);
+      const isCard = (wins) => wins.length === 1 && wins[0].w === 304 + 88 && wins[0].h === 486 + 88; // (with the room for its shadow)
+      const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(p, 'session.json'), 'utf8')).smallPlayer; } catch { return null; } };
+      let pid = launch(p, ['--look=new']);
+      await sleep(6000);
+      let wins = windowsOf(pid);
+      check(isCard(wins), `small: it opens as the Card, nothing else on screen (${JSON.stringify(wins)})`);
+      quit(pid);
+      check(await waitExit(pid), 'small: one Quit exits the app');
+      kill(pid);
+      check(saved() === 'card', `small: quitting remembers it was open (saved ${saved()})`);
+      pid = launch(p, ['--look=new', `--remote-debugging-port=${port}`]);
+      await sleep(6000);
+      wins = windowsOf(pid);
+      check(isCard(wins), `small: reopened, it is the Card again (${JSON.stringify(wins)})`);
+      await closeMainWindow(port, 'small=');
+      await sleep(800);
+      check(alive(pid) && windowsOf(pid).length === 0, 'small: closing it hides it, and the app keeps running');
+      quit(pid);
+      check(await waitExit(pid), 'small: hidden, one Quit exits the app too');
+      kill(pid);
+      check(saved() === 'card', `small: and it is still remembered (saved ${saved()})`);
+      const st = JSON.parse(fs.readFileSync(path.join(p, 'window-state.json'), 'utf8'));
+      check(st.width === 900 && st.height === 640, `small: the window behind it keeps its size (${st.width}x${st.height})`);
     }
   } catch (err) {
     failures.push(`error: ${err.stack || err}`);

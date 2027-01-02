@@ -3,7 +3,7 @@
 //
 //   node scripts/measure-speed.mjs [path/to/Sonus.app | electron] [--songs=20000] [--launches=5]
 //   node scripts/measure-speed.mjs [same] --new-design   the new design instead (View > New Design)
-//   node scripts/measure-speed.mjs [same] --small   the small player, in a solid and a see-through window (~3 min)
+//   node scripts/measure-speed.mjs [same] --small   the small player instead (~2 min)
 //   node scripts/measure-speed.mjs [same] --why     what the GPU is busy with while a song plays
 //
 // "electron" (the default) measures the code in this folder: run `npx vite build` first. Quit Sonus

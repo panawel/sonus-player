@@ -162,34 +162,41 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     return;
   }
 
-  // The small player in both kinds of window: solid (macOS's corners and shadow) and see-through (our
-  // own, rounder). Each is measured twice, in turns, so drift shows; then what the shadow and the beat cost.
+  // The small player, as it is and with what might hold it back taken away. Each is measured twice, in
+  // turns, so drift shows. (Solid against see-through was measured first: no difference.)
   if (mode === 'small') {
-    const noShadow = '.sm { box-shadow: none !important; }';
-    const rounds = [['solid', {}], ['glass', { glass: true }], ['solidAgain', {}], ['glassAgain', { glass: true }], ['glassNoShadow', { glass: true, css: noShadow }], ['solidNoBeat', { noBeat: true }]];
+    const free = { prefs: { backgroundThrottling: false } };
+    const rounds = [['asIs', {}], ['unthrottled', free], ['asIsAgain', {}], ['unthrottledAgain', free], ['solid', { glass: false }]];
+    // How promptly this page is woken, in ms: a run of display frames, a 26ms timer, and one frame asked
+    // for after a rest. (The picture needs all three: stage.js.)
+    const pace = `(async () => {
+      const mid = (a) => Math.round(a.sort((x, y) => x - y)[Math.floor(a.length / 2)] * 10) / 10, raf = () => new Promise(requestAnimationFrame), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const frames = [], timers = [], firsts = []; let t = await raf();
+      for (let i = 0; i < 60; i++) { const n = await raf(); frames.push(n - t); t = n; }
+      for (let i = 0; i < 25; i++) { let a = performance.now(); await wait(26); const b = performance.now(); timers.push(b - a); await raf(); firsts.push(performance.now() - b); }
+      return { frame: mid(frames), timer26: mid(timers), firstFrame: mid(firsts), focused: document.hasFocus(), hidden: document.hidden };
+    })()`;
     app.focus({ steal: true });
     mainWindow.hide(); await sleep(1500);
     result.idle = await watch();
     mainWindow.show(); mainWindow.focus();
     await view('now_playing');
     await play(true);
-    result.bigWindow = { playing: await watch(), memoryMb: await memoryMb() };
+    result.bigWindow = { playing: await watch(), pace: await js(pace), memoryMb: await memoryMb() };
     result.small = {};
-    for (const [name, { glass, css, noBeat }] of rounds) {
-      const win = await smallPlayer.open({ size: 'card', glass });
-      if (css) await win.webContents.insertCSS(css);
-      await js(`window.__sonusNoBeat = ${!!noBeat}; 0`);
+    for (const [name, options] of rounds) {
+      const win = await smallPlayer.open({ size: 'card', ...options });
       await play(true);
       await sleep(2000);
-      const out = { shown: win.isVisible() && !mainWindow.isVisible(), playing: await watch(win) };
-      if (!css && !noBeat) {
+      const out = { shown: win.isVisible() && !mainWindow.isVisible(), playing: await watch(win), pace: await win.webContents.executeJavaScript(pace, true) };
+      if (name.startsWith('asIs')) {
         out.memoryMb = await memoryMb();
         await play(false);
         await sleep(2000);
         out.paused = await watch(win);
       }
       result.small[name] = out;
-      smallPlayer.close();
+      await smallPlayer.close();
       await sleep(1500);
     }
     print();

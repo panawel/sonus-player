@@ -12,12 +12,15 @@ const COVER_WAIT_MS = 180;
 // Keeps the picture behind Now Playing (stage.js) in step with the player. Returns whether this
 // Mac can draw it at all; without it the page shows the plain cover (NextShell.jsx).
 // A small window gives its own `layout` (the shape of stageLayout's), its `level` (the beat, when the
-// <audio> is in another window, in place of getAudio) and `coverPx` (how large a cover it needs).
-export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, page, size, getAudio, layout = stageLayout, level, coverPx }) {
+// <audio> is in another window, in place of getAudio) and `coverPx` (how large a cover it needs);
+// `onCover` is called when a cover has been handed to the picture.
+export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, page, size, getAudio, layout = stageLayout, level, coverPx, onCover }) {
   const stageRef = useRef(null);
   const levelsRef = useRef(null);
   const levelRef = useRef(level);
   levelRef.current = level;
+  const coverShown = useRef(onCover);
+  coverShown.current = onCover;
   const [ok, setOk] = useState(true);
 
   useLayoutEffect(() => {
@@ -67,6 +70,7 @@ export function useStage({ canvasRef, textRef, track, isPlaying, active, panel, 
       if (!on || rank <= best || !stageRef.current) { cover.source.close?.(); return; }
       best = rank;
       stageRef.current.setCover({ key: id, ...cover, again: make });
+      coverShown.current?.();
     };
     // (nothing loaded: a moment's wait, or every launch would melt from this into the restored song)
     if (!path) { const t = setTimeout(() => show(null, 2), 700); return () => { on = false; clearTimeout(t); }; }

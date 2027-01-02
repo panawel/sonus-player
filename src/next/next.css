@@ -176,9 +176,14 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 .nx-bar .nx-volume input { flex: 0 0 64px; }
 .nx-bar .nx-seek { position: absolute; left: 84px; right: 20px; bottom: 6px; }
 @container (max-width: 720px) {
-  .nx-who { width: calc(100% - 84px - 200px); }
-  .nx-bar-c { left: auto; right: 54px; transform: none; }
+  .nx-who { width: calc(100% - 84px - 240px); }
+  .nx-bar-c { left: auto; right: 94px; transform: none; }
   .nx-bar :is(.nx-volume, .nx-b--shuffle, .nx-b--repeat) { display: none; }
+}
+@container (max-width: 480px) {
+  .nx-who { width: calc(100% - 84px - 200px); }
+  .nx-bar-c { right: 54px; }
+  .nx-bar .nx-b--small { display: none; } /* (it is in the File menu, and on the song's own screen) */
 }
 
 /* the place at the right, for what stands beside every page */

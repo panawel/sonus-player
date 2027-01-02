@@ -15,6 +15,7 @@ const PATHS = {
   plus: <path className="nx-line" d="M12 4.500v15M4.5 12h15" />,
   note: <path d="M9.500 4.700v9.500a3.700 3.700 0 1 0 2.300 3.400V8.300l6.700-1.500v5.400a3.700 3.700 0 1 0 2.300 3.400V3.300c0-.8-.7-1.400-1.500-1.200l-8.300 1.400c-.9.200-1.500.5-1.500 1.200z" />,
   grow: <path className="nx-line" d="M14 4.500h5.500V10M19 5l-6 6M10 19.500H4.500V14M5 19l6-6" />,
+  small: <><rect className="nx-line" x="3" y="5" width="18" height="14" rx="3.5" /><rect x="11.5" y="11" width="6.5" height="5" rx="1.3" /></>,
   close: <path className="nx-line" d="m6.5 6.5 11 11m0-11-11 11" />,
 };
 

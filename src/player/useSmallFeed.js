@@ -37,7 +37,7 @@ export function useSmallFeed({ audioRef, currentTrack, isPlaying, duration, volu
     const audio = isSmall && hasTrack && isPlaying ? audioRef.current : null;
     if (!audio) return undefined;
     const levels = createLevels(audio);
-    const timer = setInterval(() => { if (!window.__sonusNoBeat) api().tellSmall('level', levels.read()); }, BEAT_MS);
+    const timer = setInterval(() => api().tellSmall('level', levels.read()), BEAT_MS);
     return () => { clearInterval(timer); levels.close(); };
   }, [isSmall, hasTrack, isPlaying, audioRef]);
 

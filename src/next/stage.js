@@ -5,7 +5,7 @@
 //   - a song change or a layout change: up to 60 frames a second, until it settles (about a second)
 //   - a song playing: 30 a second, for the slow flow of the light and its answer to the music
 //   - paused: the flow slows to a stop, then nothing at all is drawn
-//   - window hidden, or the strip showing: nothing at all
+//   - window hidden, or a small player showing: nothing at all, and its full-size picture is let go
 // The timer, not requestAnimationFrame, sets the pace between frames: asking for an animation frame
 // keeps the whole page drawing at the display's rate (120 a second on a MacBook Pro).
 const AMBIENT_MS = 1000 / 30;
@@ -65,7 +65,7 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   let playing = false, active = true, destroyed = false;
   let time = 20, flow = 0, energy = 0, key = [0.16, 0.17, 0.2], keyTo = key;
   let last = 0, timer = 0, raf = 0;
-  let pw = 0, ph = 0, scale = 1;
+  let pw = 0, ph = 0, scale = 1, resting = 0;
 
   const init = () => {
     gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false });
@@ -175,6 +175,13 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     raf = requestAnimationFrame(frame);
   };
 
+  const fit = () => {
+    const w = active ? pw : 1, h = active ? ph : 1;
+    if (canvas.width === w && canvas.height === h) return;
+    canvas.width = w; canvas.height = h;
+    if (awake()) draw(0); // in the same frame: a resized canvas is empty until it is drawn
+  };
+
   const onVisible = () => { last = 0; wake(); };
   const onLost = (e) => { e.preventDefault(); lost = true; };
   const onRestored = () => {
@@ -214,15 +221,22 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
     resize(w, h, dpr) {
       scale = Math.min(dpr || 1, Math.sqrt(MAX_PIXELS / Math.max(1, w * h)));
       pw = Math.max(1, Math.round(w * scale)); ph = Math.max(1, Math.round(h * scale));
-      if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
-      if (awake()) draw(0); // in the same frame: a resized canvas is empty until it is drawn
+      fit();
       wake();
     },
     setPlaying(on) { if (playing !== on) { playing = on; wake(); } },
-    setActive(on) { if (active !== on) { active = on; last = 0; wake(); } },
+    // Another window is the player now. A moment later (this one is off the screen by then) its
+    // picture's memory is given back; it is drawn again in the same frame it is asked for.
+    setActive(on) {
+      if (active === on) return;
+      active = on; last = 0;
+      clearTimeout(resting);
+      if (on) fit(); else resting = setTimeout(fit, 2000);
+      wake();
+    },
     destroy() {
       destroyed = true;
-      clearTimeout(timer); cancelAnimationFrame(raf);
+      clearTimeout(timer); clearTimeout(resting); cancelAnimationFrame(raf);
       document.removeEventListener('visibilitychange', onVisible);
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
