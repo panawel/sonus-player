@@ -24,6 +24,8 @@ const render = (page) => createRoot(document.getElementById('root')).render(<Str
 
 if (isTagEditorWindow && params.get('look') === 'new') import('./next/tags/TagEditor.jsx').then(({ default: TagEditor }) => render(<TagEditor />));
 else if (isTagEditorWindow) render(<TagEditorWindow />);
+// (in the new design that window is the Dock player)
+else if (isStripWindow && params.has('dock')) import('./next/small/DockApp.jsx').then(({ default: DockApp }) => render(<DockApp />));
 else if (isStripWindow) render(<StripApp />);
 // The new design's small player: a window of its own too (?small=card, electron/smallPlayer.mjs).
 else if (params.has('small')) import('./next/small/SmallApp.jsx').then(({ default: SmallApp }) => render(<SmallApp />));

@@ -49,6 +49,19 @@ html:has(.sm), body:has(.sm) { background: none; overflow: hidden; }
 .sm[data-look=minimal]:not([data-size=compact]) [data-long=l] h1 { font-size: calc(var(--title) * .66); letter-spacing: -.03em; }
 .sm[data-look=minimal]:not([data-size=compact]) p { margin-top: 6px; font-size: 17px; }
 
+/* ── lyrics, in the Card and the Square ────────────────────────────────────── */
+.sm[data-lyrics] .sm-song.sm-song { top: 20px; display: flex; flex-direction: column; }
+.sm[data-lyrics] .sm-words.sm-words { margin: 0; }
+.sm[data-lyrics] .sm-words.sm-words h1 { display: block; font-size: 18px; line-height: 1.25; letter-spacing: -.02em; padding: 0; white-space: nowrap; text-overflow: ellipsis; }
+.sm[data-lyrics] .sm-words.sm-words p { margin: 0; font-size: 14px; }
+.sm[data-lyrics] .sm-words h1 { transition: padding-left var(--nx-quick); }
+.sm[data-inside][data-lyrics] .sm-words.sm-words h1 { padding-left: 66px; }
+.sm[data-lyrics] .sm-lights { left: 22px; top: 25px; } /* (in the title's line) */
+.sm .nx-lyrics { position: relative; flex: 1; min-height: 0; margin: 4px 0 10px; animation: sm-in .25s both; }
+.sm .nx-lyrics .lyrics-spot-scroll { padding: 14cqh 0 52cqh; mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 78%, transparent 100%); }
+.sm .nx-lyrics .lyrics-spot-line { font-size: 22px; line-height: 1.2; }
+.sm[data-size=square] .nx-lyrics .lyrics-spot-line { font-size: 19px; }
+
 /* ── Compact ──────────────────────────────────────────────────────────────── */
 .sm[data-glass][data-size=compact] { border-radius: 30px; }
 .sm[data-size=compact] .sm-song { inset: 0; }

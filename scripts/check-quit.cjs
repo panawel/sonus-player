@@ -9,7 +9,8 @@
 //   1. a visible window (the mini player): exits on one Quit, keeps its size;
 //   2. the main window hidden (closed with the red button / Cmd+W): exits on one Quit;
 //   3. Strip mode: exits on one Quit, and reopens as the strip;
-//   4. the new design's small player (the Card): the same, and also while it is hidden.
+//   4. the new design's small player (the Card, Compact): the same, and also while it is hidden;
+//   5. the new design's Dock player: the same as the strip.
 // Prints one CHECK_QUIT_RESULT:{...} line and exits 0/1. Needs Swift (Xcode's command line tools)
 // to list on-screen windows.
 const { spawn, execFileSync } = require('child_process');
@@ -160,6 +161,19 @@ const kill = (pid) => { if (alive(pid)) try { process.kill(pid, 'SIGKILL'); } ca
       check(await waitExit(pid), 'small: and one Quit exits it');
       kill(pid);
       check(saved() === 'compact', `small: and Compact is remembered (saved ${saved()})`);
+      // the Dock player: no higher than the Dock's band, and remembered as the strip is
+      const open = () => { try { return JSON.parse(fs.readFileSync(path.join(p, 'session.json'), 'utf8')).stripOpen; } catch { return null; } };
+      fs.writeFileSync(path.join(p, 'session.json'), JSON.stringify({ stripOpen: true }));
+      for (const time of ['it opens', 'reopened, it is there again']) {
+        pid = launch(p, ['--look=new']);
+        await sleep(6000);
+        wins = windowsOf(pid);
+        check(wins.length === 1 && wins[0].w < 480 && wins[0].h < 130, `dock: ${time}, nothing else on screen (${JSON.stringify(wins)})`);
+        quit(pid);
+        check(await waitExit(pid), 'dock: one Quit exits the app');
+        kill(pid);
+        check(open() === true, `dock: and it is remembered (saved ${open()})`);
+      }
     }
   } catch (err) {
     failures.push(`error: ${err.stack || err}`);

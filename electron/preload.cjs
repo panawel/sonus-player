@@ -87,9 +87,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   openSmallPlayer: () => ipcRenderer.send('small:show'),
   smallReady: () => ipcRenderer.send('small:ready'),
-  smallWindow: (what) => ipcRenderer.send('small:window', what), // 'full', 'hide', 'minimize'
+  smallWindow: (what) => ipcRenderer.send('small:window', what), // 'full', 'hide', 'minimize', 'lyrics'
   smallMenu: () => ipcRenderer.send('small:menu'),
   smallCommand: (cmd, value) => ipcRenderer.send('small:command', cmd, value),
+  dockReady: () => ipcRenderer.send('dock:ready'),
+  dockMenu: () => ipcRenderer.send('dock:menu'),
   exitStripMode: () => ipcRenderer.send('window:strip-exit'),
   // The top bar's Chill tab in a narrow window: fill the screen, then open Chill (File > Chill Mode)
   enterChillMode: () => ipcRenderer.send('window:enter-chill'),
