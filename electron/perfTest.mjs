@@ -285,12 +285,12 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await play(false);
     states.wallPaused = await watch();
     await play(true);
-    // Its pages: the grid of albums scrolled through the whole library, and an artist's, with its row of covers.
+    // Its pages: the grid of albums scrolled through the whole library, and a genre's, with its long row of covers.
     await view('albums');
     result.albumsScroll = await js(scroll);
-    await view('artist:artist 7');
-    states.artistPlaying = await watch();
-    result.artistScroll = await js(scroll);
+    await view('genre:rock');
+    states.genrePlaying = await watch();
+    result.genreScroll = await js(scroll);
     await view('now_playing');
     await sleep(3000);
     result.memoryAfterWallMb = await steadyMemoryMb();
