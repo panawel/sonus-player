@@ -29,4 +29,11 @@ describe('smallLayout', () => {
   it('a title that starts very high never puts the calm outside the picture', () => {
     expect(smallLayout({ w: 320, h: 320, textTop: -50 }).q1).toBeGreaterThan(0);
   });
+  it('behind the lyrics there is only calm light, and no frame', () => {
+    for (const size of ['card', 'square']) for (const look of ['full', 'half', 'framed', 'vinyl', 'minimal']) {
+      const l = smallLayout({ size, look, lyrics: true, w: 304, h: 486, textTop: 20 });
+      expect([l.focus, l.oa ?? 0]).toEqual([0, 0]);
+      expect(l.q1).toBeLessThan(0);
+    }
+  });
 });

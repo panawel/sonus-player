@@ -8,6 +8,11 @@ import { playbackClock } from '../../playbackClock.js';
 import { IconButton } from '../ui/Button.jsx';
 import { SongSeek } from '../ui/Lines.jsx';
 import Icon from '../ui/Icon.jsx';
+import '../lyrics.css';
+import TimedLyrics from '../TimedLyrics.jsx';
+import { useTimedLyrics } from '../useTimedLyrics.js';
+import LyricsSpotlight from '../../LyricsSpotlight.jsx';
+import { isRTL } from '../../audioUtils.js';
 
 // The whole app of the small player's window (main.jsx mounts it for ?small=). It has no library and
 // no <audio>: the main window, hidden meanwhile, plays and tells it what is on (useSmallFeed.js), and
@@ -18,7 +23,7 @@ const SEEK_STEP = 5, VOLUME_STEP = 0.05;
 const EMPTY = { track: null, isPlaying: false, duration: 0, volume: 1, isShuffle: false, repeatMode: 'off' };
 const params = new URLSearchParams(window.location.search);
 const glass = params.has('glass');
-const OPENED = { size: params.get('small') || 'card', look: params.get('look') || 'full' };
+const OPENED = { size: params.get('small') || 'card', look: params.get('look') || 'full', lyrics: params.has('lyrics') };
 const api = window.electronAPI;
 const send = (cmd, value) => api?.smallCommand?.(cmd, value);
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -26,7 +31,7 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 export default function SmallApp() {
   const [song, setSong] = useState(EMPTY);
   const [inside, setInside] = useState(false); // the pointer is over the window (main watches it)
-  const [shape, setShape] = useState(OPENED); // the size and the look, both chosen in the right-click menu
+  const [shape, setShape] = useState(OPENED); // the size, the look and the lyrics: main keeps them (smallPlayer.mjs)
   const { size, look } = shape;
   const beat = useRef(0);
   useEffect(() => {
@@ -40,6 +45,9 @@ export default function SmallApp() {
   }, []);
   const { track, isPlaying, duration, volume } = song;
   useEffect(() => { if (!isPlaying) beat.current = 0; }, [isPlaying]);
+  const timed = useTimedLyrics(track?.filePath ?? null);
+  const hasLyrics = !!track?.lyrics?.trim() || !!timed.lines;
+  const lyrics = shape.lyrics && hasLyrics && size !== 'compact'; // (a song without any shows its cover)
 
   // ── The picture ────────────────────────────────────────────────────────────
   const cardRef = useRef(null), canvasRef = useRef(null), textRef = useRef(null);
@@ -55,7 +63,7 @@ export default function SmallApp() {
   const ready = () => requestAnimationFrame(() => requestAnimationFrame(() => api?.smallReady?.()));
   const { ok: drawn } = useStage({
     canvasRef, textRef, track, isPlaying, active: !!box, panel: null, page: false, size: useMemo(() => box ?? { w: 1, h: 1 }, [box]),
-    layout: useCallback((at) => smallLayout({ ...at, size, look }), [size, look]), level: () => beat.current, coverPx: COVER_PX, onCover: ready,
+    layout: useCallback((at) => smallLayout({ ...at, size, look, lyrics }), [size, look, lyrics]), level: () => beat.current, coverPx: COVER_PX, onCover: ready,
   });
   const nothingToDraw = !drawn || (song.heard && !track);
   useEffect(() => { if (nothingToDraw) ready(); }, [nothingToDraw]);
@@ -74,6 +82,8 @@ export default function SmallApp() {
 
   const seekTo = (t) => { playbackClock.endSeek(t); send('seek', t); };
 
+  const turnPage = (by) => { const words = cardRef.current.querySelector('.lyrics-spot-scroll'); words?.scrollBy({ top: by * words.clientHeight * 0.6 }); };
+
   // ── Keys ───────────────────────────────────────────────────────────────────
   const onKey = useRef(null);
   onKey.current = (e) => {
@@ -85,6 +95,8 @@ export default function SmallApp() {
       ArrowRight: () => track && seekTo(clamp(at + SEEK_STEP, 0, duration || 0)),
       ArrowUp: () => setVolume(volume + VOLUME_STEP),
       ArrowDown: () => setVolume(volume - VOLUME_STEP),
+      // (words without times don't move by themselves)
+      PageUp: () => turnPage(-1), PageDown: () => turnPage(1),
       // (a button reached with Tab is pressed by Space, as everywhere)
       ' ': e.target.closest?.('button') ? null : () => !e.repeat && send('play'),
     };
@@ -104,7 +116,7 @@ export default function SmallApp() {
   const title = track?.title || (track ? 'Unknown title' : 'Nothing playing');
   const percent = Math.round(volume * 100);
   return (
-    <main ref={cardRef} className="sm nx-ui" data-size={size} data-look={look} data-glass={glass || undefined} data-inside={inside || undefined} {...drag}
+    <main ref={cardRef} className="sm nx-ui" data-size={size} data-look={look} data-lyrics={lyrics || undefined} data-glass={glass || undefined} data-inside={inside || undefined} {...drag}
       // A pressed button doesn't keep the keyboard: Space right after it still plays and pauses.
       onMouseDown={(e) => { if (e.target.closest('button')) e.preventDefault(); }}
       onContextMenu={(e) => { e.preventDefault(); api?.smallMenu?.(); }}>
@@ -116,10 +128,14 @@ export default function SmallApp() {
         <button aria-label="Full window" title="Full window" onClick={() => api?.smallWindow?.('full')} />
       </div>}
       <section className="sm-song" aria-label="Now playing">
-        <div key={`${size} ${look}`} ref={textRef} className="sm-words" data-long={title.length > 34 ? 'l' : title.length > 16 ? 'm' : undefined}>
+        <div key={`${size} ${look} ${lyrics}`} ref={textRef} className="sm-words" data-long={title.length > 34 ? 'l' : title.length > 16 ? 'm' : undefined}>
           <h1 dir="auto" title={title}>{title}</h1>
           <p dir="auto">{track ? track.artist || 'Unknown artist' : 'Pick a song in the full window'}</p>
         </div>
+        {lyrics && <section className="nx-lyrics" aria-label="Lyrics" key={track.filePath}>
+          {timed.lines ? <TimedLyrics lines={timed.lines} rtl={isRTL(timed.lines.map((l) => l.text).join(' '))} isPlaying={isPlaying} active onSeek={seekTo} />
+            : !timed.waiting && <LyricsSpotlight text={track.lyrics} rtl={isRTL(track.lyrics)} scrollClassName="scrollable" />}
+        </section>}
         {volumeOn ? (
           <div className="nx-seek sm-volume">
             <Icon name={percent ? 'volume' : 'mute'} />
@@ -132,6 +148,7 @@ export default function SmallApp() {
         <div className="sm-buttons">
           <div>
             <IconButton name={percent ? 'volume' : 'mute'} label="Volume" aria-expanded={!!volumeOn} onClick={() => setVolumeOn((n) => (n ? 0 : 1))} />
+            <IconButton name="lyrics" label={hasLyrics || !track ? 'Lyrics' : 'This song has no lyrics'} on={lyrics} disabled={!hasLyrics} onClick={() => api?.smallWindow?.('lyrics')} />
           </div>
           <IconButton name="previous" label="Previous" disabled={!track} onClick={() => send('prev')} />
           <IconButton name={isPlaying ? 'pause' : 'play'} label={isPlaying ? 'Pause' : 'Play'} data-play onClick={() => send('play')} />

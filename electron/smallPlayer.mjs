@@ -29,13 +29,13 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   let tracker = null;
   let showNow = null;
 
-  // ── What is remembered: { size, looks: { [size] }, onTop, places: { [displayId]: { [size]: { x, y } } } } ──
+  // ── What is remembered: { size, looks: { [size] }, lyrics, onTop, places: { [displayId]: { [size]: { x, y } } } } ──
   let kept = null;
   const keep = () => {
     if (kept) return kept;
     let raw = null;
     try { raw = JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { /* the first time, or unreadable: as new */ }
-    kept = { ...(raw && typeof raw === 'object' ? raw : {}), size: isSize(raw?.size) ? raw.size : 'card', onTop: raw?.onTop !== false, looks: raw?.looks && typeof raw.looks === 'object' ? raw.looks : {}, places: raw?.places && typeof raw.places === 'object' ? raw.places : {} };
+    kept = { ...(raw && typeof raw === 'object' ? raw : {}), size: isSize(raw?.size) ? raw.size : 'card', onTop: raw?.onTop !== false, lyrics: raw?.lyrics === true, looks: raw?.looks && typeof raw.looks === 'object' ? raw.looks : {}, places: raw?.places && typeof raw.places === 'object' ? raw.places : {} };
     return kept;
   };
   const save = (patch) => { kept = { ...keep(), ...patch }; fs.promises.writeFile(file(), JSON.stringify(kept)).catch(() => {}); };
@@ -46,14 +46,14 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   const toPlayer = (cmd, value) => { const main = getMain(); if (main && !main.isDestroyed()) main.webContents.send('strip:command', { cmd, value }); };
   const place = (display) => small.setBounds(smallBounds(size, display.workArea, keep().places[display.id]?.[size], glass), false);
 
+  const remember = (display, { x, y }) => { const { places } = keep(); save({ places: { ...places, [display.id]: { ...places[display.id], [size]: { x, y } } } }); };
+
   // Let go of after a drag: whole on its screen, and remembered there.
   const settle = () => {
     if (!alive()) return;
     const at = smallVisible(small.getBounds(), glass);
     const display = screen.getDisplayMatching(at);
-    const places = keep().places;
-    const put = smallVisible(smallBounds(size, display.workArea, at, glass), glass);
-    save({ places: { ...places, [display.id]: { ...places[display.id], [size]: { x: put.x, y: put.y } } } });
+    remember(display, smallVisible(smallBounds(size, display.workArea, at, glass), glass));
     place(display);
   };
   // The displays or the Dock changed: back to its place on the screen it is on now.
@@ -69,7 +69,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   };
   const setOnTop = (on) => { save({ onTop: on }); if (alive()) small.setAlwaysOnTop(on, 'floating'); };
 
-  const tellShape = () => { const [w, h] = SMALL_SIZES[size]; tell('shape', { size, look: look(), w, h }); };
+  const tellShape = () => { const [w, h] = SMALL_SIZES[size]; tell('shape', { size, look: look(), lyrics: keep().lyrics, w, h }); };
   const setLook = (id) => {
     if (!alive() || !SMALL_LOOKS[size].includes(id)) return;
     save({ looks: { ...keep().looks, [size]: id } });
@@ -97,9 +97,9 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     if (seen) await fadeTo(0);
     if (!alive() || small !== win) return;
     const shows = smallVisible(win.getBounds(), glass), display = screen.getDisplayMatching(shows);
-    const places = keep().places;
     size = id;
-    save({ size, places: { ...places, [display.id]: { ...places[display.id], [size]: smallResized(shows, size, display.workArea) } } });
+    save({ size });
+    remember(display, smallResized(shows, size, display.workArea));
     place(display);
     const drawn = new Promise((r) => { drawnAgain = r; setTimeout(r, 400); });
     tellShape();
@@ -107,12 +107,23 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     if (seen && alive() && small === win) await fadeTo(1);
   }).catch(() => {}));
 
+  // The lyrics stand in the Card and the Square. Compact has no room for them: there they open the Card.
+  const lyricsOn = () => keep().lyrics && size !== 'compact';
+  const toggleLyrics = () => {
+    if (!alive()) return;
+    save({ lyrics: !lyricsOn() });
+    if (size === 'compact') setSize('card'); else tellShape();
+  };
+
   // Back to the full window, which was only hidden: it draws first, and then takes this one's place.
   let closing = null; // (a second ask waits for the same one)
   const close = () => (small ? (closing ??= goBack().finally(() => { closing = null; })) : Promise.resolve());
-  const goBack = async () => {
+  // (`quietly`: another window takes over, and the big one stays hidden)
+  const leave = () => { if (small) goBack(true); };
+  const goBack = async (quietly = false) => {
     const win = small, main = getMain();
-    const quitting = isQuitting();
+    const quitting = isQuitting() || quietly;
+    if (quietly && main && !main.isDestroyed()) main.webContents.send('small:open', false);
     if (!quitting && main && !main.isDestroyed()) {
       main.webContents.send('small:open', false);
       await Promise.race([
@@ -132,7 +143,9 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
   };
 
   // Resolves once the small window is on screen. `glass`: see GLASS (the speed test asks for both).
-  const open = ({ size: wanted, glass: see = GLASS, prefs } = {}) => new Promise((resolve) => {
+  // `at`: the big window was made this small (its bounds): the player takes its place there, and the
+  // big one gets its bounds `before` back, out of sight.
+  const open = ({ size: wanted, glass: see = GLASS, prefs, at, before, display: on, lyrics } = {}) => new Promise((resolve) => {
     const main = getMain();
     if (!main || main.isDestroyed()) { resolve(null); return; }
     if (small) { reveal(); resolve(small); return; }
@@ -143,8 +156,10 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     }
     size = isSize(wanted) ? wanted : keep().size;
     if (size !== keep().size) save({ size });
+    if (lyrics) save({ lyrics: true });
     glass = see;
-    const display = screen.getDisplayMatching(main.getBounds());
+    const display = on ?? screen.getDisplayMatching(main.getBounds());
+    if (at) remember(display, smallResized(at, size, display.workArea));
     const win = new BrowserWindow({
       ...smallBounds(size, display.workArea, keep().places[display.id]?.[size], glass),
       enableLargerThanScreen: true, // or macOS moves it in by its shadow's width at the screen's edge
@@ -154,7 +169,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     });
     small = win;
     win.setAlwaysOnTop(keep().onTop, 'floating');
-    load(win, { small: size, look: look(), ...(glass ? { glass: '1' } : {}) });
+    load(win, { small: size, look: look(), ...(keep().lyrics ? { lyrics: '1' } : {}), ...(glass ? { glass: '1' } : {}) });
     main.webContents.setBackgroundThrottling(false);
     main.webContents.send('small:open', true);
     // Shown when its page has the song and its cover ('small:ready'), never empty.
@@ -164,7 +179,7 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
       showNow = null;
       if (small !== win || win.isDestroyed()) { resolve(null); return; }
       win.show();
-      if (!main.isDestroyed()) main.hide();
+      if (!main.isDestroyed()) { main.hide(); if (before) main.setBounds(before, false); }
       // The three window buttons are drawn by the page, and show while the pointer is over it. Asked
       // here: a page isn't told of the pointer while another app is in front.
       tracker = createPointerTracker({
@@ -198,14 +213,15 @@ export function createSmallPlayer({ getMain, load, webPreferences, throttling = 
     if (what === 'full') close();
     else if (what === 'hide') hide();
     else if (what === 'minimize') small.minimize();
+    else if (what === 'lyrics') toggleLyrics();
   });
   const menu = () => Menu.buildFromTemplate(smallMenuTemplate({
-    size, look: look(), looks: SMALL_LOOKS[size], setSize, setLook, dock: toDock, song: told.song, onTop: keep().onTop, command: toPlayer, setOnTop, full: close, hide,
+    size, look: look(), looks: SMALL_LOOKS[size], setSize, setLook, lyrics: lyricsOn(), toggleLyrics, dock: toDock, song: told.song, onTop: keep().onTop, command: toPlayer, setOnTop, full: close, hide,
   }));
   ipcMain.on('small:menu', (event) => { if (mine(event)) menu().popup({ window: small }); });
 
   return {
-    open, close, hide, reveal, settle, refit, setOnTop, setSize, setLook, menu,
+    open, close, leave, hide, reveal, settle, refit, setOnTop, setSize, setLook, toggleLyrics, menu,
     window: () => small,
     isOpen: () => !!small,
     size: () => (small ? size : null), // for the session: what to open next time

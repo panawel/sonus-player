@@ -15,7 +15,7 @@ import { readLyrics } from './lyrics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibraryState, seedOpenFileBatch, getOpenFileFlushCount, openTagEditor, getTagEditorWindow, getStripWindow, smallPlayer, prepareMainForQuit, readSession }) {
+export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibraryState, seedOpenFileBatch, getOpenFileFlushCount, openTagEditor, getTagEditorWindow, getStripWindow, smallPlayer, dockMenu, prepareMainForQuit, readSession }) {
   const failures = [];
   const consoleErrors = [];
   // Numbers the suite measures but deliberately does not turn into pass/fail.
@@ -5336,7 +5336,7 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
   // ── The small player: a window of its own (smokeSmall.mjs) ──
   if (wants('small')) try {
     const { smokeSmall } = await import('./smokeSmall.mjs');
-    await smokeSmall({ mainWindow, smallPlayer, parseFilePaths, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, SLOW });
+    await smokeSmall({ mainWindow, smallPlayer, getStripWindow, dockMenu, parseFilePaths, fixture: path.join(__dirname, '..', 'test-fixture.mp3'), check, metrics, waitFor, sleep, SLOW });
   } catch (err) {
     failures.push(`small error: ${err.stack || err}`);
     await smallPlayer.close();
