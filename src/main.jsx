@@ -22,7 +22,8 @@ document.addEventListener('pointerdown', () => { delete document.documentElement
 
 const render = (page) => createRoot(document.getElementById('root')).render(<StrictMode>{page}</StrictMode>);
 
-if (isTagEditorWindow) render(<TagEditorWindow />);
+if (isTagEditorWindow && params.get('look') === 'new') import('./next/tags/TagEditor.jsx').then(({ default: TagEditor }) => render(<TagEditor />));
+else if (isTagEditorWindow) render(<TagEditorWindow />);
 // (in the new design that window is the Dock player)
 else if (isStripWindow && params.has('dock')) import('./next/small/DockApp.jsx').then(({ default: DockApp }) => render(<DockApp />));
 else if (isStripWindow) render(<StripApp />);
