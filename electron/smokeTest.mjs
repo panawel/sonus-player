@@ -4978,6 +4978,11 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
     for (let i = 0; i < 12; i++) { mainWindow.webContents.sendInputEvent({ type: 'mouseWheel', x: 570, y: 280, deltaX: 0, deltaY: -400, canScroll: true }); await sleep(20); }
     const moved = await waitFor(st, v => v.line > 10 && v.state === 'still', still);
     check(moved.line > 10 && moved.covers <= 120, `the wheel moves along the wall (${moved.line}% of the way, ${moved.covers} covers held)`);
+    // with the pointer resting on it, as it is for anyone scrolling: other covers come under it all the time
+    mouse('mouseMove', middle);
+    const drawn = await execW(`(async () => { const c = document.querySelector('.nx-stage'), room = document.querySelector('.nx-wall-room'), from = Number(c.dataset.frames); let n = 0; const until = performance.now() + ${2500 * SLOW}; while (performance.now() < until || n < 20) { await new Promise(requestAnimationFrame); n++; room.dispatchEvent(new WheelEvent('wheel', { deltaX: n % 40 < 20 ? 90 : -90 })); } return { n, drawn: Number(c.dataset.frames) - from }; })()`);
+    check(drawn.drawn > 3 && drawn.drawn <= drawn.n + 2, `it is drawn at most once for each frame of the display (${drawn.drawn} drawings in ${drawn.n} frames)`);
+    Object.assign(moved, await waitFor(st, v => v.state === 'still', still));
     await sleep(400);
     const songs = await execW(`(() => { const r = document.querySelector('[data-place=songs]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     mouse('mouseMove', songs); mouse('mouseDown', songs); mouse('mouseUp', songs);
@@ -5021,6 +5026,16 @@ export async function runSmoke({ mainWindow, parseFilePaths, getStore, loadLibra
       await sleep(400);
       const bad = await execW(`(() => { const all = [...document.querySelectorAll('.nx-wallbar > *, .nx-bar button')].filter(e => e.checkVisibility()).map(e => [e.className || e.tagName, e.getBoundingClientRect()]).filter(([, r]) => r.width); const out = all.filter(([, r]) => r.left < 0 || r.right > innerWidth + 0.5).map(([n]) => n); const top = all.filter(([, r]) => r.top < 70); for (let i = 1; i < top.length; i++) if (top[i][1].left < top[i - 1][1].right - 1) out.push(top[i][0] + ' on ' + top[i - 1][0]); return out; })()`);
       check(bad.length === 0, `at ${w}x${h} the bar over the wall fits (${bad.join(', ')})`);
+    }
+    // The window's own buttons (27 to 87px from the left, 27 to 41 from the top: NEW_LOOK_BUTTONS in main.js)
+    // are inside a panel or beside it, never across its edge, and nothing is under them.
+    if (process.platform === 'darwin') check(mainWindow.getWindowButtonPosition()?.x === 27, `the new design has its own place for the window's buttons (${JSON.stringify(mainWindow.getWindowButtonPosition())})`);
+    for (const [w, h] of [[1200, 760], [861, 640], [860, 640], [561, 640], [380, 640], [700, 400]]) for (const view of ['wall', 'library', 'now_playing']) {
+      mainWindow.setContentSize(w, h);
+      await execW(`window.__sonusTest.setView('${view}'); 0`);
+      await waitFor(`innerWidth === ${w} && innerHeight === ${h} && !document.getAnimations().some(a => a.playState === 'running')`, v => v, { timeout: 2500 * SLOW });
+      const under = await execW(`(() => { const L = { l: 27, r: 87, t: 27, b: 41 }, out = []; for (const e of document.querySelectorAll('.nx *')) { if (!e.checkVisibility({ opacityProperty: true }) || e.closest('.nx-hidden-words')) continue; const r = e.getBoundingClientRect(); if (!r.width || r.left >= L.r + 8 || r.right <= L.l - 8 || r.top >= L.b + 6 || r.bottom <= L.t - 6) continue; const name = e.className?.baseVal ?? (e.className || e.tagName); if (e.matches('.nx-glass')) { if (r.left > L.l - 8 || r.top > L.t - 8 || r.right < L.r + 8 || r.bottom < L.b + 8) out.push(name + ' edge'); } else if (e.matches('button, input, a, [role=slider], img, h1, h2, svg') || [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) out.push(name); } return out; })()`);
+      check(under.length === 0, `the window's buttons have their own place at ${w}x${h} on ${view} (${under.slice(0, 4).join(', ')})`);
     }
     mainWindow.setContentSize(1200, 760);
     await execW(`window.__sonusTest.setView('library'); window.__sonusTest.setLibrary([]); 0`);

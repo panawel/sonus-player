@@ -165,22 +165,27 @@ export function createStage(canvas, { level = () => 0, calm = false } = {}) {
   };
 
   const awake = () => active && !destroyed && !lost && !document.hidden;
-  let moving = true;
-  const frame = (now) => {
+  let moving = true, drawing = false, asked = false;
+  const frame = () => {
+    const now = performance.now(); // (not the frame's own stamp: on some machines its clock runs ahead)
     raf = 0;
     if (!awake()) { last = 0; return; }
     // (a timer can come back a little early: wait for the display frame that is really due)
     if (!moving && last && now - last < AMBIENT_MS - 2) { raf = requestAnimationFrame(frame); return; }
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
     last = now;
-    moving = draw(dt);
+    drawing = true; asked = false;
+    try { moving = draw(dt) || asked; } finally { drawing = false; }
     canvas.dataset.state = moving ? 'moving' : playing && !calm ? 'flowing' : flow > 0 || energy > 0 ? 'settling' : 'still';
     if (canvas.dataset.state === 'still') { last = 0; return; }
     const gap = (moving ? MOVING_MS : AMBIENT_MS) - 4; // (the rest is the wait for the next display frame)
     timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(frame); }, Math.max(0, gap - (performance.now() - now)));
   };
   // Something changed: draw again at once (or carry on, if it is already drawing).
+  // Asked for from inside a drawing (the wall moves, so another cover is under the pointer), it only keeps
+  // this loop going: a frame of its own there would be a second loop beside it, then a third, and so on.
   const wake = () => {
+    if (drawing) { asked = true; return; }
     if (!awake() || raf) return;
     clearTimeout(timer); timer = 0;
     raf = requestAnimationFrame(frame);

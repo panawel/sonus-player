@@ -6,7 +6,7 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import os from 'os';
-import { app, screen } from 'electron';
+import { app, screen, powerMonitor } from 'electron';
 
 const run = promisify(execFile);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -95,7 +95,7 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     while (Date.now() < end) { await sleep(1000); const g = await gpuPercent(); if (g !== null) gpu.push(g); }
     // (Electron divides by the number of cores; measured on a 12-core Mac)
     const cpu = app.getAppMetrics().map((p) => [p.type, p.cpu.percentCPUUsage * os.cpus().length]);
-    const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, drawn: window.__perf.drawn() - window.__perf.from, playing: !(document.querySelector('audio')?.paused ?? true) })`);
+    const page = await js(`({ s: (performance.now() - window.__perf.at) / 1000, app: window.__sonusRenders.app, drawn: window.__perf.drawn() - window.__perf.from, playing: !(document.querySelector('audio')?.paused ?? true), hidden: document.hidden })`);
     return {
       playing: page.playing,
       cpu: round(cpu.reduce((s, [, v]) => s + v, 0)),
@@ -103,6 +103,8 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
       gpu: gpu.length ? round(gpu.reduce((s, v) => s + v, 0) / gpu.length) : null,
       appRedrawsPerSec: round(page.app / page.s, 2),
       backgroundFramesPerSec: round(page.drawn / page.s),
+      // what spoils a run: a hand on the Mac, or a window that covers this one
+      ...(powerMonitor.getSystemIdleTime() * 1000 < SAMPLE_MS ? { macInUse: true } : null), ...(page.hidden ? { covered: true } : null),
     };
   };
   const view = async (name) => { await js(`window.__sonusTest.setView('${name}')`); await sleep(2500); };
@@ -185,6 +187,9 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await sleep(2000); // (its covers are in)
     states.wallPlaying = await watch();
     result.wallMemoryMb = await memoryMb();
+    // (the pointer on the covers, where it is for anyone who scrolls them)
+    const [w, h] = mainWindow.getContentSize();
+    mainWindow.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(w * 0.6), y: Math.round(h * 0.45) });
     result.wallMoving = await js(`(() => { const el = document.querySelector('.nx-wall-room'); let n = 0; return window.__perf.frames(5000, () => { el.dispatchEvent(new WheelEvent('wheel', { deltaX: n++ < 300 ? 40 : -40 })); }); })()`);
     const drawn = await js('window.__perf.drawn()');
     await js(`(() => { const el = document.querySelector('.nx-wall-room'); window.__push = setInterval(() => el.dispatchEvent(new WheelEvent('wheel', { deltaX: 60 })), 16); })()`);
@@ -197,6 +202,8 @@ export async function runPerf({ mode, mainWindow, setWindowGlass, startedAt, ent
     await view('now_playing');
     await sleep(3000);
     result.memoryAfterWallMb = await memoryMb();
+    await sleep(12000); // (the graphics card's driver gives memory back in its own time)
+    result.memoryAfterWallLaterMb = await memoryMb();
   }
   await play(false);
   states.nowPlayingPaused = await watch();

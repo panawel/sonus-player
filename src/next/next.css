@@ -64,7 +64,7 @@
 .nx-lyrics .lyrics-spot-line[data-spot=lit] { opacity: 1; transform: none; }
 
 /* ── the Library: the sidebar, the page, the player bar ───────────────────── */
-.nx-side { position: absolute; left: var(--nx-gap); top: var(--nx-gap); bottom: var(--nx-gap); width: var(--nx-side); padding: 52px 12px 12px; display: flex; flex-direction: column; gap: 2px; }
+.nx-side { position: absolute; left: var(--nx-gap); top: var(--nx-gap); bottom: var(--nx-gap); width: var(--nx-side); padding: 56px 12px 12px; display: flex; flex-direction: column; gap: 2px; }
 .nx-side .nx-places { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px; }
 .nx-side h2 { font-size: 13px; font-weight: 600; color: var(--nx-text-3); padding: 20px 12px 8px; }
 .nx-place { display: flex; align-items: center; gap: 11px; flex: none; width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; font-weight: 600; color: rgba(255, 255, 255, .8); text-align: left; }
@@ -205,7 +205,7 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 .nx-ruler span { position: absolute; top: 5px; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--nx-text-2); white-space: nowrap; pointer-events: none; }
 .nx[data-page=wall] .nx-bar { max-width: 780px; margin-inline: auto; }
 .nx-wall-none { position: absolute; left: calc(var(--nx-gap) * 2 + var(--nx-side)); right: 0; top: 45%; text-align: center; font-size: 17px; font-weight: 600; pointer-events: none; }
-.nx[data-kind=column] .nx-wallbar { left: var(--nx-gap); padding-left: 80px; }
+.nx[data-kind=column] .nx-wallbar { left: var(--nx-gap); height: 44px; border-radius: 22px; padding-left: calc(var(--nx-lights) - var(--nx-gap)); }
 .nx[data-kind=column] :is(.nx-ruler, .nx-wallbar .nx-drop--sort) { display: none; }
 .nx[data-kind=column] .nx-wallbar .nx-field { margin-left: auto; flex: 0 1 260px; }
 .nx[data-kind=column] .nx-wall-none { left: 0; }
@@ -228,8 +228,8 @@ h1 .nx-drop { height: auto; margin-left: -12px; font-size: 22px; font-weight: 80
 
 .nx[data-kind=column] { --nx-pad: 20px; }
 .nx[data-kind=column] .nx-page { --nx-list-left: 0px; }
-.nx[data-kind=column] .nx-page > header { padding: 14px var(--nx-pad) 10px 92px; min-height: 60px; gap: 8px; }
-.nx[data-kind=column] .nx-chosen { left: 84px; top: 8px; right: 10px; }
+.nx[data-kind=column] .nx-page > header { padding: 14px var(--nx-pad) 10px calc(var(--nx-lights) + 4px); min-height: 60px; gap: 8px; }
+.nx[data-kind=column] .nx-chosen { left: 96px; top: 8px; right: 10px; }
 .nx[data-kind=column] .nx-bar { left: var(--nx-gap); }
 @media (max-width: 760px) { .nx-count { visibility: hidden; } }
 @media (max-width: 620px) {
