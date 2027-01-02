@@ -38,7 +38,7 @@
 .te-lyrics textarea { flex: 1; resize: none; padding: 14px 16px; border: 0; border-radius: 16px; outline: 0; background: rgba(0, 0, 0, .28); color: #fff; font: 600 17px/1.5 var(--nx-font); user-select: text; overscroll-behavior: contain; }
 .te-lyrics textarea:focus { box-shadow: 0 0 0 2px rgba(255, 255, 255, .7); }
 .te-lyrics textarea::placeholder { color: var(--nx-text-3); }
-.te-lines { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative; margin-left: -12px; padding: 0 0 60px; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
+.te-lines { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative; margin-left: -12px; padding: 10px 0 60px; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 44px), transparent); }
 .te-lines > div { display: flex; align-items: center; height: 38px; border-radius: 10px; color: var(--nx-text-2); }
 .te-lines > div:hover { background: rgba(255, 255, 255, .06); }
 .te-lines > div:focus-within { background: rgba(0, 0, 0, .35); color: #fff; }
